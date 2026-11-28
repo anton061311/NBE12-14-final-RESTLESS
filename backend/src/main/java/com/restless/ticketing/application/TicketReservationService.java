@@ -68,6 +68,10 @@ public class TicketReservationService {
     public TicketReservationInfo reserve(Long userId, String requestKey, Long performanceId, List<Long> seatIds) {
         List<Long> orderedIds = validateAndSort(userId, requestKey, performanceId, seatIds);
         byte[] hash = requestHash(performanceId, orderedIds);
+        // 인기 좌석 몰림에서 실패할 요청이 DB 커넥션을 잡고 트랜잭션 쿼리를 거치지 않게 먼저 거른다(#572).
+        if (certainlyUnavailableBeforeTransaction(userId, requestKey, performanceId, orderedIds)) {
+            throw new BusinessException(ErrorCode.SEAT_UNAVAILABLE);
+        }
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             try {
@@ -301,9 +305,16 @@ public class TicketReservationService {
      * 만료 판단은 {@link TicketReservation#isHoldExpired}와 같이 DB UTC 시각 기준이다.
      */
     private boolean anySeatCertainlyTaken(List<Long> orderedIds) {
-        String placeholders = String.join(",", Collections.nCopies(orderedIds.size(), "?"));
-        Boolean taken = jdbc.queryForObject("""
-                SELECT EXISTS (
+        Boolean taken = jdbc.queryForObject("SELECT " + takenSeatsCondition(orderedIds.size()), Boolean.class,
+                orderedIds.toArray());
+        return Boolean.TRUE.equals(taken);
+    }
+
+    /** 판매됐거나 기한 전 HELD·결제 진행 예약이 선점한 좌석이 하나라도 있으면 참인 SQL 조건. 애매한 좌석은 제외한다. */
+    private static String takenSeatsCondition(int seatCount) {
+        String placeholders = String.join(",", Collections.nCopies(seatCount, "?"));
+        return """
+                EXISTS (
                     SELECT 1 FROM performance_seats s
                     LEFT JOIN seat_holds h ON h.id = s.current_hold_id
                     LEFT JOIN ticket_reservations r ON r.id = h.reservation_id
@@ -311,8 +322,37 @@ public class TicketReservationService {
                       AND (s.status = 'SOLD'
                            OR (s.status = 'HELD' AND r.id IS NOT NULL
                                AND (r.status <> 'HELD' OR r.hold_expires_at > UTC_TIMESTAMP(6)))))
-                """.formatted(placeholders), Boolean.class, orderedIds.toArray());
-        return Boolean.TRUE.equals(taken);
+                """.formatted(placeholders);
+    }
+
+    /**
+     * 트랜잭션을 열기 전, 이 요청이 선점 트랜잭션에서 결국 SEAT_UNAVAILABLE로 끝날 것이 확실한지 본다(#572).
+     * 트랜잭션의 앞선 검사가 모두 통과하는 경우만 참이다: 공개 회차, 같은 요청 키 없음(재요청이 아님),
+     * 이 회차의 진행 중 예약 없음(만료 정리 대상 포함), 예매 기간 안, 구매 한도 안, 그리고 고른 좌석 중 확실히 사용 중인 좌석.
+     * 하나라도 아니면 거짓을 돌려 기존 트랜잭션 경로가 원래 오류나 결과를 낸다. 읽기만 하고 아무것도 쓰지 않는다.
+     */
+    private boolean certainlyUnavailableBeforeTransaction(Long userId, String requestKey, Long performanceId,
+                                                          List<Long> orderedIds) {
+        BookingPerformance performance = concertQueryService.findPublishedBookingPerformance(performanceId).orElse(null);
+        if (performance == null) {
+            return false;
+        }
+        List<Object> args = new ArrayList<>(List.of(
+                LocalDateTime.ofInstant(performance.bookingOpensAt(), ZoneOffset.UTC),
+                LocalDateTime.ofInstant(performance.bookingClosesAt(), ZoneOffset.UTC),
+                userId, requestKey,
+                userId, performanceId,
+                userId, performanceId, orderedIds.size(), performance.maxTicketsPerUser()));
+        args.addAll(orderedIds);
+        Boolean rejected = jdbc.queryForObject("""
+                SELECT UTC_TIMESTAMP(6) >= ? AND UTC_TIMESTAMP(6) < ?
+                  AND NOT EXISTS (SELECT 1 FROM ticket_reservations WHERE user_id = ? AND request_key = ?)
+                  AND NOT EXISTS (SELECT 1 FROM ticket_reservations WHERE user_id = ? AND performance_id = ?
+                                  AND status IN ('HELD', 'PAYMENT_PENDING', 'RECONCILING'))
+                  AND COALESCE((SELECT l.confirmed_count + l.reserved_count FROM ticket_purchase_limits l
+                                WHERE l.user_id = ? AND l.performance_id = ?), 0) + ? <= ?
+                  AND""" + " " + takenSeatsCondition(orderedIds.size()), Boolean.class, args.toArray());
+        return Boolean.TRUE.equals(rejected);
     }
 
     private List<TicketSeat> lockSeats(List<Long> orderedIds) {

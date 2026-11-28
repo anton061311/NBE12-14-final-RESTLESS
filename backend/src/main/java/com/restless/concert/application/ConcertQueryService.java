@@ -12,14 +12,18 @@ import com.restless.concert.infrastructure.LayoutSeatRepository;
 import com.restless.concert.infrastructure.PerformanceRepository;
 import com.restless.concert.infrastructure.VenueRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -33,6 +37,7 @@ public class ConcertQueryService {
     private final ConcertRepository concertRepository;
     private final VenueRepository venueRepository;
     private final SeatQueryMetrics seatQueryMetrics;
+    private final JdbcTemplate jdbc;
 
     /** 페이지에 포함된 회차·물리 좌석만 일괄 조회한다. 다른 도메인에 Repository를 노출하지 않는다. */
     @Transactional(readOnly = true)
@@ -118,6 +123,21 @@ public class ConcertQueryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연 회차를 찾을 수 없습니다."));
         if (!concertRepository.isPerformancePublished(performanceId).orElse(false)) throw new BusinessException(ErrorCode.NOT_FOUND);
         return bookingPerformance(performance);
+    }
+
+    /**
+     * 선점 트랜잭션을 열기 전 빠른 거절 판단용(#572). 트랜잭션·잠금 없이 쿼리 한 번으로 공개 회차의 예매 정책을 읽는다.
+     * 공개 회차가 아니거나 없으면 비어 있다. 실제 선점은 {@link #getBookingPerformanceForReservation}으로 다시 읽는다.
+     */
+    public Optional<BookingPerformance> findPublishedBookingPerformance(Long performanceId) {
+        return jdbc.query("""
+                SELECT p.layout_id, p.booking_opens_at, p.booking_closes_at, p.max_tickets_per_user
+                FROM performances p JOIN concerts c ON c.id = p.concert_id
+                WHERE p.id = ? AND c.is_published = TRUE
+                """, (rs, row) -> new BookingPerformance(rs.getLong(1),
+                        rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getInt(4)),
+                performanceId).stream().findFirst();
     }
 
     /** 선점 트랜잭션이 끝날 때까지 회차 설정 변경을 막는다. */

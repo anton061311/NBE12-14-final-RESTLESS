@@ -243,6 +243,60 @@ class TicketReservationServiceTest {
     }
 
     @Test
+    @DisplayName("확실히 사용 중인 좌석만 고른 요청은 선점 트랜잭션을 열지 않고 거절한다 (#572)")
+    void certainlyTakenSeatIsRejectedBeforeTransaction() {
+        reserve(fixture.firstUserId(), "owner", List.of(seat(1)));
+        clearInvocations(reservationRepository, purchaseLimitRepository, seatRepository);
+
+        assertError(() -> reserve(fixture.secondUserId(), "late", List.of(seat(1))), ErrorCode.SEAT_UNAVAILABLE);
+
+        // 트랜잭션의 첫 조회(같은 요청 키 확인)와 구매 관리 행 생성, 좌석 잠금이 모두 없다.
+        verify(reservationRepository, never()).findOwnerByUserIdAndRequestKey(any(), any());
+        verify(purchaseLimitRepository, never()).saveAndFlush(any());
+        verify(seatRepository, never()).findLockedById(any());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ticket_purchase_limits WHERE user_id = ? AND performance_id = ?",
+                Integer.class, fixture.secondUserId(), fixture.performanceId())).isZero();
+        assertThat(count("ticket_reservations")).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @ValueSource(strings = {"LIMIT", "NOT_OPEN", "CLOSED", "UNPUBLISHED"})
+    @DisplayName("좌석이 사용 중이어도 구매 한도·예매 기간·비공개 회차 오류가 먼저 나온다 (#572)")
+    void earlierErrorsWinOverTakenSeatBeforeTransaction(String condition) {
+        reserve(fixture.firstUserId(), "owner", List.of(seat(1)));
+        ErrorCode expected = switch (condition) {
+            case "LIMIT" -> {
+                jdbc.update("INSERT INTO ticket_purchase_limits (user_id, performance_id, reserved_count, confirmed_count) VALUES (?, ?, 0, 3)",
+                        fixture.secondUserId(), fixture.performanceId());
+                yield ErrorCode.TICKET_LIMIT_EXCEEDED;
+            }
+            case "NOT_OPEN" -> {
+                jdbc.update("UPDATE performances SET booking_opens_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 1 HOUR), booking_closes_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 2 HOUR) WHERE id=?", fixture.performanceId());
+                yield ErrorCode.BOOKING_NOT_OPEN;
+            }
+            case "CLOSED" -> {
+                jdbc.update("UPDATE performances SET booking_opens_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 2 HOUR), booking_closes_at=UTC_TIMESTAMP(6) WHERE id=?", fixture.performanceId());
+                yield ErrorCode.BOOKING_CLOSED;
+            }
+            default -> {
+                jdbc.update("UPDATE concerts SET is_published = FALSE WHERE venue_id = ?", fixture.venueId());
+                yield ErrorCode.NOT_FOUND;
+            }
+        };
+
+        assertError(() -> reserve(fixture.secondUserId(), "late", List.of(seat(1))), expected);
+    }
+
+    @Test
+    @DisplayName("이미 성공한 요청을 같은 키로 다시 보내면 좌석이 사용 중이어도 원래 예약을 돌려준다 (#572)")
+    void replayOfOwnHoldIsNotRejectedBeforeTransaction() {
+        TicketReservationInfo original = reserve(fixture.firstUserId(), "mine", List.of(seat(1)));
+
+        assertThat(reserve(fixture.firstUserId(), "mine", List.of(seat(1)))).isEqualTo(original);
+        assertThat(count("ticket_reservations")).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("선점 이력은 취소되어도 공연 기간과 회차 일정 수정을 막는다")
     void releasedHoldHistoryBlocksScheduleEdits() {
         var reservation = reserve(fixture.firstUserId(), "history", List.of(seat(0)));
