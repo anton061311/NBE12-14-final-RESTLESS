@@ -254,6 +254,15 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(report['conditions']['entry'], 'arrival')
         self.assertGreaterEqual(metrics['iteration_duration']['values']['count'], 8)
 
+    def test_csv_setup_does_not_copy_users_to_each_vu(self):
+        # setup 반환값은 VU마다 복사되므로 csv 계정 목록을 싣지 않는다. 사용자는 SharedArray에서 고른다.
+        report = self.run_scenario('page', participants='8', user_count=8,
+                                   extra_env={'ARRIVAL_RATE': '4', 'ARRIVAL_SECONDS': '2'})
+        self.assertEqual(report['conditions']['usersSource'], 'shared')
+        # 요약에는 계정 ID만 남고 토큰은 없다.
+        self.assertEqual(report['setup_data']['users'], [{'id': str(n)} for n in range(1, 9)])
+        self.assertEqual(len(set(Handler.seat_auth[1:])), 8)
+
     def test_arrival_rate_requires_users_to_match_rate_and_duration(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, BASE_URL='http://127.0.0.1:1', MANAGEMENT_URL='http://127.0.0.1:1', PERFORMANCE_ID='1',

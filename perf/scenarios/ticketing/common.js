@@ -227,10 +227,12 @@ function setup() {
   // light 검증 기준: 준비 요청과 같은 인코딩 응답 길이. 좌석 상태 문자열 차이로 조금 달라질 수 있어 절반 이상이면 정상으로 본다.
   const seatBodyLength = Number(response.headers['Content-Length'] || 0);
   if (seatCheck === 'light' && !seatBodyLength) throw new Error('SEAT_CHECK=light needs a Content-Length on the seat response');
-  return { ids, seatCount: seats.length, seatIds: seats.map(s => s.seatId), users: activeUsers, startAt, seatBodyLength };
+  // csv 계정은 모든 VU가 같이 쓰는 SharedArray에 있다. setup 반환값은 VU마다 복사되므로 목록을 싣지 않는다(#574).
+  // 도착률 초당 450명이면 2만 명 넘는 토큰이 VU 2천여 개에 복사돼 부하 발생기 메모리가 바닥났다.
+  return { ids, seatCount: seats.length, seatIds: seats.map(s => s.seatId), ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt, seatBodyLength };
 }
 function run(data) {
-  const activeUsers = data.users;
+  const activeUsers = setupMode === 'self' ? data.users : users;
   if (data.startAt) { const wait = data.startAt - Date.now(); if (wait > 0) sleep(wait / 1000); }
   const origin = data.startAt || exec.scenario.startTime;
   // 도착률 mixed: 반복 i번째 도착자가 선점자인지 고르게 섞어 정한다. 선점자 비율이 실행 내내 같다.
@@ -251,8 +253,10 @@ function run(data) {
 }
 function handleSummary(data) {
   const { setup_data: setupData, ...safeData } = data;
-  const safeSetup = setupData ? { ...setupData, ...(Array.isArray(setupData.users) ? { users: setupData.users.map(user => ({ id: user.id })) } : {}) } : setupData;
-  const report = { ...safeData, setup_data: safeSetup, conditions: { mode, seatCheck, entry: arrival ? 'arrival' : entry, arrivalRate: arrival ? arrivalRate : null, arrivalSeconds: arrival ? arrivalSeconds : null,
+  // 요약에는 사용 계정 ID만 남긴다(토큰 제외). csv 계정은 setup에 싣지 않으므로 SharedArray에서 꺼낸다.
+  const summaryUsers = setupMode === 'csv' ? Array.from(users) : (setupData && setupData.users);
+  const safeSetup = setupData ? { ...setupData, ...(Array.isArray(summaryUsers) ? { users: summaryUsers.map(user => ({ id: user.id })) } : {}) } : setupData;
+  const report = { ...safeData, setup_data: safeSetup, conditions: { mode, seatCheck, usersSource: setupData && Array.isArray(setupData.users) ? 'setup' : 'shared', entry: arrival ? 'arrival' : entry, arrivalRate: arrival ? arrivalRate : null, arrivalSeconds: arrival ? arrivalSeconds : null,
     mixedHold: mode === 'mixed' ? mixedHold : null, performanceId, participants, holdParticipants,
     vus: mode === 'mixed' ? totalUsers : vus, refreshCount, refreshIntervalSeconds: refreshCount ? refreshInterval : null, reloadCount, reloadIntervalSeconds: reloadCount ? reloadInterval : null,
     maxDuration: __ENV.MAX_DURATION || '5m',
