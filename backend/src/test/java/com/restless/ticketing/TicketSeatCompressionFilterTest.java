@@ -101,25 +101,30 @@ class TicketSeatCompressionFilterTest {
     }
 
     @Test
-    void reusesOfferedGzipOnlyForTheSameBody() throws Exception {
+    void allowsPrecompressedGzipOnlyWhenTheFilterWouldCompress() throws Exception {
         byte[] marker = "precompressed".getBytes(StandardCharsets.UTF_8);
-        for (boolean sameBody : new boolean[] {true, false}) {
+        // 필터가 켜져 있고 gzip을 받으며 본문이 기준 크기 이상일 때만 컨트롤러가 미리 만든 gzip을 보낸다.
+        String[][] cases = {{"gzip", "true", "large", "true"}, {"identity", "true", "large", "false"},
+                {"gzip", "true", "small", "false"}, {"gzip", "false", "large", "false"}, {null, "true", "large", "false"}};
+        for (String[] c : cases) {
             var request = new MockHttpServletRequest("GET", "/api/performances/1/seats");
-            request.addHeader(HttpHeaders.ACCEPT_ENCODING, "gzip");
-            TicketSeatCompressionFilterAccess.offer(request, sameBody ? BODY : new byte[] {1, 2, 3}, marker);
+            if (c[0] != null) request.addHeader(HttpHeaders.ACCEPT_ENCODING, c[0]);
+            byte[] body = c[2].equals("large") ? BODY : new byte[10];
+            boolean[] allowed = new boolean[1];
             var response = new MockHttpServletResponse();
-            new TicketSeatCompressionFilter(true).doFilter(request, response, (req, res) -> {
+            new TicketSeatCompressionFilter(Boolean.parseBoolean(c[1])).doFilter(request, response, (req, res) -> {
+                allowed[0] = TicketSeatCompressionFilterAccess.sendsPrecompressed((jakarta.servlet.http.HttpServletRequest) req, body);
                 var httpResponse = (jakarta.servlet.http.HttpServletResponse) res;
                 httpResponse.setContentType("application/json");
-                httpResponse.getOutputStream().write(BODY);
+                if (allowed[0]) httpResponse.setHeader(HttpHeaders.CONTENT_ENCODING, "gzip");
+                httpResponse.getOutputStream().write(allowed[0] ? marker : body);
             });
-            assertEquals("gzip", response.getHeader(HttpHeaders.CONTENT_ENCODING));
-            if (sameBody) {
+            assertEquals(Boolean.parseBoolean(c[3]), allowed[0], String.join(",", java.util.Arrays.asList(c)));
+            if (allowed[0]) {
+                // 이미 gzip으로 쓴 본문은 다시 압축하지 않고 그대로 내보낸다.
+                assertEquals("gzip", response.getHeader(HttpHeaders.CONTENT_ENCODING));
                 assertArrayEquals(marker, response.getContentAsByteArray());
-            } else {
-                try (var gzip = new GZIPInputStream(new ByteArrayInputStream(response.getContentAsByteArray()))) {
-                    assertArrayEquals(BODY, gzip.readAllBytes());
-                }
+                assertEquals(marker.length, response.getContentLength());
             }
         }
     }

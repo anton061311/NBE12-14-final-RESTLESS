@@ -8,6 +8,7 @@ import com.restless.ticketing.application.dto.TicketBookingAvailability;
 import com.restless.auth.LoginMember;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,10 +39,8 @@ public class TicketSeatController {
             List<TicketSeatInfo> seats = ticketSeatQueryService.getSeats(performanceId);
             return ResponseEntity.ok(seats);
         }
-        // 회차별 응답 바이트를 짧게 공유한다 (ADR-0008). 압축 여부는 압축 필터가 정하고, 미리 만든 gzip을 쓴다.
-        TicketSeatResponseCache.SeatResponse response = seatResponses.get(performanceId);
-        TicketSeatCompressionFilter.offerPrecompressed(request, response.json(), response.gzip());
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(response.json());
+        // 회차별 응답 바이트를 짧게 공유한다 (ADR-0008). gzip을 받을 수 있으면 미리 만든 gzip을 바로 쓴다.
+        return shared(seatResponses.get(performanceId), request);
     }
 
     @GetMapping("/{performanceId}/seats/status")
@@ -51,8 +50,15 @@ public class TicketSeatController {
             return ResponseEntity.ok(states);
         }
         // 상태 응답도 회차별로 짧게 공유하고 미리 만든 gzip을 쓴다 (ADR-0009).
-        TicketSeatResponseCache.SeatResponse response = seatResponses.getStates(performanceId);
-        TicketSeatCompressionFilter.offerPrecompressed(request, response.json(), response.gzip());
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(response.json());
+        return shared(seatResponses.getStates(performanceId), request);
+    }
+
+    /** 압축 필터가 큰 JSON 본문을 버퍼에 담지 않도록, gzip을 받을 수 있으면 미리 만든 gzip 바이트를 직접 보낸다(#584). */
+    private static ResponseEntity<byte[]> shared(TicketSeatResponseCache.SeatResponse response, HttpServletRequest request) {
+        var ok = ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON);
+        if (TicketSeatCompressionFilter.sendsPrecompressed(request, response.json())) {
+            return ok.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(response.gzip());
+        }
+        return ok.body(response.json());
     }
 }

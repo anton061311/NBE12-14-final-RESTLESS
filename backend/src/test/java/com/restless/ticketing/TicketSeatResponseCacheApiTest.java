@@ -59,6 +59,7 @@ class TicketSeatResponseCacheApiTest {
     @Autowired private EntityManager entityManager;
     @Autowired private TicketSeatQueryService seatQueries;
     @Autowired private JsonMapper json;
+    @Autowired private com.restless.ticketing.api.TicketSeatResponseCache seatResponses;
 
     private Long userId;
     private Long venueId;
@@ -113,6 +114,9 @@ class TicketSeatResponseCacheApiTest {
         try (var in = new GZIPInputStream(new ByteArrayInputStream(gzipped.getContentAsByteArray()))) {
             assertThat(new String(in.readAllBytes())).isEqualTo(expected);
         }
+        // 공유 응답의 미리 만든 gzip 바이트를 다시 압축하지 않고 그대로 보낸다 (#584).
+        assertThat(gzipped.getContentAsByteArray()).isEqualTo(seatResponses.get(performanceId).gzip());
+        assertThat(gzipped.getContentLength()).isEqualTo(gzipped.getContentAsByteArray().length);
     }
 
     @Test
@@ -154,6 +158,7 @@ class TicketSeatResponseCacheApiTest {
         try (var in = new GZIPInputStream(new ByteArrayInputStream(gzipped.getContentAsByteArray()))) {
             assertThat(new String(in.readAllBytes())).isEqualTo(expected);
         }
+        assertThat(gzipped.getContentAsByteArray()).isEqualTo(seatResponses.getStates(performanceId).gzip());
 
         hold(created.get(0));
 

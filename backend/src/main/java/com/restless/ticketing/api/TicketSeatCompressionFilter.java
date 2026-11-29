@@ -6,7 +6,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.zip.GZIPOutputStream;
@@ -21,13 +20,15 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 @Component
 public class TicketSeatCompressionFilter extends OncePerRequestFilter {
     private static final int MIN_SIZE = 2048;
-    private static final String PRECOMPRESSED = TicketSeatCompressionFilter.class.getName() + ".PRECOMPRESSED";
+    private static final String GZIP_ACCEPTED = TicketSeatCompressionFilter.class.getName() + ".GZIP_ACCEPTED";
 
-    /** 응답 본문 그대로의 gzip 바이트를 미리 알려 준다. 압축을 정하면 같은 본문일 때만 다시 압축하지 않고 쓴다. */
-    private record Precompressed(byte[] body, byte[] gzip) { }
-
-    static void offerPrecompressed(HttpServletRequest request, byte[] body, byte[] gzip) {
-        request.setAttribute(PRECOMPRESSED, new Precompressed(body, gzip));
+    /**
+     * 미리 만든 gzip을 컨트롤러가 직접 보내도 되는지 알려 준다. 필터가 켜져 있고 클라이언트가 gzip을 받으며
+     * 본문이 압축 기준 크기 이상일 때만 참이다. 이때 컨트롤러는 Content-Encoding을 붙여 gzip 바이트를 쓰고,
+     * 필터는 큰 JSON 본문을 버퍼에 담아 비교하지 않고 그대로 내보낸다(#584).
+     */
+    static boolean sendsPrecompressed(HttpServletRequest request, byte[] body) {
+        return Boolean.TRUE.equals(request.getAttribute(GZIP_ACCEPTED)) && body.length >= MIN_SIZE;
     }
     private final boolean enabled;
 
@@ -50,18 +51,22 @@ public class TicketSeatCompressionFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        request.setAttribute(GZIP_ACCEPTED, Boolean.TRUE);
         ContentCachingResponseWrapper wrapped = new ContentCachingResponseWrapper(response);
         chain.doFilter(request, wrapped);
-        byte[] body = wrapped.getContentAsByteArray();
-        String contentType = wrapped.getContentType();
-        if (wrapped.getStatus() != HttpServletResponse.SC_OK || body.length < MIN_SIZE
-                || contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith(MediaType.APPLICATION_JSON_VALUE)
-                || wrapped.containsHeader(HttpHeaders.CONTENT_ENCODING)) {
+        // 이미 인코딩된 응답(미리 만든 gzip 포함)은 본문을 다시 꺼내 보지 않고 그대로 내보낸다.
+        if (wrapped.containsHeader(HttpHeaders.CONTENT_ENCODING)) {
             wrapped.copyBodyToResponse();
             return;
         }
-        byte[] compressed = request.getAttribute(PRECOMPRESSED) instanceof Precompressed pre && Arrays.equals(pre.body(), body)
-                ? pre.gzip() : gzip(body);
+        byte[] body = wrapped.getContentAsByteArray();
+        String contentType = wrapped.getContentType();
+        if (wrapped.getStatus() != HttpServletResponse.SC_OK || body.length < MIN_SIZE
+                || contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith(MediaType.APPLICATION_JSON_VALUE)) {
+            wrapped.copyBodyToResponse();
+            return;
+        }
+        byte[] compressed = gzip(body);
         response.setHeader(HttpHeaders.CONTENT_ENCODING, "gzip");
         response.setContentLength(compressed.length);
         response.getOutputStream().write(compressed);
