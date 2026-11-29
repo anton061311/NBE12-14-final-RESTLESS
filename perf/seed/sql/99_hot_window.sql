@@ -55,4 +55,4 @@ UPDATE performances p JOIN venue_layouts l ON l.id = p.layout_id
 SET p.starts_at = UTC_TIMESTAMP(6) + INTERVAL 8 DAY,
     p.booking_opens_at = UTC_TIMESTAMP(6) - INTERVAL 1 DAY,
     p.booking_closes_at = UTC_TIMESTAMP(6) + INTERVAL 7 DAY
-WHERE l.layout_code = 'PERF-TICKET';
+WHERE l.layout_code = 'PERF-TICKET' OR l.layout_code LIKE 'PERF-TICKET-%';
