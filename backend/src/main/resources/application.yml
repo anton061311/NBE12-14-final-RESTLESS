@@ -20,6 +20,27 @@ spring:
         size: 4
 
 restless:
+  # ADR-0011: 도메인별 동시 처리 상한, 서버 한 대 기준. 기본은 꺼짐. 켜면 아래 값을 쓴다.
+  # 자리가 없으면 max-wait까지 기다리고, 기다리는 요청이 max-waiting을 넘거나 시간이 지나면 503 SERVER_BUSY.
+  concurrency:
+    enabled: false
+    limits:
+      auction:
+        max-concurrent: 4
+        max-waiting: 16
+        max-wait: 200ms
+      fanmeeting:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
+      ticketing:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
+      drop:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
   ratelimit:
     enabled: true
     maximum-size: 10000

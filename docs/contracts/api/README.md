@@ -84,6 +84,18 @@ IP는 `request.getRemoteAddr()` 기준이며 `X-Forwarded-For`를 사용하지 �
 429로 거절된 상태 조회는 heartbeat를 갱신하지 않는다. 위 5개 외의 경로는 제한하지 않는다.
 `restless.ratelimit.enabled=false`면 제한을 끈다. perf 프로필과 일반 테스트에서는 끈다.
 
+### 도메인별 동시 처리 상한
+
+[ADR-0011](../../decisions/0011-domain-concurrency-limit.md). 기본은 꺼짐이며 `restless.concurrency.enabled=true`로 켠다.
+
+| 상황 | 상태 | code | details |
+|---|---|---|---|
+| 도메인 동시 처리 상한 초과 | 503 | `SERVER_BUSY` | |
+
+503 응답의 `Retry-After`는 1초다. 거절된 요청은 컨트롤러에 닿지 않아 아무 상태도 바꾸지 않는다.
+대상은 `/api/drops`, `/api/fan-meetings`, `/api/performances`, `/api/ticket-reservations`, `/api/tickets`, `/api/auctions`로 시작하는 경로다.
+`/api/auctions/{auctionId}/stream`은 대상이 아니다.
+
 ## 전체 엔드포인트
 
 API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 도메인 문서가 정본이다. 새 API를 만들면 도메인 문서와 이 표에 함께 추가한다.
