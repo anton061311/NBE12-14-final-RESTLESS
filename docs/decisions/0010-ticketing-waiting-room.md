@@ -157,14 +157,14 @@ Redis가 필요한 진입과 차례가 온 조회(입장권 발급)만 503이다
 
 ## 실험 방식
 
-- 설정 플래그 `ticketing.queue.enabled`(기본 `false`). 꺼져 있으면 대기열 API는 404이고 좌석 조회·선점은 지금과 같다. perf 프로필에서만 켠다. 대기열 켬/끔 A/B는 같은 이미지에서 설정만 바꿔 잰다.
+- 설정 플래그 `restless.ticketing.queue.enabled`(기본 `false`, perf는 `TICKETING_QUEUE_ENABLED`). Redis 주소는 `restless.ticketing.queue.redis.url`(perf는 `TICKETING_QUEUE_REDIS_URL`)이다. 켜면 기동 때 연결하고 주소가 없거나 연결할 수 없으면 기동이 실패한다. 꺼져 있으면 대기열 API는 404이고 좌석 조회·선점은 지금과 같다. perf 프로필에서만 켠다. 대기열 켬/끔 A/B는 같은 이미지에서 설정만 바꿔 잰다.
 - 구현 순서(각각 PR): Redis 기반 준비 → 번호 발급·입장 계산·대기표·입장권과 진입·순번 조회 API → 좌석 조회·선점의 입장권 검사 → k6 대기열 시나리오 → 프런트 대기 화면.
 - 공개 계약(대기열 API, 403 입장권 필요, 503 대기열 장애·과부하 오류 코드)은 플래그를 켰을 때만 나타난다. 이름은 ErrorCode 규칙(`TICKET_QUEUE_*`)을 따르고 채택 때 계약 문서에 올린다.
 
 ## 운영 비용
 
 - 측정 환경: 개인 AWS 계정 ElastiCache `cache.t4g.small` 단일 노드(Redis OSS 7.1, 복제본 없음, 클러스터 모드 끔, `noeviction`, 백업 끔, 앱과 같은 AZ, 앱 서버에서만 6379). 드롭 실험(ADR-0006 운영 비용)과 같은 사양이다. 시간당 약 0.047달러이고 중지 기능이 없어 측정 기간이 끝나면 삭제한다. 회차마다 `CPUCreditBalance`, `EngineCPUUtilization`을 기록하고 크레딧이 바닥난 회차는 무효로 한다.
-- 테스트는 Testcontainers, 로컬 개발은 `compose.yaml` dev 프로필의 redis 서비스로 띄운다. 의존성·설정 키는 드롭 Redis 실험 브랜치와 맞춘다.
+- 테스트는 Testcontainers, 로컬 개발은 `compose.yaml`의 `queue` 프로필 redis 서비스로 띄운다(dev 프로필에 넣지 않아 `bootRun`이 띄우지 않는다). 드롭 Redis 실험 브랜치처럼 스타터 없이 `lettuce-core`만 쓴다.
 - 운영(prod)에 상시로 켤지는 채택과 드롭 Redis 채택 결과와 함께 정한다.
 
 ## 검증 계획

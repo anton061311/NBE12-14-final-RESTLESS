@@ -95,6 +95,13 @@ restless:
       scheduler:
         enabled: true
         fixed-delay-ms: 1000
+  ticketing:
+    queue:
+      # 예매 오픈 대기열 실험 (ADR-0010). 기본은 꺼짐이고 꺼져 있으면 좌석 조회·선점 동작이 지금과 같다.
+      # 켜면 redis.url(예: redis://host:6379)에 기동 때 연결하고, 주소가 비었거나 연결할 수 없으면 기동이 실패한다.
+      enabled: false
+      redis:
+        url: ""
   payment:
     reconcile:
       enabled: ${PAYMENT_RECONCILE_ENABLED:true}

@@ -65,3 +65,9 @@ restless:
     withdrawn-block:
       # 쓰기마다 늘어나는 회원 조회를 이전 측정과 섞지 않는다. 전후 비교 때만 켠다.
       enabled: ${WITHDRAWN_BLOCK_ENABLED:false}
+  ticketing:
+    queue:
+      # 대기열 켬/끔 A/B는 같은 이미지에서 이 값만 바꿔 잰다 (ADR-0010).
+      enabled: ${TICKETING_QUEUE_ENABLED:false}
+      redis:
+        url: ${TICKETING_QUEUE_REDIS_URL:}
