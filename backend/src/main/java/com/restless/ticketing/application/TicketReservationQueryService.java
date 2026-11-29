@@ -8,7 +8,6 @@ import com.restless.ticketing.domain.TicketReservation;
 import com.restless.ticketing.domain.TicketReservationStatus;
 import com.restless.ticketing.infrastructure.SeatHoldRepository;
 import com.restless.ticketing.infrastructure.TicketReservationRepository;
-import com.restless.ticketing.infrastructure.TicketPurchaseLimitRepository;
 import com.restless.concert.application.ConcertQueryService;
 import com.restless.ticketing.application.dto.TicketBookingAvailability;
 import java.time.Instant;
@@ -20,8 +19,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -35,31 +36,47 @@ public class TicketReservationQueryService {
     private final TicketReservationRepository ticketReservationRepository;
     private final SeatHoldRepository seatHoldRepository;
     private final JdbcTemplate jdbc;
-    private final TicketPurchaseLimitRepository purchaseLimits;
     private final ConcertQueryService concerts;
 
     /**
-     * 좌석 화면 진입·F5마다 불리는 경로라 트랜잭션 설정 왕복을 줄인다(#566). 클래스의 읽기 전용·격리 수준 지정은
-     * 요청마다 READ ONLY 켜기·끄기와 격리 수준 확인 문장 3개를 더 보낸다(쿼리 3개에 문장 9개).
-     * 쓰지 않는 조회이고 격리 수준은 DB 기본값(MySQL REPEATABLE READ)이라 한 트랜잭션 안의 세 조회가 같은 스냅숏을 본다.
+     * 좌석 화면 진입·F5마다 불리는 경로라 트랜잭션 없이 쿼리 두 개로 읽는다(#580, JFR에서 화면 진입 CPU의 약 46%).
+     * 회차 한도는 공연 모듈에서, 본인 확정·선점 수량과 진행 중 예약 ID는 티켓팅 쿼리 한 문장으로 읽는다.
+     * 한 문장이라 수량과 진행 중 예약은 같은 시점의 값이다. 진행 중 예약이 있을 때만 상세(예약·좌석)를 더 읽는다.
+     * 표시용 값이고 선점 때 서버가 잠금 아래 한도와 활성 예약을 다시 검사한다.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TicketBookingAvailability getAvailability(Long userId, Long performanceId) {
         validateUser(userId);
         if (performanceId == null || performanceId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         int maximum = concerts.getMaxTicketsPerUser(performanceId);
-        var limit = purchaseLimits.findFirstByUserIdAndPerformanceId(userId, performanceId);
-        int confirmed = limit.map(com.restless.ticketing.domain.TicketPurchaseLimit::getConfirmedCount).orElse(0);
-        int reserved = limit.map(com.restless.ticketing.domain.TicketPurchaseLimit::getReservedCount).orElse(0);
-        var active = ticketReservationRepository
-                .findFirstByUserIdAndPerformanceIdAndStatusInOrderByCreatedAtDescIdDesc(userId, performanceId, ACTIVE_STATUSES)
-                .map(reservation -> toDetail(reservation,
-                        seatHoldRepository.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.getId()),
-                        databaseNow()))
-                .orElse(null);
-        return new TicketBookingAvailability(maximum, confirmed, reserved,
-                Math.max(0, maximum - confirmed - reserved), active);
+        AvailabilityRow row = jdbc.queryForObject(AVAILABILITY_SQL, AVAILABILITY_ROW,
+                userId, performanceId, userId, performanceId);
+        TicketReservationDetail active = row.activeReservationId() == null ? null
+                : ticketReservationRepository.findByIdAndUserId(row.activeReservationId(), userId)
+                        .filter(reservation -> ACTIVE_STATUSES.contains(reservation.getStatus()))
+                        .map(reservation -> toDetail(reservation,
+                                seatHoldRepository.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.getId()),
+                                databaseNow()))
+                        .orElse(null);
+        return new TicketBookingAvailability(maximum, row.confirmed(), row.reserved(),
+                Math.max(0, maximum - row.confirmed() - row.reserved()), active);
     }
+
+    /** 본인 구매 관리 행의 확정·선점 수량(없으면 0)과 가장 최근 진행 중 예약 ID(없으면 NULL). */
+    private static final String AVAILABILITY_SQL = """
+            SELECT COALESCE(l.confirmed_count, 0), COALESCE(l.reserved_count, 0),
+                   (SELECT r.id FROM ticket_reservations r
+                    WHERE r.user_id = ? AND r.performance_id = ?
+                      AND r.status IN ('HELD', 'PAYMENT_PENDING', 'RECONCILING')
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1)
+            FROM (SELECT 1) one
+            LEFT JOIN ticket_purchase_limits l ON l.user_id = ? AND l.performance_id = ?
+            """;
+
+    private static final RowMapper<AvailabilityRow> AVAILABILITY_ROW = (rs, row) ->
+            new AvailabilityRow(rs.getInt(1), rs.getInt(2), rs.getObject(3, Long.class));
+
+    record AvailabilityRow(int confirmed, int reserved, Long activeReservationId) { }
 
     public TicketReservationDetail getDetail(Long userId, Long reservationId) {
         validateUser(userId);

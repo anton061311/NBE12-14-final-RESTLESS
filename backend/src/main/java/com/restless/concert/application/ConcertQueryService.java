@@ -109,10 +109,16 @@ public class ConcertQueryService {
         return seatQueryMetrics.measure("layout_seats", () -> layoutSeatPositions.get(layoutId));
     }
 
-    /** 구매 가능 정보 조회에는 좌석 배치 없이 회차당 한도만 제공한다. */
-    @Transactional(readOnly = true)
+    /**
+     * 구매 가능 정보 조회에는 좌석 배치 없이 회차당 한도만 제공한다. 좌석 화면 진입마다 불리므로
+     * 트랜잭션·JPA 없이 쿼리 한 번으로 읽는다(#580). 공개 회차가 아니거나 없으면 404다.
+     */
     public int getMaxTicketsPerUser(Long performanceId) {
-        return performanceRepository.findPublishedMaxTicketsPerUser(performanceId)
+        return jdbc.query("""
+                SELECT p.max_tickets_per_user
+                FROM performances p JOIN concerts c ON c.id = p.concert_id
+                WHERE p.id = ? AND c.is_published = TRUE
+                """, (rs, row) -> rs.getInt(1), performanceId).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 

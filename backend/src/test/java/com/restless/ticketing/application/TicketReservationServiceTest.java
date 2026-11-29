@@ -976,6 +976,32 @@ class TicketReservationServiceTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("구매 가능 정보는 요청한 회차의 수량·진행 중 예약만 보여 주고, 없으면 예약 저장소를 읽지 않는다 (#580)")
+    void bookingAvailabilityIsScopedToThePerformance() throws Exception {
+        jdbc.update("""
+                INSERT INTO performance_seats (performance_id, layout_id, venue_seat_id, grade, price, status, current_hold_id)
+                SELECT ?,layout_id,venue_seat_id,grade,price,'AVAILABLE',NULL FROM performance_seats WHERE id=?
+                """, fixture.otherPerformanceId(), seat(0));
+        Long otherSeat = jdbc.queryForObject("SELECT id FROM performance_seats WHERE performance_id=?", Long.class,
+                fixture.otherPerformanceId());
+        TicketReservationInfo other = service.reserve(fixture.firstUserId(), "other-performance", fixture.otherPerformanceId(),
+                List.of(otherSeat));
+        String path = "/api/performances/{id}/booking-availability";
+        clearInvocations(reservationRepository, purchaseLimitRepository);
+
+        mockMvc.perform(get(path, fixture.performanceId()).with(jwt().jwt(t -> t.subject(fixture.firstUserId().toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reserved").value(0))
+                .andExpect(jsonPath("$.remaining").value(3)).andExpect(jsonPath("$.activeReservation").doesNotExist());
+        verify(reservationRepository, never()).findByIdAndUserId(any(), any());
+        verify(purchaseLimitRepository, never()).findByUserIdAndPerformanceId(any(), any());
+
+        mockMvc.perform(get(path, fixture.otherPerformanceId()).with(jwt().jwt(t -> t.subject(fixture.firstUserId().toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reserved").value(1))
+                .andExpect(jsonPath("$.activeReservation.reservationId").value(other.reservationId()))
+                .andExpect(jsonPath("$.activeReservation.performanceId").value(fixture.otherPerformanceId()));
+    }
+
     @ParameterizedTest(name = "{displayName} [{0}]")
     @EnumSource(value = TicketReservationStatus.class, names = {"HELD", "PAYMENT_PENDING", "RECONCILING"})
     @DisplayName("기한 전 HELD와 결제 진행·결과 확인 중 예약은 최초 선점 기한만으로 반환하지 않는다")
