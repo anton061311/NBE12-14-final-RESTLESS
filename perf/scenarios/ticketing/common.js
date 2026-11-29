@@ -15,6 +15,11 @@ for (const value of [base, ...(management ? [management] : [])]) {
   if (!/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(value))
     throw new Error('BASE_URL and MANAGEMENT_URL must be HTTP or HTTPS origins');
 }
+// BASE_URLS(쉼표 목록)로 사용자를 여러 앱 서버에 번갈아 보낸다(ALB 없이 서버 여러 대). 비우면 BASE_URL 하나다.
+// 준비 요청과 계정 장부는 BASE_URL 기준이다.
+const bases = (__ENV.BASE_URLS || base).split(',').map(v => v.trim().replace(/\/$/, ''));
+if (bases.some(v => !/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(v)) || new Set(bases).size !== bases.length || !bases.includes(base))
+  throw new Error('BASE_URLS must be distinct HTTP or HTTPS origins including BASE_URL');
 function positive(name, fallback) {
   const n = Number(__ENV[name] || fallback);
   if (!Number.isSafeInteger(n) || n < 1) throw new Error(`${name} must be a positive integer`);
@@ -268,18 +273,19 @@ function run(data) {
   const totalArrivals = participants + holdParticipants;
   // constant-arrival-rate는 끝 경계에서 반복을 하나 더 시작할 수 있다. 계획 인원 밖 반복은 사용자가 없으니 요청 없이 끝낸다.
   if (arrival && arrivalIndex >= totalArrivals) { arrivalExtra.add(1); return; }
+  const userBase = bases[exec.scenario.iterationInTest % bases.length];
   const holdOrdinal = arrival && mode === 'mixed' && Math.floor((arrivalIndex + 1) * holdParticipants / totalArrivals) > Math.floor(arrivalIndex * holdParticipants / totalArrivals)
     ? Math.floor(arrivalIndex * holdParticipants / totalArrivals) : -1;
   const pollUser = mode === 'poll' || mode === 'page' || (mode === 'mixed' && (arrival ? holdOrdinal < 0 : exec.vu.idInTest <= participants));
   if (pollUser) {
-    return runPoll(data, { base, performanceId, users: activeUsers, entry, vus, participants, mode, headers, seatHeaders, encodingMatches, seatGzipResponses, seatEncodingErrors, pollRequests, pollErrors, count, pollLatency, availabilityRequests, availabilityErrors, availabilityLatency, pageEntryLatency, startOffset, entryEndOffset, origin, refreshCount, refreshInterval, refreshRequests, arrival, arrivalRate, arrivalLag, seatCheck, reloadCount, reloadInterval, pageReloads, pageReloadLatency });
+    return runPoll(data, { base: userBase, performanceId, users: activeUsers, entry, vus, participants, mode, headers, seatHeaders, encodingMatches, seatGzipResponses, seatEncodingErrors, pollRequests, pollErrors, count, pollLatency, availabilityRequests, availabilityErrors, availabilityLatency, pageEntryLatency, startOffset, entryEndOffset, origin, refreshCount, refreshInterval, refreshRequests, arrival, arrivalRate, arrivalLag, seatCheck, reloadCount, reloadInterval, pageReloads, pageReloadLatency });
   }
   if (mode === 'checkout') {
-    return runCheckout(data, { base, users: activeUsers, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset, arrival, arrivalRate, arrivalLag,
+    return runCheckout(data, { base: userBase, users: activeUsers, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset, arrival, arrivalRate, arrivalLag,
       pageEntry: checkoutPageEntry, pageEntryLatency, holdAttempts, holdCompleted, holdLatency, checkoutLatency, prepareLatency, journeyLatency,
       checkoutCompleted, prepareCompleted });
   }
-  return runHold(data, { base, performanceId, users: activeUsers, mode, participants, holdParticipants, entry, origin, mixedHold, hotSeats, runId, headers, holdAttempts, holdCompleted, replayCompleted, holdErrors, count, holdLatency, startOffset, arrival, arrivalRate, arrivalLag, arrivalIndex, holdOrdinal });
+  return runHold(data, { base: userBase, performanceId, users: activeUsers, mode, participants, holdParticipants, entry, origin, mixedHold, hotSeats, runId, headers, holdAttempts, holdCompleted, replayCompleted, holdErrors, count, holdLatency, startOffset, arrival, arrivalRate, arrivalLag, arrivalIndex, holdOrdinal });
 }
 function handleSummary(data) {
   const { setup_data: setupData, ...safeData } = data;
@@ -290,7 +296,7 @@ function handleSummary(data) {
     mixedHold: mode === 'mixed' ? mixedHold : null, performanceId, performanceIds: mode === 'checkout' ? performanceIds : null, participants, holdParticipants,
     vus: mode === 'mixed' ? totalUsers : vus, refreshCount, refreshIntervalSeconds: refreshCount ? refreshInterval : null, reloadCount, reloadIntervalSeconds: reloadCount ? reloadInterval : null,
     maxDuration: __ENV.MAX_DURATION || '5m',
-    hotSeats, startDelaySeconds: startDelay || null, checkoutPageEntry: mode === 'checkout' ? checkoutPageEntry : null, seatEncoding, runId, baseUrl: base, rowOffset } };
+    hotSeats, startDelaySeconds: startDelay || null, checkoutPageEntry: mode === 'checkout' ? checkoutPageEntry : null, seatEncoding, runId, baseUrl: base, baseUrls: bases.length > 1 ? bases : null, rowOffset } };
   const out = { stdout: JSON.stringify(report, null, 2) };
   if (__ENV.SUMMARY_PATH) out[__ENV.SUMMARY_PATH] = JSON.stringify(report, null, 2);
   return out;

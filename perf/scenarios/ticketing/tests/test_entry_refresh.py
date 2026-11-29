@@ -24,11 +24,14 @@ class Handler(BaseHTTPRequestHandler):
     status_encodings = []
     seat_requests = 0
     short_after = None
+    hosts = []
 
     def log_message(self, *_):
         pass
 
     def do_GET(self):
+        if self.path.startswith('/api/'):
+            Handler.hosts.append(self.headers.get('Host', '').split(':')[0])
         if self.reject_token and self.headers.get('Authorization') == f'Bearer {self.reject_token}':
             self.send_error(401)
             return
@@ -101,6 +104,7 @@ class ScenarioTest(unittest.TestCase):
         Handler.status_encodings = []
         Handler.short_after = 1 if short_seats else short_after
         Handler.seat_requests = 0
+        Handler.hosts = []
         with tempfile.TemporaryDirectory() as tmp:
             users = Path(tmp) / 'users.csv'
             with users.open('w', newline='') as f:
@@ -256,6 +260,28 @@ class ScenarioTest(unittest.TestCase):
         self.assertGreaterEqual(metrics['iteration_duration']['values']['count'], 8)
         # 도착률 실행기는 끝에서 계획 인원보다 반복을 하나 더 시작할 수 있다. 사용자 목록 밖이면 건너뛰고 오류를 내지 않는다.
         self.assertNotIn('TypeError', self.stderr)
+
+    def test_base_urls_spread_users_over_servers(self):
+        # 같은 스텁 서버를 두 이름(127.0.0.1, localhost)으로 불러 서버 두 대처럼 쓴다.
+        port = self.server.server_port
+        report = self.run_scenario('page', participants='8', user_count=8, extra_env={
+            'ARRIVAL_RATE': '4', 'ARRIVAL_SECONDS': '2',
+            'BASE_URLS': f'http://127.0.0.1:{port},http://localhost:{port}'})
+        # 준비 요청(좌석 1번)은 BASE_URL로, 사용자 8명의 요청 16개는 두 서버에 반씩 간다.
+        self.assertEqual(Handler.hosts[0], '127.0.0.1')
+        users = Handler.hosts[1:]
+        self.assertEqual((users.count('127.0.0.1'), users.count('localhost')), (8, 8))
+        self.assertEqual(report['conditions']['baseUrls'], [f'http://127.0.0.1:{port}', f'http://localhost:{port}'])
+
+    def test_base_urls_must_include_base_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, BASE_URL='http://127.0.0.1:1', MANAGEMENT_URL='http://127.0.0.1:1', PERFORMANCE_ID='1',
+                       BASE_URLS='http://localhost:1', PARTICIPANTS='2', VUS='2', USERS_CSV=str(Path(tmp) / 'none.csv'),
+                       RUN_ID='base-urls-mismatch', SUMMARY_PATH=str(Path(tmp) / 's.json'))
+            result = subprocess.run(['k6', 'run', '--quiet', str(ROOT / 'perf/scenarios/ticketing/page.js')],
+                                    env=env, capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('BASE_URLS must be distinct', result.stdout + result.stderr)
 
     def test_csv_setup_does_not_copy_users_to_each_vu(self):
         # setup 반환값은 VU마다 복사되므로 csv 계정 목록을 싣지 않는다. 사용자는 SharedArray에서 고른다.

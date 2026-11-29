@@ -20,6 +20,7 @@ USERS는 전체 테스트 사용자 수다. 예: run-ticketing.sh page 100
               POLL_ENTRY (page/mixed), START_DELAY_SECONDS (simultaneous/page/mixed), CHECKOUT_PAGE_ENTRY (checkout),
               ARRIVAL_RATE·ARRIVAL_SECONDS (simultaneous/page/mixed/checkout 도착률, USERS = 둘의 곱),
               PERFORMANCE_IDS (checkout, 쉼표 목록. 사용자를 여러 회차에 번갈아 나눈다. PERFORMANCE_ID 포함),
+              BASE_URLS (쉼표 목록. 사용자를 여러 앱 서버에 번갈아 보낸다. BASE_URL 포함, 준비 요청은 BASE_URL),
               SEAT_CHECK=full|light (light: 좌석 본문 파싱 생략),
               RELOAD_COUNT·RELOAD_INTERVAL_SECONDS (page 다시 진입(F5) 반복), SEAT_ENCODING, MANAGEMENT_URL, K6_BIN
 HELP
