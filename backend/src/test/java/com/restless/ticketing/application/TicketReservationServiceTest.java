@@ -27,6 +27,7 @@ import com.restless.concert.domain.Venue;
 import com.restless.concert.domain.VenueLayout;
 import com.restless.concert.domain.VenueSeat;
 import com.restless.concert.domain.VenueSection;
+import com.restless.concert.application.ConcertQueryService;
 import com.restless.concert.application.OrganizerPerformanceService;
 import com.restless.concert.application.OrganizerConcertService;
 import com.restless.concert.infrastructure.PerformanceRepository;
@@ -91,6 +92,7 @@ class TicketReservationServiceTest {
     @Autowired private OrganizerPerformanceService organizerPerformances;
     @Autowired private OrganizerConcertService organizerConcerts;
     @MockitoSpyBean private PerformanceRepository performanceRepository;
+    @MockitoSpyBean private ConcertQueryService concertQueryService;
 
     // 만료 시점은 DB fixture로 제어하고 실제 만료 서비스를 직접 호출한다.
     @MockitoBean
@@ -294,6 +296,16 @@ class TicketReservationServiceTest {
 
         assertThat(reserve(fixture.firstUserId(), "mine", List.of(seat(1)))).isEqualTo(original);
         assertThat(count("ticket_reservations")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("빈 좌석 선점은 트랜잭션 전에 회차 정보를 읽지 않고, 사용 중인 좌석일 때만 읽는다 (#576)")
+    void freeSeatSkipsPerformanceLookupBeforeTransaction() {
+        reserve(fixture.firstUserId(), "owner", List.of(seat(1)));
+        verify(concertQueryService, never()).findPublishedBookingPerformance(any());
+
+        assertError(() -> reserve(fixture.secondUserId(), "late", List.of(seat(1))), ErrorCode.SEAT_UNAVAILABLE);
+        verify(concertQueryService).findPublishedBookingPerformance(fixture.performanceId());
     }
 
     @Test

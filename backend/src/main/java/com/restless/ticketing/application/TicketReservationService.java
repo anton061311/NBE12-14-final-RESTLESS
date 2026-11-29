@@ -330,9 +330,13 @@ public class TicketReservationService {
      * 트랜잭션의 앞선 검사가 모두 통과하는 경우만 참이다: 공개 회차, 같은 요청 키 없음(재요청이 아님),
      * 이 회차의 진행 중 예약 없음(만료 정리 대상 포함), 예매 기간 안, 구매 한도 안, 그리고 고른 좌석 중 확실히 사용 중인 좌석.
      * 하나라도 아니면 거짓을 돌려 기존 트랜잭션 경로가 원래 오류나 결과를 낸다. 읽기만 하고 아무것도 쓰지 않는다.
+     * 성공할 요청이 트랜잭션 전 쿼리를 하나만 거치도록 좌석 사용 중 확인을 먼저 하고, 사용 중일 때만 회차와 나머지 조건을 읽는다(#576).
      */
     private boolean certainlyUnavailableBeforeTransaction(Long userId, String requestKey, Long performanceId,
                                                           List<Long> orderedIds) {
+        if (!anySeatCertainlyTaken(orderedIds)) {
+            return false;
+        }
         BookingPerformance performance = concertQueryService.findPublishedBookingPerformance(performanceId).orElse(null);
         if (performance == null) {
             return false;
