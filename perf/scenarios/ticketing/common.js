@@ -22,6 +22,13 @@ function positive(name, fallback) {
 }
 if (!['poll', 'page', 'distributed', 'hot', 'overlap', 'replay', 'mixed', 'checkout'].includes(mode)) throw new Error('invalid MODE');
 const performanceId = positive('PERFORMANCE_ID', 0);
+// checkout은 사용자마다 좌석 하나를 결제 기한(5분) 동안 쓴다. 도착률로 오래 재면 한 회차 좌석이 모자라므로
+// PERFORMANCE_IDS(쉼표 목록)로 여러 회차에 사용자를 번갈아 나눈다. 비우면 PERFORMANCE_ID 하나다.
+const performanceIds = (__ENV.PERFORMANCE_IDS || String(performanceId)).split(',').map(v => Number(v.trim()));
+if (!performanceIds.length || performanceIds.some(v => !Number.isSafeInteger(v) || v < 1) || new Set(performanceIds).size !== performanceIds.length)
+  throw new Error('PERFORMANCE_IDS must be distinct positive integers separated by commas');
+if (__ENV.PERFORMANCE_IDS && mode !== 'checkout') throw new Error('PERFORMANCE_IDS is supported for checkout');
+if (!performanceIds.includes(performanceId)) throw new Error('PERFORMANCE_IDS must include PERFORMANCE_ID');
 const participants = positive('PARTICIPANTS', 100);
 const vus = positive('VUS', mode === 'poll' ? participants : 50);
 const hotSeats = positive('HOT_SEATS', 1);
@@ -31,13 +38,13 @@ const startDelay = Number(__ENV.START_DELAY_SECONDS || 0);
 // checkout에서 선점 전에 좌석 화면 진입(좌석·구매 가능 정보)을 함께 보낼지. 1이면 보낸다.
 const checkoutPageEntry = (__ENV.CHECKOUT_PAGE_ENTRY || '0') === '1';
 // 도착률 모드: ARRIVAL_RATE(초당 사용자)로 ARRIVAL_SECONDS 동안 고르게 들어온다. 반복 하나가 사용자 한 명이다.
-// 순간 몰림이 아니라 계속 들어오는 부하에서 처리 한계를 본다. simultaneous와 page에만 쓴다.
+// 순간 몰림이 아니라 계속 들어오는 부하에서 처리 한계를 본다. simultaneous, page, mixed, checkout에 쓴다.
 const arrivalRate = Number(__ENV.ARRIVAL_RATE || 0);
 const arrivalSeconds = Number(__ENV.ARRIVAL_SECONDS || 0);
 const arrival = arrivalRate > 0;
 if (!Number.isSafeInteger(arrivalRate) || arrivalRate < 0 || arrivalRate > 5000) throw new Error('ARRIVAL_RATE must be an integer from 0 to 5000');
 if (arrival && (!Number.isSafeInteger(arrivalSeconds) || arrivalSeconds < 1 || arrivalSeconds > 3600)) throw new Error('ARRIVAL_SECONDS must be an integer from 1 to 3600');
-if (arrival && !['poll', 'page', 'mixed'].includes(mode)) throw new Error('ARRIVAL_RATE is supported for simultaneous, page and mixed');
+if (arrival && !['poll', 'page', 'mixed', 'checkout'].includes(mode)) throw new Error('ARRIVAL_RATE is supported for simultaneous, page, mixed and checkout');
 // mixed는 조회자(USERS)와 선점자(HOLD_PARTICIPANTS)를 합친 인원이 도착한다.
 if (arrival && participants + holdParticipants !== arrivalRate * arrivalSeconds) throw new Error('arrival mode requires USERS (+ HOLD_PARTICIPANTS for mixed) = ARRIVAL_RATE x ARRIVAL_SECONDS');
 // 좌석 응답 검증 수준. full: 본문을 풀어 좌석 수까지 확인. light: 본문을 받지 않고(k6가 풀거나 파싱하지 않음)
@@ -89,7 +96,8 @@ const options = {
         // 한 사용자가 끝나기 전에 다음 사용자가 오므로 VU를 넉넉히 둔다. 모자라면 dropped_iterations가 늘어 실패한다.
         // 미리 만드는 VU. 초당 450명에 x5(2,250개)는 만드는 데만 약 7분 걸렸고 실제로는 최대 520개를 썼다(#582).
         // 한 사용자가 머무는 시간(기본 약 2초, F5 반복이면 횟수 x 간격 추가)만큼만 미리 만들고, 모자라면 maxVUs까지 는다.
-        preAllocatedVUs: positive('ARRIVAL_PRE_VUS', Math.min(arrivalRate * (2 + reloadCount * reloadInterval), 1000)),
+        // checkout은 요청이 4~5개라 한 사용자가 더 오래 머문다(기본 4초로 둔다).
+        preAllocatedVUs: positive('ARRIVAL_PRE_VUS', Math.min(arrivalRate * ((mode === 'checkout' ? 4 : 2) + reloadCount * reloadInterval), 1000)),
         maxVUs: positive('ARRIVAL_MAX_VUS', Math.min(arrivalRate * 20, 6000)),
         gracefulStop: __ENV.GRACEFUL_STOP || '30s' }
     : ['poll', 'page', 'mixed'].includes(mode)
@@ -213,12 +221,28 @@ function setup() {
   if (!Array.isArray(seats)) fail('seat probe did not return an array');
   const ids = seats.filter(s => s.status === 'AVAILABLE').map(s => s.seatId);
   if (!seats.length) fail('performance has no seats');
-  if (mode !== 'poll' && mode !== 'page' && !ids.length) fail('no available seats');
-  if ((mode === 'distributed' || mode === 'replay' || mode === 'checkout') && ids.length < participants) fail('not enough available seats');
+  // checkout은 아래에서 회차마다 빈 좌석을 확인한다.
+  if (mode !== 'poll' && mode !== 'page' && mode !== 'checkout' && !ids.length) fail('no available seats');
+  if ((mode === 'distributed' || mode === 'replay') && ids.length < participants) fail('not enough available seats');
+  // checkout: 사용자 n은 회차 performanceIds[n % 회차 수]의 빈 좌석 floor(n / 회차 수)번째를 쓴다.
+  const checkoutSeats = [];
+  if (mode === 'checkout') {
+    const perPerformance = Math.ceil(participants / performanceIds.length);
+    for (const id of performanceIds) {
+      const res = id === performanceId ? response : http.get(`${base}/api/performances/${id}/seats`, { headers: seatHeaders(activeUsers[0]), tags: { name: 'setup' } });
+      if (res.status !== 200) fail(`seat probe failed for performance ${id}: ${res.status}`);
+      let list; try { list = res.json(); } catch (_) { fail(`seat probe for performance ${id} did not return JSON`); }
+      if (!Array.isArray(list) || !list.length) fail(`performance ${id} has no seats`);
+      const available = list.filter(s => s.status === 'AVAILABLE').map(s => s.seatId);
+      if (available.length < perPerformance) fail(`not enough available seats in performance ${id}: ${available.length} < ${perPerformance}`);
+      // VU마다 setup 결과가 복사되므로 쓸 좌석만 싣는다(#574).
+      checkoutSeats.push({ id, seatCount: list.length, ids: available.slice(0, perPerformance) });
+    }
+  }
   if (mode === 'mixed' && mixedHold === 'distributed' && ids.length < holdParticipants) fail('not enough available seats for mixed distributed holds');
   if ((mode === 'hot' || (mode === 'mixed' && mixedHold === 'hot')) && ids.length < hotSeats) fail('not enough hot seats');
   if (mode === 'overlap' && (ids.length < 3 || participants < 2)) fail('overlap needs at least 3 seats and 2 users');
-  console.log(`mode=${mode} entry=${entry} performance=${performanceId} seats=${seats.length} available=${ids.length} pollUsers=${participants} holdUsers=${holdParticipants} mixedHold=${mode === 'mixed' ? mixedHold : 'n/a'} run=${runId}`);
+  console.log(`mode=${mode} entry=${arrival ? 'arrival' : entry} performance=${performanceIds.join(',')} seats=${seats.length} available=${ids.length} pollUsers=${participants} holdUsers=${holdParticipants} mixedHold=${mode === 'mixed' ? mixedHold : 'n/a'} run=${runId}`);
   if (mode !== 'poll' && mode !== 'page') { holdAttempts.add(0); holdCompleted.add(0); }
   if (mode === 'replay') replayCompleted.add(0);
   if (mode === 'checkout') { checkoutCompleted.add(0); prepareCompleted.add(0); }
@@ -232,6 +256,7 @@ function setup() {
   if (seatCheck === 'light' && !seatBodyLength) throw new Error('SEAT_CHECK=light needs a Content-Length on the seat response');
   // csv 계정은 모든 VU가 같이 쓰는 SharedArray에 있다. setup 반환값은 VU마다 복사되므로 목록을 싣지 않는다(#574).
   // 도착률 초당 450명이면 2만 명 넘는 토큰이 VU 2천여 개에 복사돼 부하 발생기 메모리가 바닥났다.
+  if (mode === 'checkout') return { checkoutSeats, ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt: null, seatBodyLength };
   return { ids, seatCount: seats.length, seatIds: seats.map(s => s.seatId), ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt, seatBodyLength };
 }
 function run(data) {
@@ -250,7 +275,7 @@ function run(data) {
     return runPoll(data, { base, performanceId, users: activeUsers, entry, vus, participants, mode, headers, seatHeaders, encodingMatches, seatGzipResponses, seatEncodingErrors, pollRequests, pollErrors, count, pollLatency, availabilityRequests, availabilityErrors, availabilityLatency, pageEntryLatency, startOffset, entryEndOffset, origin, refreshCount, refreshInterval, refreshRequests, arrival, arrivalRate, arrivalLag, seatCheck, reloadCount, reloadInterval, pageReloads, pageReloadLatency });
   }
   if (mode === 'checkout') {
-    return runCheckout(data, { base, performanceId, users: activeUsers, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset,
+    return runCheckout(data, { base, users: activeUsers, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset, arrival, arrivalRate, arrivalLag,
       pageEntry: checkoutPageEntry, pageEntryLatency, holdAttempts, holdCompleted, holdLatency, checkoutLatency, prepareLatency, journeyLatency,
       checkoutCompleted, prepareCompleted });
   }
@@ -262,7 +287,7 @@ function handleSummary(data) {
   const summaryUsers = setupMode === 'csv' ? Array.from(users) : (setupData && setupData.users);
   const safeSetup = setupData ? { ...setupData, ...(Array.isArray(summaryUsers) ? { users: summaryUsers.map(user => ({ id: user.id })) } : {}) } : setupData;
   const report = { ...safeData, setup_data: safeSetup, conditions: { mode, seatCheck, usersSource: setupData && Array.isArray(setupData.users) ? 'setup' : 'shared', entry: arrival ? 'arrival' : entry, arrivalRate: arrival ? arrivalRate : null, arrivalSeconds: arrival ? arrivalSeconds : null,
-    mixedHold: mode === 'mixed' ? mixedHold : null, performanceId, participants, holdParticipants,
+    mixedHold: mode === 'mixed' ? mixedHold : null, performanceId, performanceIds: mode === 'checkout' ? performanceIds : null, participants, holdParticipants,
     vus: mode === 'mixed' ? totalUsers : vus, refreshCount, refreshIntervalSeconds: refreshCount ? refreshInterval : null, reloadCount, reloadIntervalSeconds: reloadCount ? reloadInterval : null,
     maxDuration: __ENV.MAX_DURATION || '5m',
     hotSeats, startDelaySeconds: startDelay || null, checkoutPageEntry: mode === 'checkout' ? checkoutPageEntry : null, seatEncoding, runId, baseUrl: base, rowOffset } };
