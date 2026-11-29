@@ -87,7 +87,9 @@ const options = {
   scenarios: { ticketing: arrival
     ? { executor: 'constant-arrival-rate', rate: arrivalRate, timeUnit: '1s', duration: `${arrivalSeconds}s`,
         // 한 사용자가 끝나기 전에 다음 사용자가 오므로 VU를 넉넉히 둔다. 모자라면 dropped_iterations가 늘어 실패한다.
-        preAllocatedVUs: positive('ARRIVAL_PRE_VUS', Math.min(arrivalRate * 5, 3000)),
+        // 미리 만드는 VU. 초당 450명에 x5(2,250개)는 만드는 데만 약 7분 걸렸고 실제로는 최대 520개를 썼다(#582).
+        // 한 사용자가 머무는 시간(기본 약 2초, F5 반복이면 횟수 x 간격 추가)만큼만 미리 만들고, 모자라면 maxVUs까지 는다.
+        preAllocatedVUs: positive('ARRIVAL_PRE_VUS', Math.min(arrivalRate * (2 + reloadCount * reloadInterval), 1000)),
         maxVUs: positive('ARRIVAL_MAX_VUS', Math.min(arrivalRate * 20, 6000)),
         gracefulStop: __ENV.GRACEFUL_STOP || '30s' }
     : ['poll', 'page', 'mixed'].includes(mode)
