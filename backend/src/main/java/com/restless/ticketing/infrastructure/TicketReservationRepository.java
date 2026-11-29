@@ -25,9 +25,19 @@ public interface TicketReservationRepository extends JpaRepository<TicketReserva
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TicketReservation> findByUserIdAndRequestKey(Long userId, String requestKey);
 
+    /**
+     * 사용자의 회차 진행 중(HELD·PAYMENT_PENDING·RECONCILING) 예약을 잠가 읽는다.
+     * 상태를 목록 매개변수로 받으면 Hibernate가 실행 계획을 캐시하지 않아 실행마다 SQL로 다시 번역하므로 상태를 쿼리에 적는다(#589).
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<TicketReservation> findByUserIdAndPerformanceIdAndStatusIn(
-            Long userId, Long performanceId, Collection<TicketReservationStatus> statuses);
+    @Query("""
+            select r from TicketReservation r
+            where r.userId = :userId and r.performanceId = :performanceId
+              and r.status in (com.restless.ticketing.domain.TicketReservationStatus.HELD,
+                               com.restless.ticketing.domain.TicketReservationStatus.PAYMENT_PENDING,
+                               com.restless.ticketing.domain.TicketReservationStatus.RECONCILING)
+            """)
+    List<TicketReservation> findActiveForUpdate(@Param("userId") Long userId, @Param("performanceId") Long performanceId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from TicketReservation r where r.id = :id")

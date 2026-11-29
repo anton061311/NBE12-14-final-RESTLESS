@@ -244,6 +244,27 @@ class TicketReservationServiceTest {
         assertError(() -> reserve(fixture.secondUserId(), "second-request", List.of(seat(1))), ErrorCode.ACTIVE_RESERVATION_EXISTS);
     }
 
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @EnumSource(TicketReservationStatus.class)
+    @DisplayName("같은 회차의 HELD·PAYMENT_PENDING·RECONCILING 예약만 새 선점을 막고 나머지 상태는 막지 않는다 (#589)")
+    void onlyActiveStatusesBlockNewReservation(TicketReservationStatus state) {
+        TicketReservationInfo existing = reserve(fixture.firstUserId(), "existing", List.of(seat(0)));
+        jdbc.update("UPDATE ticket_reservations SET status = ? WHERE id = ?", state.name(), existing.reservationId());
+
+        boolean active = state == TicketReservationStatus.HELD
+                || state == TicketReservationStatus.PAYMENT_PENDING
+                || state == TicketReservationStatus.RECONCILING;
+        if (active) {
+            assertError(() -> reserve(fixture.firstUserId(), "next", List.of(seat(2))), ErrorCode.ACTIVE_RESERVATION_EXISTS);
+            assertThat(count("ticket_reservations")).isEqualTo(1);
+        } else {
+            TicketReservationInfo next = reserve(fixture.firstUserId(), "next", List.of(seat(2)));
+            // 상태만 바꾼 준비라 구매 관리 수량은 확인하지 않고, 새 예약이 좌석을 잡았는지만 본다.
+            assertThat(reservationStatus(next.reservationId())).isEqualTo("HELD");
+            assertThat(count("ticket_reservations")).isEqualTo(2);
+        }
+    }
+
     @Test
     @DisplayName("확실히 사용 중인 좌석만 고른 요청은 선점 트랜잭션을 열지 않고 거절한다 (#572)")
     void certainlyTakenSeatIsRejectedBeforeTransaction() {

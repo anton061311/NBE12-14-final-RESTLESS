@@ -20,7 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -162,7 +164,14 @@ public class ConcertQueryService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public Set<Long> sellableVenueSeatIds(Long layoutId, Collection<Long> venueSeatIds) {
         if (venueSeatIds.isEmpty()) return Set.of();
-        return Set.copyOf(layoutSeatRepository.findSellableVenueSeatIds(layoutId, venueSeatIds));
+        // JPQL 목록 매개변수는 Hibernate가 실행마다 SQL로 다시 번역하므로 직접 쓴다(#589). 같은 트랜잭션 커넥션을 쓴다.
+        List<Object> args = new ArrayList<>(venueSeatIds.size() + 1);
+        args.add(layoutId);
+        args.addAll(venueSeatIds);
+        String marks = String.join(", ", Collections.nCopies(venueSeatIds.size(), "?"));
+        return Set.copyOf(jdbc.queryForList(
+                "SELECT venue_seat_id FROM layout_seats WHERE layout_id = ? AND is_sellable = TRUE AND venue_seat_id IN (" + marks + ")",
+                Long.class, args.toArray()));
     }
 
     private BookingPerformance bookingPerformance(Performance performance) {

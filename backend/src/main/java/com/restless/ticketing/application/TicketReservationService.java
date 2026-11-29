@@ -37,8 +37,6 @@ public class TicketReservationService {
 
     private static final int MAX_ATTEMPTS = 3;
     private static final long HOLD_SECONDS = 300;
-    private static final Set<TicketReservationStatus> ACTIVE_STATUSES = Set.of(
-            TicketReservationStatus.HELD, TicketReservationStatus.PAYMENT_PENDING, TicketReservationStatus.RECONCILING);
 
     private final TicketSeatRepository ticketSeatRepository;
     private final TicketReservationRepository ticketReservationRepository;
@@ -114,8 +112,7 @@ public class TicketReservationService {
             return replay(existing, performanceId, orderedIds, hash);
         }
 
-        List<TicketReservation> active = ticketReservationRepository.findByUserIdAndPerformanceIdAndStatusIn(
-                userId, performanceId, ACTIVE_STATUSES);
+        List<TicketReservation> active = ticketReservationRepository.findActiveForUpdate(userId, performanceId);
         Instant checkedAt = databaseNow();
         Set<Long> expired = active.stream().filter(reservation -> reservation.isHoldExpired(checkedAt))
                 .map(TicketReservation::getId).collect(Collectors.toSet());
