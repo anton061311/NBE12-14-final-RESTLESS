@@ -115,6 +115,7 @@ class ScenarioTest(unittest.TestCase):
                        SUMMARY_PATH=str(output), **(extra_env or {}))
             result = subprocess.run(['k6', 'run', '--quiet', str(ROOT / 'perf/scenarios/ticketing' / (scenario + '.js'))],
                                     env=env, capture_output=True, text=True, timeout=20)
+            self.stderr = result.stderr
             if invalid_availability or expect_failure:
                 self.assertNotEqual(result.returncode, 0, result.stderr)
             else:
@@ -253,6 +254,8 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(len(set(Handler.seat_auth[1:])), 8)
         self.assertEqual(report['conditions']['entry'], 'arrival')
         self.assertGreaterEqual(metrics['iteration_duration']['values']['count'], 8)
+        # 도착률 실행기는 끝에서 계획 인원보다 반복을 하나 더 시작할 수 있다. 사용자 목록 밖이면 건너뛰고 오류를 내지 않는다.
+        self.assertNotIn('TypeError', self.stderr)
 
     def test_csv_setup_does_not_copy_users_to_each_vu(self):
         # setup 반환값은 VU마다 복사되므로 csv 계정 목록을 싣지 않는다. 사용자는 SharedArray에서 고른다.

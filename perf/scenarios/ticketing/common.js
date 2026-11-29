@@ -163,6 +163,7 @@ const pollLatency = new Trend('ticket_poll_duration', true);
 const startOffset = new Trend('ticket_start_offset', true);
 // 도착률 모드에서 예정 시각보다 늦게 출발한 시간. 크면 부하 발생기가 도착률을 만들지 못한 것이다.
 const arrivalLag = new Trend('ticket_arrival_lag', true);
+const arrivalExtra = new Counter('ticket_arrival_extra_iterations');
 // 시나리오 시작(또는 지정 출발 시각)부터 조회자의 화면 진입 응답이 끝날 때까지. mixed에서 선점 출발과 겹쳤는지 본다.
 const entryEndOffset = new Trend('ticket_entry_end_offset', true);
 const seatGzipResponses = new Counter('ticket_seat_gzip_responses');
@@ -240,6 +241,8 @@ function run(data) {
   // 도착률 mixed: 반복 i번째 도착자가 선점자인지 고르게 섞어 정한다. 선점자 비율이 실행 내내 같다.
   const arrivalIndex = arrival ? exec.scenario.iterationInTest : -1;
   const totalArrivals = participants + holdParticipants;
+  // constant-arrival-rate는 끝 경계에서 반복을 하나 더 시작할 수 있다. 계획 인원 밖 반복은 사용자가 없으니 요청 없이 끝낸다.
+  if (arrival && arrivalIndex >= totalArrivals) { arrivalExtra.add(1); return; }
   const holdOrdinal = arrival && mode === 'mixed' && Math.floor((arrivalIndex + 1) * holdParticipants / totalArrivals) > Math.floor(arrivalIndex * holdParticipants / totalArrivals)
     ? Math.floor(arrivalIndex * holdParticipants / totalArrivals) : -1;
   const pollUser = mode === 'poll' || mode === 'page' || (mode === 'mixed' && (arrival ? holdOrdinal < 0 : exec.vu.idInTest <= participants));
