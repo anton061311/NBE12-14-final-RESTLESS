@@ -341,7 +341,7 @@ for name in ('apply-A', 'apply-B', 'apply-G', 'apply-C'):
     if not s:
         continue
     o, b = s['outcomes'], s['byTimeSinceReference']
-    print(f"\n{name}: applied {o['fm_applied']}, window_closed {o['fm_window_closed']}, busy {o['fm_busy']}, "
+    print(f"\n{name}: applied {o['fm_applied']}, window_closed {o['fm_window_closed']}, busy {o['fm_busy']}, server_busy {o.get('fm_server_busy', 0)}, "
           f"5xx {o['fm_server_error']}, transport {o['fm_transport_error']}, dropped {o['dropped_iterations']}, "
           f"requests sent {s['requestsTotal']}/{s['conditions']['participants']}")
     print('  applied by time  ' + '  '.join(f"{k[11:]} {v}" for k, v in b.items() if k.startswith('fm_applied_')))

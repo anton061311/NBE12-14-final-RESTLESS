@@ -292,7 +292,8 @@ perf/scenarios/fanmeeting-check.sh
 | `fm_applied` | 201 | A: 참여자 수 (임계값). B·C: 참여자 수 이하. 점검의 APPLIED 수와 같아야 한다 |
 | `fm_already_applied` | 409 `ALREADY_APPLIED` | 0. 계정을 한 번만 쓰므로 나오면 조사한다 (임계값) |
 | `fm_window_closed` | 409 `APPLICATION_WINDOW_CLOSED` | A: 0 (임계값). B·C: 정상 거절. 구간별로 본다 |
-| `fm_busy` | 503 `APPLICATION_BUSY` 또는 503 `SERVER_BUSY` (공통 동시 처리 상한) | 0 (임계값). C46 기준. 0이 아니면 건수와 서버 로그의 원인을 적는다 |
+| `fm_busy` | 503 `APPLICATION_BUSY` | 0 (임계값). C46 기준. 0이 아니면 건수와 서버 로그의 원인을 적는다 |
+| `fm_server_busy` | 503 `SERVER_BUSY` (공통 동시 처리 상한) | 임계값 없음. 오류가 아니라 혼잡 안내다 ([ADR-0011](../../docs/decisions/0011-domain-concurrency-limit.md)). 건수와 비율을 적는다. 스크립트는 다시 보내지 않으므로 그만큼 `fm_applied`가 참여자 수보다 적다 |
 | `fm_not_found`, `fm_unauthorized` | 404, 401 | 0. 나오면 바로 멈춘다 |
 | `fm_other_client_error`, `fm_server_error`, `fm_transport_error` | 그 밖의 4xx, 5xx, 연결 오류와 타임아웃 | 0 (임계값) |
 | `fm_requests` | 보낸 요청 수 | 참여자 수 (임계값) |

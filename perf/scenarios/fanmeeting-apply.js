@@ -170,6 +170,7 @@ export const options = {
     'fm_apply_duration{outcome:applied}': [],
     'fm_apply_duration{outcome:window_closed}': [],
     'fm_apply_duration{outcome:busy}': [],
+    'fm_apply_duration{outcome:server_busy}': [],
   },
   summaryTrendStats: ['min', 'med', 'avg', 'p(90)', 'p(95)', 'p(99)', 'max'],
 };
@@ -182,6 +183,8 @@ const applied = new Counter('fm_applied');
 const alreadyApplied = new Counter('fm_already_applied');
 const windowClosed = new Counter('fm_window_closed');
 const busy = new Counter('fm_busy');
+// 공통 동시 처리 상한(ADR-0011)의 503 SERVER_BUSY. 처리 전 거절이라 오류가 아니라 혼잡 안내로 따로 센다. 임계값 없음.
+const serverBusy = new Counter('fm_server_busy');
 const notFound = new Counter('fm_not_found');
 const unauthorized = new Counter('fm_unauthorized');
 const otherClientError = new Counter('fm_other_client_error');
@@ -204,7 +207,7 @@ const detailDuration = new Trend('fm_detail_duration', true);
 const openSeenAfter = new Trend('fm_open_seen_after_ms', true);
 
 // 임계값을 건 카운터에 0을 하나씩 남긴다. 표본이 없는 지표도 임계값이 평가되게 한다.
-const THRESHOLD_COUNTERS = [requests, applied, windowClosed, alreadyApplied, busy, notFound, unauthorized, otherClientError,
+const THRESHOLD_COUNTERS = [requests, applied, windowClosed, alreadyApplied, busy, serverBusy, notFound, unauthorized, otherClientError,
   serverError, transportError, detailRequests, detailServerError, detailTransportError, detailOtherError, neverSawOpen];
 
 export function setup() {
@@ -320,9 +323,10 @@ function classify(res, bucket) {
   if (res.status === 401) return count(unauthorized, 'unauthorized');
   let code = '';
   try { code = res.json('code'); } catch (e) { /* 본문이 JSON이 아니면 기타로 센다 */ }
-  // APPLICATION_BUSY는 응모 서비스의 혼잡 거절, SERVER_BUSY는 공통 동시 처리 상한(ADR-0011)의 거절이다.
-  // 둘 다 서버가 처리 전에 일찍 돌려보낸 혼잡 안내라 서버 오류가 아니라 busy로 센다. 팬미팅 목표에서는 여전히 실패다.
-  if (res.status === 503 && (code === 'APPLICATION_BUSY' || code === 'SERVER_BUSY')) return count(busy, 'busy');
+  // APPLICATION_BUSY는 응모 서비스가 잠금 재시도 끝에 낸 거절이라 C46 기준 0이다.
+  // SERVER_BUSY는 공통 동시 처리 상한(ADR-0011)이 처리 전에 돌려보낸 혼잡 안내라 오류로 세지 않고 따로 센다.
+  if (res.status === 503 && code === 'APPLICATION_BUSY') return count(busy, 'busy');
+  if (res.status === 503 && code === 'SERVER_BUSY') return count(serverBusy, 'server_busy');
   if (res.status >= 500) return count(serverError, 'server_error');
   switch (code) {
     case 'ALREADY_APPLIED': return count(alreadyApplied, 'already_applied');
@@ -340,11 +344,11 @@ function count(counter, outcome) {
 }
 
 const OUTCOME_METRICS = [
-  'fm_applied', 'fm_already_applied', 'fm_window_closed', 'fm_busy', 'fm_not_found', 'fm_unauthorized',
+  'fm_applied', 'fm_already_applied', 'fm_window_closed', 'fm_busy', 'fm_server_busy', 'fm_not_found', 'fm_unauthorized',
   'fm_other_client_error', 'fm_server_error', 'fm_transport_error', 'skipped_no_account', 'dropped_iterations',
 ];
 const BUCKET_METRICS = [...BUCKETS.map((b) => `fm_applied_${b}`), ...BUCKETS.map((b) => `fm_window_closed_${b}`)];
-const REQUEST_RESULTS = OUTCOME_METRICS.slice(0, 9);
+const REQUEST_RESULTS = OUTCOME_METRICS.slice(0, 10);
 
 export function handleSummary(data) {
   const value = (name) => (data.metrics[name] ? data.metrics[name].values.count : 0);
