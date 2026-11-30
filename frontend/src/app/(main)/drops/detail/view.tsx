@@ -30,6 +30,7 @@ import {
   clearPurchase,
   defaultAddress,
   entryFailure,
+  isBusy,
   loadPurchase,
   pollDelay,
   queueAction,
@@ -287,7 +288,7 @@ function DropPurchaseView({ id }: { id: number }) {
         if (stopped) return;
         const err = e instanceof ApiError ? e : null;
         if (err?.status === 404) return leaveQueue("오래 응답이 없어 대기열에서 빠졌어요. 결제하기를 다시 누르면 맨 뒤에서 다시 기다려요.");
-        if (err && (err.code === "DROP_QUEUE_BUSY" || err.status === 429)) delay = retryDelay(err.retryAfterMs, 1000);
+        if (err && (isBusy(err) || err.status === 429)) delay = retryDelay(err.retryAfterMs, 1000);
         else delay = pollDelay(queueRef.current);
       }
       if (!stopped) timer = setTimeout(tick, delay);
@@ -342,7 +343,7 @@ function DropPurchaseView({ id }: { id: number }) {
 
   /**
    * 결제하기: SKU, 배송지, 재고 점유용 Idempotency-Key를 여기서 확정하고 선택한 SKU의 대기열에 입장 신청한다.
-   * 대기열 API에는 variantId만 보낸다. 503 DROP_QUEUE_BUSY는 Retry-After 뒤 몇 번 자동으로 다시 보낸다.
+   * 대기열 API에는 variantId만 보낸다. 503 DROP_QUEUE_BUSY와 SERVER_BUSY는 Retry-After 뒤 몇 번 자동으로 다시 보낸다.
    */
   const enter = async () => {
     if (inflight.current || memberId == null) return;

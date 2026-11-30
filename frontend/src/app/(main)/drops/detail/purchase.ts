@@ -132,7 +132,7 @@ export function pollDelay(view: { position?: number | null; pollAfterMs?: number
 }
 
 /**
- * 429, 503 DROP_QUEUE_BUSY 뒤 다시 보낼 때까지 기다릴 시간. Retry-After에 0~20%(최소 200ms) 지터를 더한다.
+ * 429, 503 DROP_QUEUE_BUSY와 SERVER_BUSY 뒤 다시 보낼 때까지 기다릴 시간. Retry-After에 0~20%(최소 200ms) 지터를 더한다.
  * Retry-After가 없으면 fallbackMs를 쓴다. random은 테스트에서 바꿔 넣는다.
  */
 export function retryDelay(retryAfterMs: number | null | undefined, fallbackMs: number, random: () => number = Math.random): number {
@@ -141,7 +141,10 @@ export function retryDelay(retryAfterMs: number | null | undefined, fallbackMs: 
   return Math.round(base + jitter);
 }
 
-/** 503 DROP_QUEUE_BUSY 진입을 자동으로 다시 보내는 횟수. 진입 Retry-After 5초 x 5회가 10초 5회 제한 창보다 길어 429에 닿지 않는다 */
+/**
+ * 503 DROP_QUEUE_BUSY, SERVER_BUSY 진입을 자동으로 다시 보내는 횟수. 처음 요청을 더해 4번이라 10초 5회 제한에 닿지 않는다.
+ * SERVER_BUSY는 서버의 도메인별 동시 처리 상한(ADR-0011)이 요청 처리 전에 돌려준 것이라 횟수 제한에도 세지 않는다.
+ */
 export const ENTRY_BUSY_RETRIES = 3;
 
 /**
@@ -157,13 +160,21 @@ export function reserveRetryDelay(attempt: number, retryAfterMs: number | null |
 
 // ── 서버 응답 분류
 
+/** 서버가 혼잡해 처리 전에 돌려준 503. Retry-After 뒤 같은 요청을 다시 보내도 안전하다 */
+export function isBusy(e: { status?: number; code?: string } | null | undefined): boolean {
+  return e?.code === "DROP_QUEUE_BUSY" || e?.code === "SERVER_BUSY";
+}
+
 export type EntryFailure = "busy" | "soldOut" | "notOnSale" | "rateLimited" | "unknown" | "rejected";
 
-/** 대기열 진입 실패의 종류. busy는 같은 요청을 Retry-After 뒤 다시 보내도 안전하다 */
+/**
+ * 대기열 진입 실패의 종류. busy는 같은 요청을 Retry-After 뒤 다시 보내도 안전하다.
+ * SERVER_BUSY는 서버가 요청을 처리하기 전에 거절한 것이라 상태를 바꾸지 않았다 (ADR-0011).
+ */
 export function entryFailure(e: { status?: number; code?: string } | null | undefined): EntryFailure {
   const code = e?.code;
   const status = e?.status ?? 0;
-  if (code === "DROP_QUEUE_BUSY") return "busy";
+  if (isBusy(e)) return "busy";
   if (code === "DROP_SOLD_OUT") return "soldOut";
   if (code === "DROP_NOT_ON_SALE") return "notOnSale";
   if (status === 429 || code === "TOO_MANY_REQUESTS") return "rateLimited";

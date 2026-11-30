@@ -98,6 +98,12 @@ assert.ok(p.ENTRY_BUSY_RETRIES + 1 <= 5);
 
 // 진입 실패 분류
 assert.equal(p.entryFailure({ status: 503, code: 'DROP_QUEUE_BUSY' }), 'busy');
+assert.equal(p.entryFailure({ status: 503, code: 'SERVER_BUSY' }), 'busy', '도메인 동시 처리 상한 거절은 처리 전이라 다시 보내도 안전하다');
+assert.equal(p.entryFailure({ status: 503, code: 'INTERNAL_ERROR' }), 'unknown', '그 밖의 503은 결과를 모른다');
+assert.equal(p.isBusy({ status: 503, code: 'SERVER_BUSY' }), true);
+assert.equal(p.isBusy({ status: 503, code: 'DROP_QUEUE_BUSY' }), true);
+assert.equal(p.isBusy({ status: 503, code: 'INTERNAL_ERROR' }), false);
+assert.equal(p.isBusy(null), false);
 assert.equal(p.entryFailure({ status: 409, code: 'DROP_SOLD_OUT' }), 'soldOut');
 assert.equal(p.entryFailure({ status: 409, code: 'DROP_NOT_ON_SALE' }), 'notOnSale');
 assert.equal(p.entryFailure({ status: 429, code: 'TOO_MANY_REQUESTS' }), 'rateLimited');
