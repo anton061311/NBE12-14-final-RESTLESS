@@ -46,6 +46,16 @@ perf/scenarios/run-ticketing.sh simultaneous 100
 
 `checkout`도 도착률 모드로 돌릴 수 있다(`ARRIVAL_RATE`, `ARRIVAL_SECONDS`, `USERS` = 두 값의 곱). 사용자 한 명이 좌석 하나를 결제 기한(5분) 동안 쓰므로, 초당 200명으로 60초면 좌석 12,000석이 필요하다. 한 회차(1,000석)로 모자라면 `PERFORMANCE_IDS`에 회차 ID를 쉼표로 적는다(`PERFORMANCE_ID`도 포함). 사용자 n은 `n % 회차 수`번째 회차의 빈 좌석 중 `floor(n / 회차 수)`번째를 쓰고, 준비 단계에서 회차마다 빈 좌석이 `ceil(USERS / 회차 수)`석 이상인지 확인한다. 회차는 `backend/scripts/seed/ticketing/seed.sh`를 여러 번 돌려 만든다. 계정 장부는 `PERFORMANCE_ID` 기준이다. 출발 지연은 `ticket_arrival_lag`로 본다. 예: `ARRIVAL_RATE=200 ARRIVAL_SECONDS=60 PERFORMANCE_IDS=1,2,...,12 PERFORMANCE_ID=1 CHECKOUT_PAGE_ENTRY=1 perf/scenarios/run-ticketing.sh checkout 12000`.
 
+`queue`는 대기열을 거쳐 예매한다([ADR-0010](../../docs/decisions/0010-ticketing-waiting-room.md)). 서버에서 `restless.ticketing.queue.enabled=true`(perf는 `TICKETING_QUEUE_ENABLED=true`와 `TICKETING_QUEUE_SIGNING_KEY`)여야 한다. 꺼져 있으면 준비 단계에서 `queue setup failed`로 멈춘다. 사용자 한 명은 아래 순서로 움직인다.
+
+1. `POST /api/performances/{id}/queue`로 진입한다. 바로 입장권을 받거나 대기표를 받는다.
+2. 기다리면 응답의 `pollAfterMs`(서버가 알려 주는 차례까지 남은 시간)만큼 쉬고 `GET .../queue/status`(`Queue-Ticket` 헤더)를 다시 부른다. 입장권 만료 뒤 같은 대기표면(409 `TICKET_QUEUE_REENTRY_REQUIRED`) 다시 진입한다.
+3. 입장권을 `Queue-Pass` 헤더에 붙여 좌석 화면(좌석 + 구매 가능 정보)을 받는다. `SEAT_CHECK=light`를 쓸 수 있다.
+4. 선점한다. 사용자마다 다른 좌석부터 시작하고 `SEAT_UNAVAILABLE`이면 다른 좌석으로 `HOLD_ATTEMPTS`(기본 2)번까지 시도한다. 모두 실패해도 정상 결과(`hold_unavailable`)다. 좌석보다 사람이 많은 대표 시나리오를 그대로 돌릴 수 있다.
+5. `QUEUE_CHECKOUT=1`(기본)이면 선점한 사람만 checkout과 결제 준비까지 보낸다. 승인은 보내지 않는다.
+
+모든 사용자가 입장권을 받아야 통과한다(`ticket_queue_admitted`). 진입부터 입장권까지는 `ticket_queue_wait_duration`, 시나리오 시작부터 입장권을 받은 시각은 `ticket_queue_admitted_offset`(최댓값이 마지막 입장 시각), 사용자 한 명의 순번 조회 횟수는 `ticket_queue_polls`로 본다. `QUEUE_MAX_WAIT_SECONDS`(기본 180)를 넘게 기다리면 `queue_timeout`으로 센다. 준비 단계가 사용자 0번으로 입장권을 하나 더 받는다. 기다리는 동안 VU를 쥐므로 도착률 모드의 VU 상한 기본값은 초당 인원 x 120(최대 20,000)이다. 예(대표 시나리오, 서버 4대): `ARRIVAL_RATE=1000 ARRIVAL_SECONDS=10 BASE_URLS=http://a:8080,http://b:8080,http://c:8080,http://d:8080 BASE_URL=http://a:8080 SEAT_CHECK=light perf/scenarios/run-ticketing.sh queue 10000`. 같은 순간 몰림은 도착률 없이 `run-ticketing.sh queue 2000`처럼 돌린다.
+
 좌석 응답 압축 비교는 같은 서버와 데이터 조건에서 `SEAT_ENCODING=identity perf/scenarios/run-ticketing.sh simultaneous 500`과 `SEAT_ENCODING=gzip perf/scenarios/run-ticketing.sh simultaneous 500`을 각각 실행한다. 기본값은 identity다. gzip을 요청했는데 준비 요청에서 압축되지 않으면 테스트를 중단하며, 본 요청의 `ticket_seat_encoding_errors`와 `ticket_seat_gzip_responses`로 적용 여부를 확인한다. 2KB 미만 응답은 서버가 압축하지 않으므로 gzip 비교에 적합하지 않다. 요약의 `conditions.seatEncoding`, `data_received`, 응답 시간과 서버 CPU를 함께 비교한다. 서버는 회차별 좌석 조회 JSON에만 압축을 적용한다. `HTTP_COMPRESSION_ENABLED=false`로 압축을 끌 수 있고 변경 후 앱을 재시작해야 한다.
 
 ### 테스트 중 서버 지표를 CSV로 수집

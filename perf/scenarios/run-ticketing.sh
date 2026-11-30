@@ -12,13 +12,16 @@ SCENARIO:
   distributed, replay        서로 다른 좌석 선점 또는 멱등성 재요청 (동시 진입)
   mixed, mixed-distributed   화면 진입 80% + 선점 20% (인기 좌석 또는 분산)
   checkout                   서로 다른 좌석 선점 → checkout → 결제 준비 (승인 없음, 동시 진입)
+  queue                      대기열 진입 → 순번 조회 → 입장권으로 좌석 화면 → 선점(HOLD_ATTEMPTS) → checkout·결제 준비(QUEUE_CHECKOUT=1)
+                             서버에서 restless.ticketing.queue.enabled=true여야 한다
 
 USERS는 전체 테스트 사용자 수다. 예: run-ticketing.sh page 100
 필수 환경변수: BASE_URL, PERFORMANCE_ID, MANAGEMENT_URL, PERF_ALLOWED_APP_HOSTS
 인증: USERS_CSV 또는 SETUP=self (시드 계정 로그인)
 선택 환경변수: MAX_DURATION, REFRESH_COUNT, REFRESH_INTERVAL_SECONDS, HOT_SEATS,
               POLL_ENTRY (page/mixed), START_DELAY_SECONDS (simultaneous/page/mixed), CHECKOUT_PAGE_ENTRY (checkout),
-              ARRIVAL_RATE·ARRIVAL_SECONDS (simultaneous/page/mixed/checkout 도착률, USERS = 둘의 곱),
+              ARRIVAL_RATE·ARRIVAL_SECONDS (simultaneous/page/mixed/checkout/queue 도착률, USERS = 둘의 곱),
+              HOLD_ATTEMPTS·QUEUE_CHECKOUT·QUEUE_MAX_WAIT_SECONDS (queue),
               PERFORMANCE_IDS (checkout, 쉼표 목록. 사용자를 여러 회차에 번갈아 나눈다. PERFORMANCE_ID 포함),
               BASE_URLS (쉼표 목록. 사용자를 여러 앱 서버에 번갈아 보낸다. BASE_URL 포함, 준비 요청은 BASE_URL),
               SEAT_CHECK=full|light (light: 좌석 본문 파싱 생략),
@@ -28,7 +31,7 @@ HELP
 if [[ "${1:-}" == '-h' || "${1:-}" == '--help' ]]; then usage; exit 0; fi
 [[ $# == 2 ]] || { usage >&2; exit 2; }
 scenario="$1"
-case "$scenario" in simultaneous|page|hot|overlap|distributed|replay|mixed|mixed-distributed|checkout) ;; *) echo "알 수 없는 시나리오: $scenario" >&2; usage >&2; exit 2;; esac
+case "$scenario" in simultaneous|page|hot|overlap|distributed|replay|mixed|mixed-distributed|checkout|queue) ;; *) echo "알 수 없는 시나리오: $scenario" >&2; usage >&2; exit 2;; esac
 [[ "$2" =~ ^[1-9][0-9]{0,5}$ ]] || { echo 'USERS는 1~999999 사이의 양의 정수여야 합니다.' >&2; exit 2; }
 users="$2"
 for name in BASE_URL PERFORMANCE_ID MANAGEMENT_URL PERF_ALLOWED_APP_HOSTS; do
@@ -51,7 +54,7 @@ export MIXED_HOLD=hot
 case "$scenario" in
   simultaneous) export MODE=poll ;;
   page) export MODE=page POLL_ENTRY="${POLL_ENTRY:-spread}" ;;
-  hot|overlap|distributed|replay|checkout) export MODE="$scenario" ;;
+  hot|overlap|distributed|replay|checkout|queue) export MODE="$scenario" ;;
   mixed|mixed-distributed)
     readers=$(( users * 4 / 5 )); holders=$(( users - readers ))
     (( readers > 0 && holders > 0 )) || { echo '혼합 시나리오는 최소 2명이 필요합니다.' >&2; exit 2; }
