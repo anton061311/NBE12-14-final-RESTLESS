@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 SCENARIOS = {
     "simultaneous", "page", "hot", "overlap", "distributed", "replay",
-    "mixed", "mixed-distributed", "checkout",
+    "mixed", "mixed-distributed", "checkout", "queue",
 }
 SAMPLE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{.*\})?\s+(\S+)(?:\s+\d+)?$")
 stop = False
