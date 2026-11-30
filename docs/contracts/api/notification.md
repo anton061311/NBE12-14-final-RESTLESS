@@ -2,24 +2,24 @@
 
 > 담당: 천종원
 >
-> 상태: DECIDED (미구현). 정책은 [알림 정책](../../domains/notification/README.md)을 따른다.
+> 상태: 구현 (#626). 정책은 [알림 정책](../../domains/notification/README.md)을 따른다.
 >
-> 관련 코드: 없음 (`backend/src/main/java/com/restless/notification/`에 둘 예정)
+> 관련 코드: `backend/src/main/java/com/restless/notification/api/NotificationController.java`
 >
-> 마지막 확인: 2026-11-30 (구현 전 결정)
+> 마지막 확인: 2026-11-30 (#626 구현과 대조)
 
 모든 API는 로그인이 필요하고 본인 알림만 다룬다. 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 
 | Method | Endpoint | 기능 | 구현 |
 |---|---|---|---|
-| GET | `/api/me/notifications?page=&size=` | 알림함. 최근 순 | 미구현 |
-| GET | `/api/me/notifications/unread-count` | 안 읽은 개수 | 미구현 |
-| POST | `/api/me/notifications/{notificationId}/read` | 읽음 처리 | 미구현 |
-| POST | `/api/me/notifications/read-all` | 모두 읽음 처리 | 미구현 |
+| GET | `/api/me/notifications?page=&size=` | 알림함. 최근 순 | 구현 |
+| GET | `/api/me/notifications/unread-count` | 안 읽은 개수 | 구현 |
+| POST | `/api/me/notifications/{notificationId}/read` | 읽음 처리 | 구현 |
+| POST | `/api/me/notifications/read-all` | 모두 읽음 처리 | 구현 |
 
 ## 알림함
 
-작은 목록은 `size=5`로 같은 API를 쓴다. 기본 20, 최대 100이다.
+작은 목록은 `size=5`로 같은 API를 쓴다. 기본 20, 최대 100이다. 벗어나면 400 `INVALID_REQUEST`다.
 
 ```json
 {

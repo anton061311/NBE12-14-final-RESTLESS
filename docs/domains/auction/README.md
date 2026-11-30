@@ -52,7 +52,7 @@ flowchart LR
 | 3 | 테스트 지급 제거, 충전 환불, 구매 내역 (7.2, 7.6) | 구현 (#623) |
 | 4 | 모의 출금 (7.4) | 구현 (#624) |
 | 5 | 탈퇴 제한과 소멸 (7.5) | 구현 (#625) |
-| 6 | 알림 ([알림 정책](../notification/README.md)) | 미구현 |
+| 6 | 알림 ([알림 정책](../notification/README.md)) | 구현 (#626) |
 
 아직 정하지 않은 것은 [policy.md](policy.md) 9절, 원본 대비 평가와 남은 일은 [phase1-review.md](phase1-review.md)에 있다.
 

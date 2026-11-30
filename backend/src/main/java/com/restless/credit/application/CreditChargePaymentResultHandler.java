@@ -20,6 +20,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,13 +38,15 @@ public class CreditChargePaymentResultHandler implements PaymentResultHandler {
     private final CreditWalletService wallets;
     private final Clock clock;
     private final MeterRegistry meters;
+    private final ApplicationEventPublisher events;
 
     public CreditChargePaymentResultHandler(CreditChargeRepository charges, CreditWalletService wallets,
-            Clock clock, MeterRegistry meters) {
+            Clock clock, MeterRegistry meters, ApplicationEventPublisher events) {
         this.charges = charges;
         this.wallets = wallets;
         this.clock = clock;
         this.meters = meters;
+        this.events = events;
     }
 
     @Override public PayableType type() { return PayableType.CREDIT_CHARGE; }
@@ -122,7 +125,10 @@ public class CreditChargePaymentResultHandler implements PaymentResultHandler {
             if (refund.paymentId().equals(charge.getPaidPaymentId())) {
                 if (charge.getStatus() == CreditChargeStatus.REFUNDED) return;
                 if (charge.getStatus() == CreditChargeStatus.REFUND_PENDING) {
-                    charge.refund(clock.instant());
+                    Instant now = clock.instant();
+                    charge.refund(now);
+                    events.publishEvent(new CreditRefundResultEvent(charge.getUserId(), charge.getId(),
+                            charge.getRefundAttempt(), charge.getAmount(), true, now));
                     return;
                 }
             }
@@ -144,6 +150,8 @@ public class CreditChargePaymentResultHandler implements PaymentResultHandler {
         Instant now = clock.instant();
         wallets.revertRefund(charge.getUserId(), charge.getId(), charge.getRefundAttempt(), charge.getAmount(), now);
         charge.revertRefund(now);
+        events.publishEvent(new CreditRefundResultEvent(charge.getUserId(), charge.getId(),
+                charge.getRefundAttempt(), charge.getAmount(), false, now));
     }
 
     private void logRefundMismatch(Long id, RefundContext refund, String outcome) {

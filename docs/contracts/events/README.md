@@ -1,6 +1,6 @@
 # 이벤트 계약
 
-> 마지막 확인: 2026-11-16 (`backend/src/main/java`의 이벤트 클래스와 대조)
+> 마지막 확인: 2026-11-30 (#626, `backend/src/main/java`의 이벤트 클래스와 대조)
 
 서버 안에서 한 모듈이 "일어난 일"을 알리면 다른 모듈이 받아 후속 작업을 하는 약속이다. HTTP API와 달리 프론트는 보지 않는다.
 
@@ -17,13 +17,15 @@
 | `MemberWithdrawnEvent(userId)` | 회원 탈퇴 트랜잭션 | 인증: 그 회원의 Refresh Token 폐기 | [auth.md 탈퇴](../api/auth.md#탈퇴) |
 | `AuctionChangedEvent(auctionId, revision)` | 입찰, 시작, 종료, 수정, 삭제 커밋 뒤 | 경매 실시간 스트림(SSE) 전송. 경매 모듈 안에서만 씀 | [경매 transactions.md](../../domains/auction/transactions.md) |
 
-## 결정했지만 아직 없는 이벤트 (DECIDED 2026-11-30)
+## 알림용 이벤트 (구현, #626)
 
 | 이벤트 | 발행 | 받는 쪽 |
 |---|---|---|
-| `BidOutbidEvent(auctionId, outbidBidId, userId, currentAmount, occurredAt)` | 입찰 커밋 뒤, 이전 최고 입찰자가 있을 때 | 경매 알림 리스너 |
-| `AuctionSettledEvent(auctionId, sellerUserId, winnerUserId, amount, occurredAt)` | 종료 커밋 뒤. 유찰이면 낙찰자와 금액이 null | 경매 알림 리스너 |
-| `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 커밋 뒤 | 크레딧 알림 리스너 |
+| `BidOutbidEvent(auctionId, outbidBidId, userId, currentAmount, occurredAt)` | 입찰 트랜잭션, 이전 최고 입찰자가 있을 때 | 경매 알림 리스너 |
+| `AuctionSettledEvent(auctionId, sellerUserId, winnerUserId, amount, occurredAt)` | 종료 트랜잭션. 유찰이면 낙찰자와 금액이 null | 경매 알림 리스너 |
+| `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 확정 트랜잭션 | 크레딧 알림 리스너 |
+
+알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).
 
 `MemberWithdrawnEvent`는 크레딧도 받는다 (구현, #625). 탈퇴 트랜잭션 안에서 남은 크레딧을 소멸한다 ([transactions.md](../../domains/auction/transactions.md) TX-AU-9).
 

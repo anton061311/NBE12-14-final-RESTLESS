@@ -79,6 +79,9 @@ public class BidService {
         }
         auction.acceptBid(now);
         events.publishEvent(new AuctionChangedEvent(auctionId, auction.getRevision()));
+        if (highest != null) {
+            events.publishEvent(new BidOutbidEvent(auctionId, highest.getId(), highest.getBidderUserId(), amount, now));
+        }
         return BidResult.of(bid, BidStatus.HIGHEST, auction);
     }
 

@@ -81,9 +81,13 @@ public class AuctionCloseService {
             return false;
         }
         Bid highest = bids.findTopByAuctionIdOrderByBidSequenceDesc(auctionId).orElse(null);
+        Long winnerUserId = null;
+        Long amount = null;
         if (highest == null) {
             results.save(AuctionResult.unsold(auctionId, now));
         } else {
+            winnerUserId = highest.getBidderUserId();
+            amount = highest.getBidAmount();
             Long sellerUserId = auction.getSellerUserId();
             if (!creditWalletService.hasWallet(sellerUserId)) {
                 creditWalletService.createWalletIfAbsent(sellerUserId, now);
@@ -95,6 +99,7 @@ public class AuctionCloseService {
         }
         auction.close(now);
         events.publishEvent(new AuctionChangedEvent(auctionId, auction.getRevision()));
+        events.publishEvent(new AuctionSettledEvent(auctionId, auction.getSellerUserId(), winnerUserId, amount, now));
         return true;
     }
 

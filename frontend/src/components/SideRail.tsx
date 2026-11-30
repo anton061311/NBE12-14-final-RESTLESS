@@ -9,6 +9,7 @@ import { useTheme } from "@/lib/hooks";
 import Constellation from "./Constellation";
 import IntroToggle from "./IntroToggle";
 import ThemeToggle from "./ThemeToggle";
+import NotificationBell from "./NotificationBell";
 import "./SideRail.css";
 
 export type RailItem = {
@@ -230,6 +231,7 @@ export default function SideRail({ children }: { children: React.ReactNode }) {
             <h1 className={swap ? "swap" : undefined}>{title.label}</h1>
           </div>
           <div className="u040-head-r">
+            <NotificationBell />
             <ThemeToggle className="u040-head-theme" />
             <IntroToggle className="u040-head-theme" />
             {/* 레일의 로그아웃은 메뉴를 펼쳐야 보이므로, 메인 화면에서는 머리말에도 둔다 */}

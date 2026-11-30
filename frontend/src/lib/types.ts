@@ -44,6 +44,23 @@ export type CreditChargeHistory = {
   totalElements: number;
   totalPages: number;
 };
+export type NotificationItem = {
+  notificationId: number;
+  type: string;
+  title: string;
+  body: string;
+  targetType: "AUCTION" | "CREDIT_CHARGE";
+  targetId: number;
+  read: boolean;
+  occurredAt: string;
+};
+export type NotificationPage = {
+  items: NotificationItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+};
 
 // ── 공연, 티켓팅
 export type ConcertDetail = {
