@@ -96,10 +96,13 @@ const users = setupMode === 'csv' ? new SharedArray('users', () => {
   const header = lines.shift().trim().split(',');
   const id = header.indexOf('user_id'), token = header.indexOf('access_token');
   if (id < 0 || token < 0) throw new Error('users.csv needs user_id and access_token');
-  return lines.slice(rowOffset, rowOffset + totalUsers).map(line => { const c = line.trim().split(','); return { id: c[id], token: c[token] }; });
+  const list = lines.slice(rowOffset, rowOffset + totalUsers).map(line => { const c = line.trim().split(','); return { id: c[id], token: c[token] }; });
+  // 검사는 목록을 만들 때 한 번만 한다. SharedArray는 원소를 꺼낼 때마다 복사하므로
+  // VU마다 전체를 훑으면 VU 준비가 인원 x VU 수만큼 느려진다(6만 명 x VU 1,000개에 약 6분).
+  if (list.length < totalUsers || list.some(u => !u.id || !u.token) || new Set(list.map(u => u.id)).size !== totalUsers || new Set(list.map(u => u.token)).size !== totalUsers)
+    throw new Error('users.csv needs enough distinct user IDs and access tokens');
+  return list;
 }) : [];
-if (setupMode === 'csv' && (users.length < totalUsers || users.some(u => !u.id || !u.token) || new Set(users.map(u => u.id)).size !== totalUsers || new Set(users.map(u => u.token)).size !== totalUsers))
-  throw new Error('users.csv needs enough distinct user IDs and access tokens');
 const options = {
   setupTimeout: '10m',
   scenarios: { ticketing: arrival

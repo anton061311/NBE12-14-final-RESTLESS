@@ -283,6 +283,20 @@ class ScenarioTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('BASE_URLS must be distinct', result.stdout + result.stderr)
 
+    def test_duplicate_csv_tokens_are_rejected(self):
+        # 계정 검사는 SharedArray를 만들 때 한 번 한다. 토큰이 겹치면 실행 전에 멈춘다.
+        with tempfile.TemporaryDirectory() as tmp:
+            users = Path(tmp) / 'users.csv'
+            users.write_text('user_id,access_token\n1,same\n2,same\n')
+            env = dict(os.environ, BASE_URL=f'http://127.0.0.1:{self.server.server_port}',
+                       MANAGEMENT_URL=f'http://127.0.0.1:{self.server.server_port}', PERFORMANCE_ID='1',
+                       PARTICIPANTS='2', VUS='2', USERS_CSV=str(users), SETUP='csv', RUN_ID='dup-token',
+                       SUMMARY_PATH=str(Path(tmp) / 's.json'))
+            result = subprocess.run(['k6', 'run', '--quiet', str(ROOT / 'perf/scenarios/ticketing/page.js')],
+                                    env=env, capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('needs enough distinct user IDs and access tokens', result.stdout + result.stderr)
+
     def test_csv_setup_does_not_copy_users_to_each_vu(self):
         # setup 반환값은 VU마다 복사되므로 csv 계정 목록을 싣지 않는다. 사용자는 SharedArray에서 고른다.
         report = self.run_scenario('page', participants='8', user_count=8,
