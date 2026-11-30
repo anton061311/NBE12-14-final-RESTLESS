@@ -12,6 +12,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface CreditChargeRepository extends JpaRepository<CreditCharge, Long> {
+    @Query("select c.id from CreditCharge c where c.userId = :userId order by c.id")
+    java.util.List<Long> findIdsByUserId(@Param("userId") Long userId);
+
+    boolean existsByUserIdAndStatus(Long userId, CreditChargeStatus status);
+
     Optional<CreditCharge> findByUserIdAndRequestKey(Long userId, String requestKey);
 
     Page<CreditCharge> findByUserIdAndStatusIn(Long userId, java.util.Collection<CreditChargeStatus> statuses,

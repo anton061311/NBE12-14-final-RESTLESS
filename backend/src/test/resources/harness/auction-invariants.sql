@@ -173,3 +173,23 @@ WHERE t.transaction_type = 'SALE'
   AND (r.auction_id IS NULL OR r.result_type <> 'SOLD' OR r.seller_credited_amount IS NULL
        OR w.user_id <> a.seller_user_id
        OR t.balance_delta <> r.seller_credited_amount OR t.reserved_delta <> 0);
+
+-- name: INV-AU-21 탈퇴 회원 지갑에는 묶인 크레딧이 없고 FORFEIT은 유효한 단일 소멸 내역이다
+SELECT w.credit_wallet_id
+FROM credit_wallets w
+JOIN users u ON u.id = w.user_id
+WHERE u.status = 'WITHDRAWN' AND w.reserved_amount <> 0
+UNION
+SELECT t.credit_transaction_id
+FROM credit_transactions t
+JOIN credit_wallets w ON w.credit_wallet_id = t.credit_wallet_id
+JOIN users u ON u.id = w.user_id
+WHERE t.transaction_type = 'FORFEIT'
+  AND (u.status <> 'WITHDRAWN' OR t.balance_delta >= 0 OR t.reserved_delta <> 0
+       OR t.credit_hold_id IS NOT NULL OR t.operation_key <> CONCAT('FORFEIT:', w.credit_wallet_id))
+UNION
+SELECT w.credit_wallet_id
+FROM credit_wallets w
+JOIN credit_transactions t ON t.credit_wallet_id = w.credit_wallet_id AND t.transaction_type = 'FORFEIT'
+GROUP BY w.credit_wallet_id
+HAVING COUNT(*) > 1;

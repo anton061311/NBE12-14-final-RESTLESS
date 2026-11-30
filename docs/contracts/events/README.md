@@ -25,7 +25,7 @@
 | `AuctionSettledEvent(auctionId, sellerUserId, winnerUserId, amount, occurredAt)` | 종료 커밋 뒤. 유찰이면 낙찰자와 금액이 null | 경매 알림 리스너 |
 | `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 커밋 뒤 | 크레딧 알림 리스너 |
 
-`MemberWithdrawnEvent`는 크레딧도 받는다. 탈퇴 트랜잭션 안에서 남은 크레딧을 소멸한다 ([transactions.md](../../domains/auction/transactions.md) TX-AU-9).
+`MemberWithdrawnEvent`는 크레딧도 받는다 (구현, #625). 탈퇴 트랜잭션 안에서 남은 크레딧을 소멸한다 ([transactions.md](../../domains/auction/transactions.md) TX-AU-9).
 
 ## 문서
 

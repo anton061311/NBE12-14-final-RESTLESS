@@ -106,6 +106,19 @@ public class CreditWallet {
         touch(now);
     }
 
+    /** 탈퇴 시 묶인 크레딧이 없는 지갑의 남은 보유액을 소멸한다. */
+    public long forfeit(Instant now) {
+        if (reservedAmount != 0) {
+            throw new BusinessException(ErrorCode.MEMBER_HAS_ACTIVE_PARTICIPATION);
+        }
+        long forfeited = balanceAmount;
+        if (forfeited > 0) {
+            balanceAmount = 0;
+            touch(now);
+        }
+        return forfeited;
+    }
+
     private void touch(Instant now) {
         updatedAt = Objects.requireNonNull(now);
     }

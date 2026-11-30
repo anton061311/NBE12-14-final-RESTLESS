@@ -125,6 +125,28 @@ public class CreditWalletService {
         return wallets.findByUserIdForUpdate(userId);
     }
 
+    /**
+     * 탈퇴 Guard가 회원 행을 바꾸기 전에 지갑을 PK로 잠근다. 입찰은 지갑 잠금 후 회원 FK를 쓰므로
+     * 같은 순서를 유지해 탈퇴와 입찰 사이의 잠금 교착을 막는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean hasReservedForWithdrawal(Long userId) {
+        return lockWallet(userId).map(wallet -> wallet.getReservedAmount() > 0).orElse(false);
+    }
+
+    /** 탈퇴와 같은 트랜잭션에서 잔액을 소멸하고 원장을 기록한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void forfeitOnWithdrawal(Long userId, Instant now) {
+        Optional<CreditWallet> found = lockWallet(userId);
+        if (found.isEmpty()) return;
+        CreditWallet wallet = found.get();
+        long amount = wallet.forfeit(now);
+        if (amount > 0) {
+            transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.FORFEIT,
+                    -amount, 0, "FORFEIT:" + wallet.getId(), now));
+        }
+    }
+
     /** 모의 출금액을 차감하고 WITHDRAW 원장을 기록한다. 출금 행과 같은 트랜잭션에서 호출한다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public long withdraw(Long userId, Long withdrawalId, long amount, Instant now) {

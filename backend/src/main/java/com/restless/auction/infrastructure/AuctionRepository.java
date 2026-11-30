@@ -30,6 +30,8 @@ public interface AuctionRepository extends JpaRepository<Auction, Long> {
 
     Page<Auction> findByStatus(AuctionStatus status, Pageable pageable);
 
+    boolean existsBySellerUserIdAndStatusIn(Long sellerUserId, Collection<AuctionStatus> statuses);
+
     /**
      * 경매별 revision. 서버가 여러 대일 때 다른 서버가 바꾼 경매를 찾는 데 쓴다 (ADR-0007).
      * 기본 키 조회이고 잠그지 않는다. 없는 경매(삭제됨)는 결과에 없다.

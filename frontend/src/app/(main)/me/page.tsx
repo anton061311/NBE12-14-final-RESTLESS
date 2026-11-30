@@ -184,7 +184,7 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
               <dd className="fq-num">{w ? won(w.reservedAmount) : "…"}</dd>
             </dl>
           </section>
-          <Withdraw />
+          <Withdraw wallet={wallet.data} walletLoading={wallet.loading} walletError={!!wallet.error} />
         </aside>
       </div>
     </div>
@@ -192,13 +192,14 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
 }
 
 /** 회원 탈퇴: 비밀번호 재확인 + 필수 동의. 결제 대기, 확인 중 거래가 있으면 409로 막힌다 */
-function Withdraw() {
+function Withdraw({ wallet, walletLoading, walletError }: { wallet: WalletView | null; walletLoading: boolean; walletError: boolean }) {
   const toast = useToast();
   const router = useRouter();
   const { logout } = useAuth();
   const [pw, setPw] = useState("");
   const [agree, setAgree] = useState(false);
-  const [err, setErr] = useState<{ pw?: string; agree?: string; server?: string }>({});
+  const [forfeitAgree, setForfeitAgree] = useState(false);
+  const [err, setErr] = useState<{ pw?: string; agree?: string; forfeitAgree?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
@@ -206,8 +207,10 @@ function Withdraw() {
     const next: typeof err = {};
     if (!pw) next.pw = "비밀번호를 입력해 주세요.";
     if (!agree) next.agree = "‘결제 완료 주문을 더 이상 조회하거나 환불 요청할 수 없다’는 항목에 동의해 주세요.";
+    const requiresForfeitNotice = walletLoading || walletError || (wallet?.balanceAmount ?? 0) > 0;
+    if (requiresForfeitNotice && !forfeitAgree) next.forfeitAgree = "남은 크레딧 소멸 안내에 동의해 주세요.";
     setErr(next);
-    if (next.pw || next.agree) return;
+    if (next.pw || next.agree || next.forfeitAgree) return;
     if (!confirm("정말 탈퇴할까요? 되돌릴 수 없어요.")) return;
     setBusy(true);
     try {
@@ -217,8 +220,10 @@ function Withdraw() {
       router.push("/home");
     } catch (ex) {
       const x = ex as ApiError;
-      if (x.code === "MEMBER_HAS_ACTIVE_PARTICIPATION" || x.status === 409)
-        setErr({ server: "진행 중인 주문(결제 대기, 확인 중)이나 아직 끝나지 않은 팬미팅 참여가 있어 탈퇴할 수 없어요." });
+      if (x.code === "MEMBER_HAS_ACTIVE_PARTICIPATION")
+        setErr({ server: "진행 중인 경매, 크레딧 충전·환불, 주문(결제 대기, 확인 중)이나 끝나지 않은 팬미팅 참여가 있어 탈퇴할 수 없어요. 마친 뒤 다시 시도해 주세요." });
+      else if (x.status === 409)
+        setErr({ server: "진행 중인 거래가 있어 탈퇴할 수 없어요. 거래를 마친 뒤 다시 시도해 주세요." });
       else if (x.status === 401 || x.status === 400 || x.code === "INVALID_PASSWORD") setErr({ pw: "비밀번호가 맞지 않아요." });
       else setErr({ server: x.message });
     } finally {
@@ -258,6 +263,18 @@ function Withdraw() {
             <b>[필수]</b> 탈퇴하면 결제 완료 주문을 더 이상 조회하거나 환불 요청할 수 없다는 데 동의해요.
           </span>
         </label>
+        {walletError || walletLoading ? (
+          <label className="fq-agree">
+            <input type="checkbox" checked={forfeitAgree} onChange={(e) => setForfeitAgree(e.target.checked)} />
+            <span>탈퇴하면 남은 크레딧이 모두 소멸되고 복구할 수 없습니다.</span>
+          </label>
+        ) : wallet && wallet.balanceAmount > 0 ? (
+          <label className="fq-agree">
+            <input type="checkbox" checked={forfeitAgree} onChange={(e) => setForfeitAgree(e.target.checked)} />
+            <span>탈퇴하면 남은 크레딧 {won(wallet.balanceAmount)}이 모두 소멸되고 복구할 수 없습니다.</span>
+          </label>
+        ) : null}
+        {err.forfeitAgree ? <p className="fq-err">{err.forfeitAgree}</p> : null}
         {err.agree ? <p className="fq-err">{err.agree}</p> : null}
         {err.server ? (
           <p className="fq-err" role="alert">

@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/domain/`, `backend/src/main/java/com/restless/credit/domain/`, `backend/src/main/resources/db/migration/V*__auction_*.sql`, `backend/src/test/resources/harness/auction-invariants.sql`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18 #622, INV-AU-19 #623, INV-AU-20 #624)
+> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18 #622, INV-AU-19 #623, INV-AU-20 #624, INV-AU-21 #625)
 
 동시 요청이나 재시도가 있어도 반드시 지켜야 하는 조건이다. 단위, 통합, 동시성 테스트의 기준이며, 테스트 이름이나 주석에 `INV-AU-xx`를 붙여 추적한다.
 
@@ -30,14 +30,9 @@ INV-AU-01 ~ 13은 원본([design.md](design.md) 8절)이고, 14 ~ 15는 크레�
 | INV-AU-18 | 배포 뒤 낙찰(`SOLD`)마다 판매자 지갑에 낙찰 금액과 같은 `SALE` 내역이 정확히 1건이고, 유찰에는 없다 | 차감·지급·결과를 한 트랜잭션에서 한다. `operation_key` UNIQUE. `auction_results.seller_credited_amount`에 지급액을 남긴다 (배포 전 낙찰은 NULL이라 검사하지 않는다) |
 | INV-AU-19 | 충전 주문의 `REFUND`·`REFUND_REVERT` 합계는 `PAID`면 0, `REFUND_PENDING`·`REFUNDED`면 −충전 금액이다 | 충전 주문 행과 지갑 행을 잠근 뒤 상태와 내역을 함께 바꾼다 |
 | INV-AU-20 | 출금 행마다 같은 금액의 `WITHDRAW` 내역이 정확히 1건이고, 반대도 같다 | `credit_withdrawals` `UNIQUE(user_id, request_key)`, `operation_key` UNIQUE, 한 트랜잭션 |
-
-### 2차 추가 (DECIDED 2026-11-30, 미구현)
-
-| ID | 불변식 | 지키는 방법 |
-|---|---|---|
 | INV-AU-21 | 크레딧 소멸은 탈퇴와 함께 반영된다. 묶인 크레딧이 있으면 탈퇴하지 못한다 | 같은 트랜잭션에서 지갑 행을 잠그고 `reserved_amount = 0`을 다시 확인한다 |
 
-INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
+INV-AU-06, 14, 15는 새 내역(`SALE`, `REFUND`, `REFUND_REVERT`, `WITHDRAW`, `FORFEIT`)에도 그대로 적용한다.
 
 ## 확인 방법
 
@@ -55,6 +50,7 @@ INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
 | INV-AU-18 | 지급 중 실패하면 차감·결과·종료가 함께 롤백 (`AuctionCloseFailureTest`), 중복·동시 종료에 지급 1번, 확보 금액 불일치 롤백, 판매자 지갑 ID가 앞일 때와 뒤일 때의 동시 종료·입찰 (`AuctionCloseServiceTest`), 컬럼 CHECK (`AuctionSchemaConstraintTest`) |
 | INV-AU-19 | 환불 성공·거절 뒤 재시도·결과 불명확·사용 가능액 경계·같은 충전과 두 충전의 동시 환불, 환불과 입찰·종료 경합 (`CreditChargeRefundTest`), 바깥 롤백 (`CreditWalletServiceTest`), 통지 중복·불일치 (`CreditChargeHandlerTest`) |
 | INV-AU-20 | 같은 키 동시 요청, 다른 키 동시 요청, 여러 회원 동시 출금, 출금과 입찰 경합 (`CreditWithdrawalApiTest`), 내역 저장 실패 롤백 (`CreditWithdrawalFailureTest`) |
+| INV-AU-21 | 차단 조건별 탈퇴, 소멸 1건, Guard의 지갑 잠금, 탈퇴와 입찰 경합 (`CreditWithdrawalGuardTest`), 소멸 실패 시 탈퇴·토큰까지 롤백 (`CreditForfeitFailureTest`) |
 | INV-AU-13 | 차감 뒤 결과 저장에서 예외를 넣어 차감·결과·종료가 함께 롤백되고, 다시 종료하면 한 번만 차감되는지 확인 (`AuctionCloseFailureTest.차감_뒤_결과_저장에서_실패하면_차감까지_함께_롤백되고_다시_종료하면_한_번만_차감된다_INV_AU_13`). 정상 종료 뒤에는 `SOLD` 결과의 낙찰 입찰이 마지막 입찰이고 그 확보가 `CAPTURED`인지 `AuctionFixtures.assertInvariants`가 확인한다 |
 
 ## 불변식 SQL
@@ -72,6 +68,7 @@ INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
 | INV-AU-18 | `seller_credited_amount`가 있는 낙찰과 `SALE` 내역이 1:1이고 금액·판매자가 같다 |
 | INV-AU-19 | 충전 주문 상태와 `REFUND`·`REFUND_REVERT` 합계, 시도 번호, 지갑 주인이 맞는다 |
 | INV-AU-20 | 출금 행과 `WITHDRAW` 내역이 1:1이고 금액·지갑 주인이 같다 |
+| INV-AU-21 | 탈퇴 회원 지갑에 묶인 크레딧이 없다. `FORFEIT`은 탈퇴 회원 지갑에만 최대 1건이다 |
 | 상태 조합 ([state-machines.md](state-machines.md) 6절) | `CLOSED`와 결과 행은 함께 있다, 종료된 경매에 `HELD`가 없다, `UNSOLD`에는 입찰이 없다 |
 
 - **테스트:** 데이터를 바꾸는 경매 테스트는 끝에 `AuctionFixtures.assertInvariants()`로 모든 블록을 실행한다.

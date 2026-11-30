@@ -19,5 +19,7 @@ public enum CreditTransactionType {
     /** 환불 PG 거절 복구: 보유 + */
     REFUND_REVERT,
     /** 주최자 모의 출금: 보유 − */
-    WITHDRAW
+    WITHDRAW,
+    /** 탈퇴 시 남은 보유 크레딧 소멸: 보유 − */
+    FORFEIT
 }
