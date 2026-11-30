@@ -272,6 +272,7 @@ on은 회원마다 SKU 하나를 계정 순서대로 돌아가며 정하고 진�
 - 축소 조건은 시드 스케일과 `PEAK_RATE`를 함께 바꾼다. 500명 축소는 `--scale sale_small`에 `PEAK_RATE=500`, 200명 축소는 `--scale sale_mini`에 `PEAK_RATE=200`이다.
 - 요약의 `member results`가 회원별 최종 결과다. `paid`, `sold_out`, `unavailable`, `unfinished`, `queue_closed`, `admission_expired`, `payment_pending`, `payment_failed`, `error`로 나뉜다.
 - on의 `sold_out`에는 점유 품절과 진입 거절(그 SKU의 `available = 0`, 409 `DROP_SOLD_OUT`)이 함께 들어간다. `unavailable`은 대기 중 재고가 0이 되어 조회가 `UNAVAILABLE`을 받은 회원이다. 최종 매진은 아니다.
+- 점유 지연 판정은 요약의 `reserve created` 줄(`drop_reservation_duration{outcome:created,scenario:sale}`)로 본다. 위쪽 `reservation responses` 줄과 태그 없는 `drop_reservation_duration{outcome:created}`에는 워밍업 점유가 섞여 판매 p95보다 낮게 나온다 (#650). `reserve created`의 n이 판매 점유 수와 같은지 함께 본다.
 - `first response`는 도착 뒤 첫 API의 평가 지연이다. `queue wait`는 진입 응답부터 입장을 확인한 시각까지다. `arrival to paid`는 도착부터 결제 승인까지다.
 - 대기 중 회원은 조회 응답의 `pollAfterMs`만큼 쉬고 다시 조회한다. 값이 없으면 `POLL_SECONDS`를 쓴다 (2026-11-24 서버 제안 간격, #390).
 - 503 `DROP_QUEUE_BUSY`는 서버가 동시 처리 상한을 넘겨 일찍 거절한 응답이다. 오류로 세지 않고 `Retry-After`에 최대 50% 지터를 더해 쉰 뒤 다시 보낸다. 요약의 `queue busy` 줄과 `drop_queue_busy` 카운터(태그 `api`는 enter, poll)에서 건수를, `drop_queue_busy_latency`에서 503 응답의 지연을 본다. 빠른 거절이 enter와 poll의 평가 지연이나 `first response`에 섞이지 않고 `unexpected` 비율에도 들어가지 않는다. 포화 구간의 p95는 busy 건수와 함께 읽는다.

@@ -79,6 +79,8 @@ const subMetrics = [
   `drop_queue_busy_latency{api:enter,${SALE}}`, `drop_queue_busy_latency{api:poll,${SALE}}`,
   ...['enter', 'poll', 'reserve'].flatMap((api) => [`drop_server_busy{api:${api},${SALE}}`, `drop_server_busy_latency{api:${api},${SALE}}`]),
   ...['found', 'reentered', 'gave_up'].map((r) => `drop_queue_enter_unknown{result:${r},${SALE}}`),
+  // 판정용 점유 지연. 조건 없는 drop_reservation_duration{outcome:...}에는 워밍업 점유가 섞인다.
+  `drop_reservation_duration{outcome:created,${SALE}}`, `drop_reservation_duration{outcome:sold_out,${SALE}}`,
   `drop_first_response{${SALE}}`, `drop_queue_wait{${SALE}}`, `iteration_started{${SALE}}`, `iteration_finished{${SALE}}`,
   ...['reserve', 'prepare', 'confirm'].flatMap((api) => [
     `drop_retry_attempts{api:${api},${SALE}}`, `drop_retry_recovered{api:${api},${SALE}}`, `drop_retry_exhausted{api:${api},${SALE}}`, `drop_retry_answered{api:${api},${SALE}}`,
@@ -248,6 +250,8 @@ export function handleSummary(data) {
       + `created ${m(`drop_reservation_created{${SALE}}`).count || 0}, sold out ${m(`drop_sold_out{${SALE}}`).count || 0}`,
     `  member results (of ${PARTICIPANTS} planned):`,
     ...RESULTS.map((r) => `    ${r.padEnd(20)} ${m(`drop_member_result{result:${r},${SALE}}`).count || 0}`),
+    latencyLine('reserve created', m(`drop_reservation_duration{outcome:created,${SALE}}`)),
+    latencyLine('reserve sold out', m(`drop_reservation_duration{outcome:sold_out,${SALE}}`)),
     latencyLine('first response', m(`drop_first_response{${SALE}}`)),
     ...APIS.map((api) => `${latencyLine(`eval ${api}`, m(`drop_eval_latency{api:${api},${SALE}}`))}  unexpected ${pct(m(`drop_unexpected_error{api:${api},${SALE}}`).rate)}`),
     ...(QUEUE === 'on' ? [

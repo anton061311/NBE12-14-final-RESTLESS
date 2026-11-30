@@ -74,6 +74,7 @@ export const baseThresholds = {
   drop_admission_required: [{ threshold: 'count==0', abortOnFail: true }],
   drop_not_on_sale: [{ threshold: 'count==0', abortOnFail: true }],
   // 판정 없이 결과별 지연을 요약에 남기려고 빈 임계값으로 서브 지표를 만든다.
+  // 워밍업이 있는 시나리오에서는 아래 두 점유 지연에 워밍업이 섞인다. drop-sale.js는 판정에 scenario:sale 서브 지표를 쓴다.
   'drop_reservation_duration{outcome:created}': [],
   'drop_reservation_duration{outcome:sold_out}': [],
   'drop_eval_latency{api:reserve}': [],
