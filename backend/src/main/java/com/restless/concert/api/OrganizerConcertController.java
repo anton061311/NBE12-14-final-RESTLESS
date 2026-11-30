@@ -66,6 +66,11 @@ public class OrganizerConcertController {
         return concerts.publish(userId, concertId);
     }
 
+    @PostMapping("/{concertId}/unpublish")
+    public OrganizerConcertInfo unpublish(@LoginMember Long userId, @PathVariable Long concertId) {
+        return concerts.unpublish(userId, concertId);
+    }
+
     @PutMapping("/{concertId}")
     public OrganizerConcertInfo update(@LoginMember Long userId, @PathVariable Long concertId,
                                        @Valid @RequestBody UpdateConcertRequest request) {

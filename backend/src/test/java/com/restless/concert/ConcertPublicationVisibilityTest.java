@@ -132,8 +132,11 @@ class ConcertPublicationVisibilityTest {
         var customer = jwt().jwt(token -> token.subject(customerId.toString())).authorities(new SimpleGrantedAuthority("ROLE_USER"));
         mockMvc.perform(get("/api/concerts/{id}", concertId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.venueName").value("Hall"));
-        jdbc.update("UPDATE concerts SET is_published=FALSE WHERE id=?", concertId);
-        // 선점은 별도 트랜잭션에서 회차 행을 잠그므로 준비 데이터를 커밋한다.
+        jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", customerId);
+        entityManager.clear();
+        var organizer = jwt().jwt(token -> token.subject(customerId.toString())).authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"));
+        mockMvc.perform(post("/api/organizer/concerts/{id}/unpublish", concertId).with(organizer)).andExpect(status().isOk());
+        // 비공개를 커밋한 뒤 별도 트랜잭션에서 고객 선점을 시작한다.
         org.springframework.test.context.transaction.TestTransaction.flagForCommit();
         org.springframework.test.context.transaction.TestTransaction.end();
         try {

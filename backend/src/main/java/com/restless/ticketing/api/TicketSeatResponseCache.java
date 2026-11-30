@@ -3,17 +3,19 @@ package com.restless.ticketing.api;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
+import com.restless.common.error.BusinessException;
+import com.restless.common.error.ErrorCode;
+import java.util.function.Function;
 import com.restless.ticketing.application.TicketSeatQueryService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.time.Clock;
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -35,26 +37,37 @@ public class TicketSeatResponseCache {
     private final TicketSeatQueryService seats;
     private final JsonMapper json;
     private final boolean enabled;
-    private final Cache<Long, SeatResponse> responses;
-    private final Cache<Long, SeatResponse> states;
+    private record TimedResponse(SeatResponse response, long startedAt) { }
 
-    public TicketSeatResponseCache(TicketSeatQueryService seats, JsonMapper json, Clock clock, MeterRegistry registry,
+    private final Cache<Long, TimedResponse> responses;
+    private final Cache<Long, TimedResponse> states;
+    private final Ticker ticker;
+    private final long ttlNanos;
+
+    @Autowired
+    public TicketSeatResponseCache(TicketSeatQueryService seats, JsonMapper json, MeterRegistry registry,
             @Value("${restless.ticketing.seat-response-cache.enabled:true}") boolean enabled,
             @Value("${restless.ticketing.seat-response-cache.ttl:500ms}") Duration ttl) {
-        if (ttl.isNegative() || ttl.isZero()) {
-            throw new IllegalArgumentException("restless.ticketing.seat-response-cache.ttl must be positive");
+        this(seats, json, registry, enabled, ttl, Ticker.systemTicker());
+    }
+
+    TicketSeatResponseCache(TicketSeatQueryService seats, JsonMapper json, MeterRegistry registry,
+                            boolean enabled, Duration ttl, Ticker ticker) {
+        if (ttl.isNegative() || ttl.isZero() || ttl.compareTo(Duration.ofMillis(500)) > 0) {
+            throw new IllegalArgumentException("restless.ticketing.seat-response-cache.ttl must be between 0 and 500ms");
         }
         this.seats = seats;
         this.json = json;
         this.enabled = enabled;
-        Ticker ticker = () -> TimeUnit.MILLISECONDS.toNanos(clock.millis());
+        this.ticker = ticker;
+        this.ttlNanos = ttl.toNanos();
         this.responses = newCache(ttl, ticker);
         this.states = newCache(ttl, ticker);
         CaffeineCacheMetrics.monitor(registry, responses, "ticketing.seat_response");
         CaffeineCacheMetrics.monitor(registry, states, "ticketing.seat_status_response");
     }
 
-    private static Cache<Long, SeatResponse> newCache(Duration ttl, Ticker ticker) {
+    private static Cache<Long, TimedResponse> newCache(Duration ttl, Ticker ticker) {
         return Caffeine.newBuilder()
                 .maximumSize(MAXIMUM_PERFORMANCES)
                 .expireAfterWrite(ttl)
@@ -69,12 +82,26 @@ public class TicketSeatResponseCache {
 
     /** 꺼져 있으면 호출하지 않는다. 없는 회차·비공개 공연은 기존 예외가 그대로 나간다. */
     public SeatResponse get(Long performanceId) {
-        return responses.get(performanceId, this::render);
+        return getFresh(responses, performanceId, this::render);
     }
 
     /** 좌석 상태 갱신 응답. 꺼져 있으면 호출하지 않는다. 없는 회차는 기존 예외가 그대로 나간다. */
     public SeatResponse getStates(Long performanceId) {
-        return states.get(performanceId, this::renderStates);
+        return getFresh(states, performanceId, this::renderStates);
+    }
+
+    private SeatResponse getFresh(Cache<Long, TimedResponse> cache, Long performanceId,
+                                  Function<Long, SeatResponse> loader) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            TimedResponse entry = cache.get(performanceId, id -> {
+                long startedAt = ticker.read();
+                return new TimedResponse(loader.apply(id), startedAt);
+            });
+            long age = ticker.read() - entry.startedAt();
+            if (age >= 0 && age < ttlNanos) return entry.response();
+            cache.asMap().remove(performanceId, entry);
+        }
+        throw new BusinessException(ErrorCode.SERVER_BUSY);
     }
 
     private SeatResponse render(Long performanceId) {

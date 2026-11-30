@@ -716,6 +716,16 @@ class TicketCheckoutServiceTest {
     @DisplayName("승인 성공과 티켓 발급")
     class ApprovalConfirmation {
         @Test
+        @DisplayName("비공개 전 시작한 승인 성공은 비공개 뒤에도 예약을 확정한다")
+        void approvalCompletesAfterConcertUnpublished() {
+            var accepted = acceptStart();
+            jdbc.update("UPDATE concerts SET is_published=FALSE WHERE id=(SELECT concert_id FROM performances WHERE id=?)", fixture.performanceId());
+            assertThat(paymentTransaction(() -> paymentService.onApproved(accepted.reservation().reservationId(), approved(accepted))))
+                    .isEqualTo(ApprovalDecision.accept());
+            assertConfirmed(accepted, 2);
+        }
+
+        @Test
         @DisplayName("확정 좌석이 다른 사용자에게 재선점되면 기존 승인 재통지는 새 소유자를 변경하지 않는다")
         void confirmedApprovalReplayRejectsReassignedSeat() {
             var accepted = acceptStart();

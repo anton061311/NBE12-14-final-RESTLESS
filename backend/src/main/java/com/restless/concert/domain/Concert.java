@@ -111,10 +111,14 @@ public class Concert {
     /** 공개 준비 검증과 잠금은 application 서비스가 담당한다. */
     public void publish(Instant now) {
         if (!published) {
-            publishedAt = Objects.requireNonNull(now);
+            if (!everPublished) publishedAt = Objects.requireNonNull(now);
             published = true;
             everPublished = true;
         }
+    }
+
+    public void unpublish() {
+        published = false;
     }
 
     /** 회차 값 갱신과 변경 가능 시점 검증은 application 서비스가 담당한다. */

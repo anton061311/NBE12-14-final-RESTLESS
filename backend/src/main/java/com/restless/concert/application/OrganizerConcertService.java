@@ -119,6 +119,21 @@ public class OrganizerConcertService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Venue venue = venues.findById(concert.getVenueId()).orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
         if (concert.isPublished()) return toInfo(concert, venue);
+        if (concert.isEverPublished()) {
+            var items = performances.findAllLockedByConcertId(concertId);
+            if (items.isEmpty()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공개할 회차가 없습니다.");
+            for (var performance : items) {
+                if (performance.getStartsAt() == null || performance.getBookingOpensAt() == null
+                        || performance.getBookingClosesAt() == null
+                        || !performance.getBookingOpensAt().isBefore(performance.getBookingClosesAt())
+                        || performance.getBookingClosesAt().isAfter(performance.getStartsAt())
+                        || performance.getMaxTicketsPerUser() <= 0)
+                    throw new BusinessException(ErrorCode.INVALID_REQUEST, "회차의 일정이 올바르지 않습니다.");
+                seatReadiness.requireSeats(performance.getId());
+            }
+            concert.publish(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+            return toInfo(concert, venue);
+        }
         if (concert.getTitle() == null || concert.getTitle().isBlank() || concert.getLayoutId() == null
                 || concert.getBookingOpensAt() == null
                 || concert.getPeriodStartDate() == null || concert.getPeriodEndDate() == null
@@ -162,6 +177,18 @@ public class OrganizerConcertService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 예매 오픈 시각이 미래여야 합니다.");
         }
         concert.publish(now);
+        return toInfo(concert, venue);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrganizerConcertInfo unpublish(Long actorId, Long concertId) {
+        MemberRole role = requireOrganizer(actorId);
+        if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        Concert concert = concerts.findLockedById(concertId)
+                .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        Venue venue = venues.findById(concert.getVenueId()).orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
+        concert.unpublish();
         return toInfo(concert, venue);
     }
 

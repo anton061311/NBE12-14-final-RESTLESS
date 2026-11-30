@@ -23,6 +23,13 @@ public class PerformanceSeatReadinessAdapter implements PerformanceSeatReadiness
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public void requireSeats(Long performanceId) {
+        if (seats.findAllByPerformanceId(performanceId).isEmpty())
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "회차에 판매 좌석이 없습니다.");
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
     public void requireReady(Long performanceId, Long layoutId, List<SeatSetupLayout.Seat> expected,
                              List<PerformanceSeatCreator.Price> prices) {
         Map<String, PerformanceSeatCreator.Price> bySection = prices.stream()

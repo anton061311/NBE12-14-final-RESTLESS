@@ -132,7 +132,6 @@ public class OrganizerPerformanceService {
         }
         Concert concert = concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (concert.isEverPublished()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공개된 공연에는 회차를 추가할 수 없습니다.");
         Instant bookingOpensAt = concert.getBookingOpensAt();
         if (bookingOpensAt == null) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 예매 오픈 시각을 먼저 설정해야 합니다.");
         if (concert.getLayoutId() == null) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연의 공통 배치를 먼저 선택해야 합니다.");
@@ -151,6 +150,11 @@ public class OrganizerPerformanceService {
         if (date.isBefore(concert.getPeriodStartDate()) || date.isAfter(concert.getPeriodEndDate())
                 || !bookingOpensAt.isBefore(bookingClosesAt) || bookingClosesAt.isAfter(startsAt)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 기간 또는 예매 시간이 올바르지 않습니다.");
+        }
+        if (concert.isEverPublished()) {
+            Instant now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+            if (!startsAt.isAfter(now) || !bookingClosesAt.isAfter(now))
+                throw new BusinessException(ErrorCode.INVALID_REQUEST, "공개 이력이 있는 공연의 회차 시작과 예매 마감은 미래여야 합니다.");
         }
         validateOverlap(concert, startsAt, null);
         Performance performance = performances.save(Performance.create(concertId, venue.getId(), layout.getId(),

@@ -621,6 +621,64 @@ class OrganizerConcertApiTest {
     }
 
     @Test
+    @DisplayName("공개 이력 공연은 비공개와 재공개를 반복하고 회차를 추가한다")
+    void unpublishRepublishAndAddPerformance() throws Exception {
+        Long layoutId = layoutFor(venueId);
+        addSellableSeat(layoutId);
+        Long concertId = concertWithPeriod(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 3), layoutId);
+        String performances = "/api/organizer/concerts/{id}/performances";
+        mockMvc.perform(post(performances, concertId).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-01T00:00:00Z", "2027-02-25T00:00:00Z", 3)))
+                .andExpect(status().isCreated());
+        String publish = "/api/organizer/concerts/{id}/publish";
+        String unpublish = "/api/organizer/concerts/{id}/unpublish";
+        var result = mockMvc.perform(post(publish, concertId).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isOk()).andReturn();
+        String publishedAt = com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.publishedAt");
+        mockMvc.perform(post(unpublish, concertId).with(actor(otherId, "ORGANIZER"))).andExpect(status().isNotFound());
+        mockMvc.perform(post(unpublish, concertId).with(actor(userId, "USER"))).andExpect(status().isForbidden());
+        mockMvc.perform(post(unpublish, concertId).with(actor(adminId, "ADMIN"))).andExpect(status().isOk()).andExpect(jsonPath("$.published").value(false));
+        mockMvc.perform(post(unpublish, concertId).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isOk());
+        mockMvc.perform(get("/api/concerts/{id}", concertId)).andExpect(status().isNotFound());
+        mockMvc.perform(post(performances, concertId).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-02T00:00:00Z", "2027-02-25T00:00:00Z", 3)))
+                .andExpect(status().isCreated());
+        jdbc.update("UPDATE concerts SET booking_opens_at=NULL WHERE id=?", concertId);
+        entityManager.clear();
+        mockMvc.perform(post(performances, concertId).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-03T00:00:00Z", "2027-02-25T00:00:00Z", 3)))
+                .andExpect(status().isBadRequest());
+        jdbc.update("UPDATE performance_seats SET price=price+1 WHERE performance_id IN (SELECT id FROM performances WHERE concert_id=?)", concertId);
+        mockMvc.perform(post(publish, concertId).with(actor(ownerId, "ORGANIZER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.publishedAt").value(publishedAt));
+        mockMvc.perform(get("/api/concerts/{id}/performances", concertId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("공개 이력 공연은 마감된 회차를 추가하지 못하고 비공개 전환 후에도 설정이 잠긴다")
+    void publishedHistoryKeepsRestrictions() throws Exception {
+        Long layoutId = layoutFor(venueId);
+        addSellableSeat(layoutId);
+        Long concertId = concertWithPeriod(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 3), layoutId);
+        String performances = "/api/organizer/concerts/{id}/performances";
+        var created = mockMvc.perform(post(performances, concertId).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-01T00:00:00Z", "2027-02-25T00:00:00Z", 3)))
+                .andExpect(status().isCreated()).andReturn();
+        Number performanceId = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.performanceId");
+        mockMvc.perform(post("/api/organizer/concerts/{id}/publish", concertId).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/organizer/concerts/{id}/unpublish", concertId).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isOk());
+        mockMvc.perform(put("/api/organizer/performances/{id}", performanceId.longValue()).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-01T00:00:00Z", "2027-02-25T00:00:00Z", 4))).andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/organizer/performances/{id}", performanceId.longValue()).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/organizer/concerts/{id}", concertId).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isConflict());
+        jdbc.update("UPDATE concerts SET booking_opens_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 3 DAY) WHERE id=?", concertId);
+        entityManager.clear();
+        String closed = Instant.now().minusSeconds(86400).toString();
+        mockMvc.perform(post(performances, concertId).with(actor(ownerId, "ORGANIZER"))
+                .contentType("application/json").content(performanceBody("2027-03-02T00:00:00Z", closed, 3))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("공연 공개와 회차 추가가 동시에 요청돼도 공개된 회차는 모두 완전히 준비된다")
     void publicationAndPerformanceCreationSerialize() throws Exception {
         Long layoutId = layoutFor(venueId);
@@ -651,7 +709,7 @@ class OrganizerConcertApiTest {
             assertThat(ready.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             start.countDown();
             assertThat(publication.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
-            assertThat(creation.get(20, java.util.concurrent.TimeUnit.SECONDS)).isIn(201, 400);
+            assertThat(creation.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
             Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM performances WHERE concert_id=?", Integer.class, concertId);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM performance_seats s JOIN performances p ON p.id=s.performance_id WHERE p.concert_id=?", Integer.class, concertId)).isEqualTo(count);
             assertThat(jdbc.queryForObject("SELECT is_published FROM concerts WHERE id=?", Boolean.class, concertId)).isTrue();

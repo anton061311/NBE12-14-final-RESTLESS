@@ -18,6 +18,7 @@
 | GET | `/api/concerts/{concertId}` | 공연 상세 | 구현 |
 | GET | `/api/concerts/{concertId}/performances` | 공연 회차 목록 | 구현 |
 | POST | `/api/organizer/concerts` | 주최자 공연 등록 | 구현 |
+| POST | `/api/organizer/concerts/{concertId}/unpublish` | 공연 비공개 전환 | 구현 |
 | POST | `/api/organizer/concerts/{concertId}/publish` | 공연과 등록된 전체 회차 공개 | 구현 |
 | GET | `/api/organizer/concerts` | 본인 공연 목록 (페이지 조회) | 구현 |
 | GET | `/api/organizer/concerts/{concertId}` | 관리 가능한 공연 상세 | 구현 |
@@ -49,7 +50,7 @@
 
 ## 주최자 정책과의 관계
 
-[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 나머지(공개 뒤 회차 추가, 비공개·재공개, 주최 측 취소, soft delete, 고객 환불 기한·비율)은 아직 구현 전이며 차이는 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절에 있다. 구현할 때 이 문서의 해당 API를 함께 고친다.
+[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 공개 뒤 회차 추가와 비공개·재공개도 지원한다. 나머지(주최 측 취소, soft delete, 고객 환불 기한·비율)는 아직 구현 전이며 차이는 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절에 있다. 구현할 때 이 문서의 해당 API를 함께 고친다.
 
 ## 주최자 공연 등록과 관리 조회
 
@@ -95,13 +96,13 @@
 
 ### 공연 전체 공개
 
-`POST /api/organizer/concerts/{concertId}/publish`는 요청 본문 없이 공연과 등록된 모든 회차를 한 번에 공개한다. ORGANIZER는 본인 공연, ADMIN은 모든 공연에 요청할 수 있다. 공연 제목·공연장·공통 배치·공연 기간·소요 시간과 최소 한 회차가 필요하며, 판매 가능한 모든 구역의 1원 이상 공통 가격이 설정돼야 한다. 모든 회차는 공연 기간·시간 순서·구매 한도·배치 조건을 지키고 서로 겹치지 않아야 한다. 각 회차의 판매 좌석은 배치 좌석과 정확히 대응하고 공통 등급·가격과 일치해야 한다. 공연 예매 오픈 시각이 있어야 하고 모든 회차의 예매 오픈이 그 값과 같아야 하며, 공개 시점의 DB 현재 시각보다 엄격히 미래여야 한다.
+`POST /api/organizer/concerts/{concertId}/publish`는 요청 본문 없이 공연과 등록된 모든 회차를 한 번에 공개한다. ORGANIZER는 본인 공연, ADMIN은 모든 공연에 요청할 수 있다. 첫 공개에는 공연 제목·공연장·공통 배치·공연 기간·소요 시간과 최소 한 회차가 필요하며, 판매 가능한 모든 구역의 1원 이상 공통 가격이 설정돼야 한다. 모든 회차는 공연 기간·시간 순서·구매 한도·배치 조건을 지키고 서로 겹치지 않아야 한다. 각 회차의 판매 좌석은 배치 좌석과 정확히 대응하고 공통 등급·가격과 일치해야 한다. 공연 예매 오픈 시각이 있어야 하고 모든 회차의 예매 오픈이 그 값과 같아야 하며, 공개 시점의 DB 현재 시각보다 엄격히 미래여야 한다.
 
 검증과 공개는 같은 트랜잭션에서 공연 행을 잠근 뒤 진행한다. 한 조건이라도 만족하지 못하면 400 `INVALID_REQUEST`이며 비공개가 유지된다. 인증 실패는 401, 역할 부족은 403, 타인의 공연 또는 없는 공연은 404다. 성공하면 200과 관리 공연 상세를 반환한다. 이미 공개된 공연에 대한 재요청은 권한 검사 후 현재 상세를 반환하며 기존 공개 시각을 유지한다. 최초 공개 후 고객 공연 및 회차 조회가 가능해지며 예매는 별도의 예매 시간 조건을 따른다.
 
 ## 주최자 회차 등록
 
-`POST /api/organizer/concerts/{concertId}/performances`는 활성 ORGANIZER는 본인 공연에, ADMIN은 모든 공연에 회차를 추가한다. ORGANIZER의 타인 공연과 없는 공연은 404다. 공개된 공연에 회차를 추가하는 요청은 400 `INVALID_REQUEST`다.
+`POST /api/organizer/concerts/{concertId}/performances`는 활성 ORGANIZER는 본인 공연에, ADMIN은 모든 공연에 회차를 추가한다. ORGANIZER의 타인 공연과 없는 공연은 404다. 공개 이력이 있는 공연의 회차 시작과 예매 마감은 DB 현재 시각보다 미래여야 한다.
 
 ```json
 {
@@ -571,9 +572,15 @@ Java 엔티티, Repository는 Performance/PerformanceRepository, DB 테이블은
 
 검증 테스트: `TicketCheckoutServiceTest.TicketOrderDetail`.
 
+### 공연 비공개와 재공개
+
+`POST /api/organizer/concerts/{concertId}/unpublish`는 공연을 비공개로 전환하고 관리 상세를 반환한다. 반복 요청도 200이며 공개 이력과 최초 공개 시각은 유지한다. 소유 주최자와 ADMIN이 호출할 수 있고 다른 주최자는 404다. 비공개 후 좌석 응답 캐시가 최대 0.5초 남을 수 있으나 신규 선점은 공개 여부를 다시 검사한다. 캐시는 조회 시작부터 유효 시간을 세고 500ms 이하로 설정한다. 느린 조회를 세 번 재시도해도 유효 시간 내 완료하지 못하면 503 `SERVER_BUSY`다. 진행 중인 결제와 기존 예약·티켓·환불은 유지한다.
+
+기존 `POST /api/organizer/concerts/{concertId}/publish`로 재공개할 때 회차 일정과 판매 좌석 존재를 확인한다. 예매 오픈 시각이나 회차별 공통 배치·가격 일치는 검사하지 않으며 최초 공개 시각을 유지한다. 공개 이력 공연에 새 회차를 추가하려면 공연 예매 오픈 값이 있어야 하고 회차 시작과 예매 마감이 DB 현재 시각보다 미래여야 한다. 추가 회차는 수정할 수 없다.
+
 ### 주최자 초안 일괄 등록, 공연장·배치 변경과 삭제
 
-- `POST /api/organizer/concerts/{concertId}/performances/batch`: 공통 `maxTicketsPerUser`, 회차별 `performances[{startsAt,bookingClosesAt}]`을 받는다. 예매 오픈은 공연 값을 쓰고, `bookingClosesAt`을 비우면 단건 등록과 같은 기본값이다. 1~10개이며 201 응답은 `{performances:[...]}`이다. 회차와 좌석은 한 트랜잭션으로 처리하며 하나라도 실패하면 전체 취소한다. 회차 검증 오류의 `details.performanceIndex`는 요청 배열의 0부터 시작하는 순서다. 공개된 공연에 대한 요청은 400 `INVALID_REQUEST`다.
+- `POST /api/organizer/concerts/{concertId}/performances/batch`: 공통 `maxTicketsPerUser`, 회차별 `performances[{startsAt,bookingClosesAt}]`을 받는다. 예매 오픈은 공연 값을 쓰고, `bookingClosesAt`을 비우면 단건 등록과 같은 기본값이다. 1~10개이며 201 응답은 `{performances:[...]}`이다. 회차와 좌석은 한 트랜잭션으로 처리하며 하나라도 실패하면 전체 취소한다. 회차 검증 오류의 `details.performanceIndex`는 요청 배열의 0부터 시작하는 순서다. 공개 이력이 있는 공연에도 시작과 예매 마감이 DB 현재 시각보다 미래인 회차를 추가할 수 있다. 공연 예매 오픈이 없는 기존 공연은 400이다.
 - `PUT /api/organizer/concerts/{concertId}/venue-layout`: `venueId`, `layoutId`를 받는다. 공개 이력과 회차가 없는 경우 변경할 수 있으며 실제 변경 시 공통 가격을 삭제한다. 동일 설정의 재요청은 가격을 유지한다. 공개 이력이 있거나 회차가 있는 공연을 다른 공연장·배치로 바꾸는 요청은 400 `INVALID_REQUEST`, 없는 공연장이나 그 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
 - `DELETE /api/organizer/performances/{performanceId}`: 공개 이력과 선점·예약 이력이 없는 회차 및 판매 좌석을 삭제한다. 성공 시 204다. 공개 이력, 선점·예약 이력(취소·만료 포함), 사용 가능 상태가 아닌 판매 좌석, FK 참조가 있으면 409 `CONCERT_DELETE_CONFLICT`다.
 - `DELETE /api/organizer/concerts/{concertId}`: 공개 이력, 회차 및 드롭·경매 참조가 없는 초안을 삭제한다. 성공 시 204다. 삭제 불가 조건은 409 `CONCERT_DELETE_CONFLICT`다. 드롭·경매 참조는 사전 조회 없이 `drops`·`auctions`의 공연 FK 위반으로 판정하므로, 거절 사유가 드롭인지 경매인지는 응답에 담지 않는다.
