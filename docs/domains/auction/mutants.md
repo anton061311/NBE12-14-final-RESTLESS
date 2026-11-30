@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/credit/application/CreditWalletService.java`, `backend/src/main/java/com/restless/credit/application/CreditChargePaymentResultHandler.java`, `backend/src/main/java/com/restless/credit/application/CreditChargeService.java`, `backend/src/main/java/com/restless/auction/application/AuctionScheduler.java`, `backend/src/main/java/com/restless/auction/application/SellerAuctionService.java`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 C1~C13 추가)
+> 마지막 확인: 2026-11-21 (#316 크레딧 충전 C1~C13 추가), 2026-11-30 (S1~S7, #622)
 
 경매 테스트가 **실제로 잡아야 하는 버그**를 적은 목록이다. 운영 코드에 버그를 하나씩 일부러 넣었을 때 지정한 테스트가 실패해야 한다. 실패하지 않으면 그 테스트는 이름과 달리 아무것도 지키지 못하는 것이다.
 
@@ -30,6 +30,13 @@
 | C11 | 지급을 별도 트랜잭션으로 커밋 | `CreditWalletService.charge`를 `Propagation.REQUIRES_NEW`로 | `CreditChargeHandlerTest` 결제 트랜잭션이 롤백되면 지급도 롤백 | INV-AU-16, L-02 | #316 |
 | C12 | 충전 주문 생성을 한 트랜잭션으로 감쌈 | `CreditChargeService.create`에 `@Transactional` | `CreditChargeApiTest` 같은 요청 키 동시 요청 | INV-AU-12, L-04 | #316 |
 | C13 | 승인 시작에서 기한을 보지 않음 | `CreditChargePaymentResultHandler` `onApprovalStarting`의 기한 확인을 없앰 | `CreditChargeHandlerTest` 기한 뒤 승인 시작은 거절 | 정책 7.1절 | #316 |
+| S1 | 지급 전에 두 지갑을 순서대로 잠그지 않음 | `AuctionCloseService.close`의 `lockWallets` 호출 삭제 | `AuctionCloseServiceTest` 서로의 경매 동시 종료, 다른 경매 입찰과 종료 경합 | 잠금 순서 | #622 |
+| S2 | 있는 지갑에도 생성 쿼리를 부름 | `AuctionCloseService.close`의 `hasWallet` 확인을 없앰 | S1과 같음 | 잠금 순서 | #622 |
+| S3 | 확보 금액을 확인하지 않음 | `CreditWalletService.capture`의 `expectedAmount` 비교를 없앰 | `AuctionCloseServiceTest` 낙찰 금액과 확보 금액이 다르면 롤백 | INV-AU-18 | #622 |
+| S4 | 내역 없이 지급 | `CreditWalletService.paySale`의 `transactions.save` 삭제 | `assertInvariants`를 쓰는 종료 테스트 다수 | INV-AU-15, 18 | #622 |
+| S5 | 판매자가 아닌 낙찰자에게 지급 | `paySale`에 낙찰자 ID 전달 | 종료 테스트 다수 | INV-AU-18 | #622 |
+| S6 | 낙찰 금액보다 적게 지급 | `paySale` 금액 − 1 | 종료 테스트 다수 | INV-AU-18 | #622 |
+| S7 | 판매자 지갑을 만들지 않음 | 지갑 생성 조건을 `false`로 | 종료 테스트 다수 | 정책 7.3절 | #622 |
 
 ## 확인 기록
 
@@ -39,6 +46,7 @@
 | A2 | #140 작업 중 | 테스트 실패. 뒤 경매를 처리하지 못하고 예외가 밖으로 나옴 | 통과 |
 | A3 | #142 작업 중 (수정 전 코드가 곧 이 버그) | 두 테스트 실패. 시작된 경매가 수정·삭제됨 | 통과 |
 | C1~C13 | #316 검증 (2026-11-21) | 13개 모두 지정한 테스트 실패. C11은 처음에 아무 테스트도 실패하지 않아 "결제 트랜잭션이 롤백되면 지급도 롤백" 테스트를 추가한 뒤 잡힘. C12는 Codex 구현에 실제로 있던 버그(L-04) | 통과 |
+| S1~S7 | #622 검증 (2026-11-30) | 7개 모두 테스트 실패. S3은 처음에 아무 테스트도 실패하지 않아 확보 금액 불일치 테스트를 추가한 뒤 잡힘. S1·S2는 경합 테스트를 강화해 두 테스트가 잡음 | 통과 |
 
 2026-11-16: 로컬 하네스의 자동 검사로 A1~A3을 dev `ce5de15` 기준에서 다시 넣어 봤다. 3개 모두 지정한 테스트가 잡았다 (A3은 수정·삭제 두 테스트 모두 실패).
 

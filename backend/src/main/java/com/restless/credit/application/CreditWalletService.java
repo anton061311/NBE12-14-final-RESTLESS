@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -71,6 +72,18 @@ public class CreditWalletService {
                 amount, 0, "CHARGE:" + creditChargeId, now));
     }
 
+    /** 낙찰 대금을 판매자에게 지급한다. TX-AU-4 종료 트랜잭션 안에서 양 지갑 잠금 뒤 호출한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paySale(Long sellerUserId, Long auctionId, long amount, Instant now) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        CreditWallet wallet = wallets.findByUserIdForUpdate(sellerUserId).orElseThrow();
+        wallet.grant(amount, now);
+        transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.SALE,
+                amount, 0, "SALE:" + auctionId, now));
+    }
+
     /**
      * 여러 회원의 지갑을 지갑 ID 오름차순으로 잠근다. 지갑이 없는 회원은 건너뛴다.
      * 입찰은 새 입찰자와 이전 최고 입찰자의 지갑을 이 메서드로 먼저 잠근다 (데드락 방지).
@@ -83,6 +96,18 @@ public class CreditWalletService {
         for (Long walletId : wallets.findIdsByUserIdIn(userIds)) {
             wallets.findByIdForUpdate(walletId).orElseThrow();
         }
+    }
+
+    /** 지갑 ID만 조회해 이미 있는 지갑은 생성 UPSERT로 잠그지 않는다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean hasWallet(Long userId) {
+        return !wallets.findIdsByUserIdIn(Set.of(userId)).isEmpty();
+    }
+
+    /** 존재 확인 뒤 지갑이 없을 때만 만든다. 경쟁 생성은 UNIQUE(user_id)로 직렬화된다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void createWalletIfAbsent(Long userId, Instant now) {
+        wallets.insertIfAbsent(userId, LocalDateTime.ofInstant(now, ZoneOffset.UTC));
     }
 
     /**
@@ -121,6 +146,16 @@ public class CreditWalletService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void capture(Long auctionBidId) {
         CreditHold hold = holds.findByAuctionBidId(auctionBidId).orElseThrow();
+        capture(auctionBidId, hold.getHeldAmount());
+    }
+
+    /** 확보된 금액이 입찰 금액과 일치하는지 확인한 뒤 낙찰자의 크레딧을 차감한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void capture(Long auctionBidId, long expectedAmount) {
+        CreditHold hold = holds.findByAuctionBidId(auctionBidId).orElseThrow();
+        if (hold.getHeldAmount() != expectedAmount) {
+            throw new IllegalStateException("Winning bid amount does not match its credit hold");
+        }
         if (hold.getStatus() == CreditHoldStatus.CAPTURED) {
             return;
         }

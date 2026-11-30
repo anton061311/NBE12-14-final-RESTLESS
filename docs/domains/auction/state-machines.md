@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/domain/`, `backend/src/main/java/com/restless/credit/domain/`, `backend/src/main/java/com/restless/auction/application/AuctionQueryService.java`
 >
-> 마지막 확인: 2026-11-21 (#316 충전 주문 상태와 내역 `CHARGE` 추가)
+> 마지막 확인: 2026-11-21 (#316 충전 주문 상태와 내역 `CHARGE` 추가), 2026-11-30 (내역 `SALE`, #622)
 
 ## 1. 경매 (`auctions.status`)
 
@@ -71,12 +71,12 @@ HELD → CAPTURED       (해당 입찰이 낙찰됨, 보유액에서 차감)
 | `HOLD` | 입찰 수락 | 0 | + 금액 | 확보 ID |
 | `RELEASE` | 추월 | 0 | − 금액 | 확보 ID |
 | `CAPTURE` | 낙찰 | − 금액 | − 금액 | 확보 ID |
+| `SALE` | 낙찰 대금 지급, 판매자 지갑 (`operation_key = SALE:<경매 ID>`, #622) | + 금액 | 0 | NULL |
 
 2차에서 추가한다 (DECIDED 2026-11-30, 미구현):
 
 | 값 | 사건 | `balance_delta` | `reserved_delta` | `operation_key` |
 |---|---|---|---|---|
-| `SALE` | 낙찰 대금 지급 | + 금액 | 0 | `SALE:<경매 ID>` |
 | `REFUND` | 충전 환불 요청 | − 금액 | 0 | `REFUND:<충전 주문 ID>:<시도 번호>` |
 | `REFUND_REVERT` | 환불 PG 최종 거절 | + 금액 | 0 | `REFUND_REVERT:<충전 주문 ID>:<시도 번호>` |
 | `WITHDRAW` | 모의 출금 | − 금액 | 0 | `WITHDRAW:<출금 ID>` |

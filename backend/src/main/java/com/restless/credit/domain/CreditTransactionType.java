@@ -11,5 +11,7 @@ public enum CreditTransactionType {
     /** 낙찰: 보유 −, 묶인 금액 − */
     CAPTURE,
     /** PG 충전 승인: 보유 + */
-    CHARGE
+    CHARGE,
+    /** 경매 낙찰 대금 지급: 판매자 보유 + */
+    SALE
 }

@@ -74,3 +74,32 @@ HAVING (c.status = 'PAID' AND (COUNT(t.operation_key) <> 1 OR MAX(t.balance_delt
 SELECT t.operation_key FROM credit_transactions t
 LEFT JOIN credit_charges c ON t.operation_key = CONCAT('CHARGE:', c.credit_charge_id) AND c.status = 'PAID'
 WHERE t.transaction_type = 'CHARGE' AND c.credit_charge_id IS NULL;
+
+-- name: INV-AU-18 판매자 지급과 배포 후 SOLD 결과는 일치하고 SALE 내역은 유효한 결과에만 있다
+SELECT r.auction_id
+FROM auction_results r
+JOIN auctions a ON a.auction_id = r.auction_id
+LEFT JOIN auction_bids b ON b.auction_bid_id = r.winning_bid_id
+LEFT JOIN credit_transactions t
+       ON t.transaction_type = 'SALE' AND t.operation_key = CONCAT('SALE:', r.auction_id)
+LEFT JOIN credit_wallets w ON w.credit_wallet_id = t.credit_wallet_id
+WHERE r.seller_credited_amount IS NOT NULL
+GROUP BY r.auction_id, r.result_type, r.seller_credited_amount, a.seller_user_id, b.bid_amount
+HAVING r.result_type <> 'SOLD'
+    OR COUNT(t.operation_key) <> 1
+    OR MAX(t.balance_delta) <> r.seller_credited_amount
+    OR MAX(t.reserved_delta) <> 0
+    OR MAX(w.user_id) <> a.seller_user_id
+    OR b.bid_amount IS NULL
+    OR r.seller_credited_amount <> b.bid_amount
+UNION
+SELECT t.credit_transaction_id
+FROM credit_transactions t
+LEFT JOIN auction_results r
+       ON r.auction_id = CAST(SUBSTRING(t.operation_key, 6) AS UNSIGNED)
+LEFT JOIN auctions a ON a.auction_id = r.auction_id
+LEFT JOIN credit_wallets w ON w.credit_wallet_id = t.credit_wallet_id
+WHERE t.transaction_type = 'SALE'
+  AND (r.auction_id IS NULL OR r.result_type <> 'SOLD' OR r.seller_credited_amount IS NULL
+       OR w.user_id <> a.seller_user_id
+       OR t.balance_delta <> r.seller_credited_amount OR t.reserved_delta <> 0);

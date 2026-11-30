@@ -149,16 +149,37 @@ class AuctionSchemaConstraintTest {
 
     @Test void 크레딧_내역_종류는_정해진_값만_허용한다() {
         Long walletId = wallet(10000, 0);
-        jdbc.update("""
-            INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
-                balance_after, reserved_after, operation_key, created_at)
-            VALUES (?, 'GRANT', 10000, 0, 10000, 0, 'GRANT:1', ?)
-            """, walletId, T);
+        for (String allowed : new String[] {"GRANT", "HOLD", "RELEASE", "CAPTURE", "CHARGE", "SALE"}) {
+            jdbc.update("""
+                INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
+                    balance_after, reserved_after, operation_key, created_at)
+                VALUES (?, ?, 0, 0, 10000, 0, ?, ?)
+                """, walletId, allowed, "TYPE:" + allowed, T);
+        }
         assertThatThrownBy(() -> jdbc.update("""
             INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
                 balance_after, reserved_after, operation_key, created_at)
             VALUES (?, 'REFUND', 0, 0, 10000, 0, 'REFUND:1', ?)
             """, walletId, T))
             .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_transactions_type");
+    }
+
+    @Test void seller_credited_amount는_SOLD의_양수만_허용하고_기존_NULL은_허용한다() {
+        Long noBid = auction("CLOSED", 60);
+        jdbc.update("INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at, seller_credited_amount) VALUES (?, 'UNSOLD', NULL, ?, NULL)", noBid, T);
+        Long won = auction("CLOSED", 60);
+        Long bidId = bid(won, bidderId, 1, "sale-check");
+        jdbc.update("INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at, seller_credited_amount) VALUES (?, 'SOLD', ?, ?, NULL)", won, bidId, T);
+
+        Long soldPositive = auction("CLOSED", 60);
+        Long soldBid = bid(soldPositive, bidderId, 1, "sale-positive");
+        jdbc.update("INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at, seller_credited_amount) VALUES (?, 'SOLD', ?, ?, 10000)", soldPositive, soldBid, T);
+
+        Long badSold = auction("CLOSED", 60);
+        Long badSoldBid = bid(badSold, bidderId, 1, "sale-zero");
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at, seller_credited_amount) VALUES (?, 'SOLD', ?, ?, 0)", badSold, badSoldBid, T))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_auction_results_seller_credited_amount");
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at, seller_credited_amount) VALUES (?, 'UNSOLD', NULL, ?, 10000)", noBid, T))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_auction_results_seller_credited_amount");
     }
 }

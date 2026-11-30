@@ -3,6 +3,7 @@ package com.restless.auction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
@@ -13,10 +14,13 @@ import com.restless.auction.application.AuctionScheduler;
 import com.restless.auction.application.BidService;
 import com.restless.auction.domain.AuctionResult;
 import com.restless.auction.infrastructure.AuctionResultRepository;
+import com.restless.credit.domain.CreditTransactionType;
+import com.restless.credit.infrastructure.CreditTransactionRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,10 +42,15 @@ class AuctionCloseFailureTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
     @MockitoSpyBean AuctionResultRepository results;
+    @MockitoSpyBean CreditTransactionRepository ledger;
     AuctionFixtures f;
     Long seller;
     Long chulsoo;
     Long younghee;
+
+    @AfterEach void resetLedgerSpy() {
+        reset(ledger);
+    }
 
     @BeforeEach void setUp() {
         f = new AuctionFixtures(jdbc);
@@ -98,6 +107,30 @@ class AuctionCloseFailureTest {
         assertThat(jdbc.queryForObject("SELECT result_type FROM auction_results WHERE auction_id = ?",
                 String.class, auctionId)).isEqualTo("SOLD");
         assertThat(f.status(auctionId)).isEqualTo("CLOSED");
+        f.assertInvariants();
+    }
+
+    @Test void 판매자_지급_단계가_실패하면_차감과_결과와_종료가_함께_롤백된다_INV_AU_18() {
+        Long auctionId = f.openAuction(seller);
+        bidService.place(chulsoo, auctionId, 60_000, UUID.randomUUID().toString());
+        f.expireNow(auctionId);
+
+        doThrow(new IllegalStateException("테스트가 넣은 장애: SALE 내역 저장 실패"))
+                .when(ledger).save(argThat(t -> t != null && t.getTransactionType() == CreditTransactionType.SALE));
+        assertThatThrownBy(() -> closeService.close(auctionId)).hasMessageContaining("SALE 내역 저장 실패");
+
+        assertThat(f.balance(chulsoo)).isEqualTo(100_000);
+        assertThat(f.available(chulsoo)).isEqualTo(40_000);
+        assertThat(f.count("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type IN ('CAPTURE', 'SALE')")).isZero();
+        assertThat(f.count("SELECT COUNT(*) FROM auction_results WHERE auction_id = ?", auctionId)).isZero();
+        assertThat(f.status(auctionId)).isEqualTo("OPEN");
+        f.assertInvariants();
+
+        reset(ledger);
+        assertThat(closeService.close(auctionId)).isTrue();
+        assertThat(f.balance(chulsoo)).isEqualTo(40_000);
+        assertThat(f.balance(seller)).isEqualTo(60_000);
+        assertThat(f.count("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'SALE'")).isEqualTo(1);
         f.assertInvariants();
     }
 
