@@ -1,7 +1,9 @@
 package com.restless.ticketing.infrastructure;
 
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.StatefulRedisConnection;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -19,11 +21,15 @@ import org.springframework.context.annotation.Configuration;
 public class TicketQueueRedisConfig {
 
     @Bean(destroyMethod = "shutdown")
-    RedisClient ticketQueueRedisClient(@Value("${restless.ticketing.queue.redis.url:}") String url) {
+    RedisClient ticketQueueRedisClient(@Value("${restless.ticketing.queue.redis.url:}") String url,
+                                       @Value("${restless.ticketing.queue.redis.timeout:500ms}") String timeout) {
         if (url == null || url.isBlank()) {
             throw new IllegalStateException("restless.ticketing.queue.redis.url is required when the ticketing queue is enabled");
         }
-        return RedisClient.create(url);
+        RedisURI uri = RedisURI.create(url);
+        // Lettuce 기본 명령 제한 시간은 60초다. Redis가 멈추면 요청 스레드가 그만큼 묶이므로 짧게 둔다(Q6 막는다).
+        uri.setTimeout(DurationStyle.detectAndParse(timeout));
+        return RedisClient.create(uri);
     }
 
     @Bean(destroyMethod = "close")

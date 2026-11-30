@@ -71,3 +71,5 @@ restless:
       enabled: ${TICKETING_QUEUE_ENABLED:false}
       redis:
         url: ${TICKETING_QUEUE_REDIS_URL:}
+      signing-key: ${TICKETING_QUEUE_SIGNING_KEY:}
+      admit-rate-per-second: ${TICKETING_QUEUE_ADMIT_RATE:200}
