@@ -17,6 +17,7 @@
 | [drop.md](drop.md) | 드롭 등록·조회, 입장 제어, 재고 점유 | 이태호 |
 | [fanmeeting.md](fanmeeting.md) | 팬미팅 생성, 응모, 추첨 결과, 팬미팅 주문 | 홍승연 |
 | [auction.md](auction.md) | 경매, 입찰, 실시간 스트림, 크레딧 | 천종원 |
+| [notification.md](notification.md) | 알림함, 안 읽은 개수, 읽음 처리 (미구현) | 천종원 |
 | [common.md](common.md) | (나뉨) 예전 링크 안내용. `auth.md`, `payment.md`, 이 문서의 공통 규칙으로 옮김 | - |
 
 ## 공통 규칙
@@ -163,7 +164,13 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 | 경매 | GET | `/api/auctions/{auctionId}/stream` | 로그인 | 구현 | [auction.md](auction.md) |
 | 경매 | GET | `/api/me/bids` | 로그인 | 구현 | [auction.md](auction.md) |
 | 크레딧 | GET | `/api/me/wallet` | 로그인 | 구현 | [auction.md](auction.md) |
-| 크레딧 | POST | `/api/me/wallet/grants` | 로그인 | 구현 (prod 제외) | [auction.md](auction.md) |
+| 크레딧 | POST | `/api/me/wallet/grants` | 로그인 | 구현 (prod 제외, 제거 예정) | [auction.md](auction.md) |
+| 크레딧 | GET | `/api/me/credit-charges` | 로그인 | 미구현 | [auction.md](auction.md#구매-내역과-환불-decided-미구현) |
+| 크레딧 | POST | `/api/me/credit-withdrawals` | ORGANIZER, ADMIN | 미구현 | [auction.md](auction.md#모의-출금-decided-미구현) |
+| 알림 | GET | `/api/me/notifications` | 로그인 | 미구현 | [notification.md](notification.md) |
+| 알림 | GET | `/api/me/notifications/unread-count` | 로그인 | 미구현 | [notification.md](notification.md) |
+| 알림 | POST | `/api/me/notifications/{notificationId}/read` | 로그인 | 미구현 | [notification.md](notification.md) |
+| 알림 | POST | `/api/me/notifications/read-all` | 로그인 | 미구현 | [notification.md](notification.md) |
 | 티켓팅 | POST | `/api/ticket-reservations/{reservationId}/cancellations` | 로그인 | 미구현 | [ticketing.md](ticketing.md) |
 | 티켓팅 | GET | `/api/ticket-reservations/{reservationId}/cancellations` | 로그인 | 미구현 | [ticketing.md](ticketing.md) |
 | 드롭 | GET | `/api/admin/drops` | ADMIN | 미구현 (v1 범위 밖) | [drop.md](drop.md) |

@@ -34,8 +34,10 @@
 | POST | `/api/auctions/{auctionId}/bids` | 입찰. `Idempotency-Key` 헤더 필수 | 구현 |
 | GET | `/api/me/bids?status=&page=&size=` | 내가 참여한 경매별 마지막 입찰, 입찰 상태(`HIGHEST`, `OUTBID`, `WON`), 경매 상태 | 구현 |
 | GET | `/api/me/wallet` | 보유, 묶인, 사용 가능 크레딧 | 구현 |
-| POST | `/api/me/wallet/grants` | 테스트용 10,000 지급. 운영(prod)에서는 없음 | 구현 |
+| POST | `/api/me/wallet/grants` | 테스트용 10,000 지급. 운영(prod)에서는 없음. 제거 예정 | 구현 |
 | POST | `/api/me/credit-charges` | 크레딧 충전 주문 생성. 결제는 공통 결제 API로 한다. `Idempotency-Key` 헤더 필수 | 구현 |
+| GET | `/api/me/credit-charges?page=&size=` | 구매 내역 (충전과 환불) | 미구현 |
+| POST | `/api/me/credit-withdrawals` | 모의 출금. ORGANIZER, ADMIN. `Idempotency-Key` 헤더 필수 | 미구현 |
 
 종료된 경매(`CLOSED`)에서 낙찰되지 못한 입찰은 `OUTBID`다. 화면은 이를 "낙찰 실패"로 표시한다.
 
@@ -56,7 +58,7 @@ POST /api/me/wallet/grants
 
 ### 크레딧 충전
 
-PG 결제로 크레딧을 충전한다 (1원 = 1크레딧, 환불 불가). 정책은 [policy.md](../../domains/auction/policy.md) 7.1절.
+PG 결제로 크레딧을 충전한다 (1원 = 1크레딧). 정책은 [policy.md](../../domains/auction/policy.md) 7.1절.
 
 ```http
 POST /api/me/credit-charges
@@ -105,7 +107,78 @@ GET  /api/me/wallet         지급 확인
 | 409 `PAYMENT_NOT_PAYABLE` | 이미 충전된 주문이거나 없는 주문 |
 | 404 `PAYMENT_TARGET_NOT_FOUND` | 다른 회원의 충전 주문 |
 | 409 `PAYMENT_UNDER_REVIEW` | 같은 충전 주문의 앞 결제 결과를 아직 모름 |
-| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = REFUND_NOT_SUPPORTED`) | 충전 결제의 손님 환불 요청 |
+| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = REFUND_NOT_SUPPORTED`) | 충전 결제의 손님 환불 요청 (현재 코드. 아래 "구매 내역과 환불"을 구현하면 바뀐다) |
+
+### 구매 내역과 환불 (DECIDED, 미구현)
+
+```http
+GET /api/me/credit-charges?page=0&size=20
+```
+
+`PAID`, `REFUND_PENDING`, `REFUNDED`만 최근 결제 순으로 준다. `READY`는 주지 않는다.
+
+```json
+{
+  "content": [
+    {
+      "chargeId": 7,
+      "paymentId": 31,
+      "amount": 50000,
+      "status": "PAID",
+      "paidAt": "2026-11-30T08:30:00Z",
+      "refundable": false,
+      "notRefundableReason": "CREDIT_ALREADY_USED"
+    }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+- `notRefundableReason`: `CREDIT_ALREADY_USED`(사용 가능 크레딧이 충전 금액보다 적음), `REFUND_IN_PROGRESS`, `ALREADY_REFUNDED`. 환불할 수 있으면 null이다.
+- `refundable`은 조회 시점의 안내다. 최종 판단은 환불 요청이 한다.
+
+환불은 공통 API를 쓴다 ([payment.md 손님 전액 환불](payment.md#손님-전액-환불)).
+
+```http
+POST /api/payments/{paymentId}/refunds
+Idempotency-Key: ...
+
+{ "reason": "사용자 요청" }
+```
+
+| 응답 | 경우 |
+|---|---|
+| 200 | 환불 완료 |
+| 202 | 처리 중이거나 결과를 모름. 크레딧은 차감된 상태다 |
+| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = CREDIT_ALREADY_USED`) | 사용 가능 크레딧이 부족함 |
+| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = CHARGE_NOT_REFUNDABLE`) | 환불할 수 있는 충전 주문이 아님 |
+| 409 `PAYMENT_REFUND_REJECTED` | PG 최종 거절. 크레딧은 복구됐다. 다시 요청할 때는 새 `Idempotency-Key`를 쓴다 |
+
+### 모의 출금 (DECIDED, 미구현)
+
+실제 송금은 없다. 사용 가능 크레딧만 차감한다.
+
+```http
+POST /api/me/credit-withdrawals
+Idempotency-Key: ...
+
+{ "amount": 30000 }
+```
+
+- `amount`: 필수 정수, 1,000 이상. 새로 만들면 201, 같은 키·같은 금액이면 200.
+
+```json
+{ "withdrawalId": 3, "amount": 30000, "createdAt": "2026-11-30T09:00:00Z", "availableAmount": 20000 }
+```
+
+| 경우 | 응답 |
+|---|---|
+| 금액 누락, 정수 아님, 1,000 미만, 키 누락 | 400 `INVALID_REQUEST` |
+| 사용 가능 크레딧 부족 | 409 `CREDIT_INSUFFICIENT` |
+| 같은 키, 다른 금액 | 409 `IDEMPOTENCY_KEY_CONFLICT` |
+| 일반 회원 | 403 `FORBIDDEN` |
+
+`availableAmount`는 응답 시점의 사용 가능 크레딧이다. 재요청에서는 처음과 다를 수 있다.
 
 ## 주최자 (ORGANIZER, ADMIN)
 

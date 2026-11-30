@@ -5,7 +5,7 @@
 | 문서 | 내용 |
 |---|---|
 | [policy.md](policy.md) | 1차 범위, 권한, 등록·입찰·연장·크레딧·실시간 정책 |
-| [invariants.md](invariants.md) | INV-AU-01 ~ 15, 확인 방법, 불변식 SQL 안내, 스키마 보강 항목 |
+| [invariants.md](invariants.md) | INV-AU-01 ~ 21 (18~21은 미구현), 확인 방법, 불변식 SQL 안내, 스키마 보강 항목 |
 | [state-machines.md](state-machines.md) | 경매, 입찰(계산), 결과, 크레딧 확보·내역 상태 |
 | [transactions.md](transactions.md) | 크레딧 지급, 입찰, 시작, 종료, 수정·삭제 트랜잭션과 장애 시나리오 |
 | [phase1-review.md](phase1-review.md) | 1차 구현 평가: 원본 명세·목표 대조, 남은 일 |
@@ -42,6 +42,17 @@ flowchart LR
 | 6 | 실시간 전달 (SSE, 0.2초 모아 보내기) | 완료 (#129) |
 | 7 | 결과 조회, 내 입찰 조회 | 완료 (#131) |
 | 8 | 측정과 고도화 | 남음 |
+
+## 2차 구현 현황 (결정 2026-11-30)
+
+| 순서 | 내용 | 상태 |
+|---|---|---|
+| 1 | 정책·상태·불변식·계약 문서 | 완료 |
+| 2 | 낙찰 대금 판매자 지급 (policy 7.3) | 미구현 |
+| 3 | 테스트 지급 제거, 충전 환불, 구매 내역 (7.2, 7.6) | 미구현 |
+| 4 | 모의 출금 (7.4) | 미구현 |
+| 5 | 탈퇴 제한과 소멸 (7.5) | 미구현 |
+| 6 | 알림 ([알림 정책](../notification/README.md)) | 미구현 |
 
 아직 정하지 않은 것은 [policy.md](policy.md) 9절, 원본 대비 평가와 남은 일은 [phase1-review.md](phase1-review.md)에 있다.
 

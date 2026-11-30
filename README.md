@@ -229,5 +229,5 @@ cd backend && ./gradlew build
 |---|---|---|---|
 | **이태호**<br>[@anton061311](https://github.com/anton061311) | 🛍️ 한정판 드롭 | 주문, 결제, 배포, CI/CD | 재고 예약, 입장 대기열, 재고 행 분할, 미완료 결제 재확인 |
 | **송혜민**<br>[@songfox00](https://github.com/songfox00) | 🎫 티켓팅 | 공연, 공연장 | 좌석 선점, 티켓 발급, 티켓 환불, 좌석 조회 성능 개선 |
-| **천종원**<br>[@vvipia](https://github.com/vvipia) | 🔨 경매 | 크레딧 | 경매 등록과 입찰, SSE 실시간 상태, 크레딧 충전 |
+| **천종원**<br>[@vvipia](https://github.com/vvipia) | 🔨 경매 | 크레딧, 알림 | 경매 등록과 입찰, SSE 실시간 상태, 크레딧 충전 |
 | **홍승연**<br>[@GibGui](https://github.com/GibGui) | 💌 팬미팅 추첨 | 인증, 회원 | JWT 인증, 응모, 추첨, 예비 승격 |

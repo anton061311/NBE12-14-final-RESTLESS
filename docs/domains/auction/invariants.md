@@ -28,6 +28,19 @@ INV-AU-01 ~ 13은 원본([design.md](design.md) 8절)이고, 14 ~ 15는 크레�
 | INV-AU-16 | `PAID` 충전 주문마다 `CHARGE` 내역이 정확히 1건이고, 금액이 같고, 그 주문 회원의 지갑이다. `READY` 충전 주문에는 `CHARGE` 내역이 없고, 충전 주문 없는 `CHARGE` 내역도 없다 | 충전 주문 행을 잠근 뒤 `READY`일 때만 지갑 지급·내역·`PAID`를 한 트랜잭션에서 한다. 실패·불명확은 아무것도 바꾸지 않는다 |
 | INV-AU-17 | `PAID` 충전 주문의 `paid_payment_id`는 그 충전 주문의 `CREDIT_CHARGE` 결제이고, 같은 회원·같은 금액이며 `APPROVED`다 | 결제 모듈이 승인을 확인한 뒤 결과 처리기를 부르고, 처리기는 승인 금액이 충전 금액과 다르면 거절한다 |
 
+### 2차 추가 (DECIDED 2026-11-30, 미구현)
+
+| ID | 불변식 | 지키는 방법 |
+|---|---|---|
+| INV-AU-16 (개정) | `PAID`, `REFUND_PENDING`, `REFUNDED` 충전 주문마다 `CHARGE` 내역이 정확히 1건이다. `READY`에는 없다 | 기존과 같다. 상태만 넓힌다 |
+| INV-AU-17 (개정) | 충전 주문의 결제 상태는 [state-machines.md](state-machines.md) 5.1절 표와 맞는다 | 결제 모듈 트랜잭션 안에서 처리기가 함께 바꾼다 |
+| INV-AU-18 | 배포 뒤 낙찰(`SOLD`)마다 판매자 지갑에 낙찰 금액과 같은 `SALE` 내역이 정확히 1건이고, 유찰에는 없다 | 차감·지급·결과를 한 트랜잭션에서 한다. `operation_key` UNIQUE. `auction_results.seller_credited_amount`에 지급액을 남긴다 (배포 전 낙찰은 NULL이라 검사하지 않는다) |
+| INV-AU-19 | 충전 주문의 `REFUND`·`REFUND_REVERT` 합계는 `PAID`면 0, `REFUND_PENDING`·`REFUNDED`면 −충전 금액이다 | 충전 주문 행과 지갑 행을 잠근 뒤 상태와 내역을 함께 바꾼다 |
+| INV-AU-20 | 출금 행마다 같은 금액의 `WITHDRAW` 내역이 정확히 1건이고, 반대도 같다 | `credit_withdrawals` `UNIQUE(user_id, request_key)`, `operation_key` UNIQUE, 한 트랜잭션 |
+| INV-AU-21 | 크레딧 소멸은 탈퇴와 함께 반영된다. 묶인 크레딧이 있으면 탈퇴하지 못한다 | 같은 트랜잭션에서 지갑 행을 잠그고 `reserved_amount = 0`을 다시 확인한다 |
+
+INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
+
 ## 확인 방법
 
 | 불변식 | 확인 방법 |
