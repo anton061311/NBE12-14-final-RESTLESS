@@ -11,6 +11,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -382,38 +383,86 @@ class CreditChargeApiTest extends CreditChargeTestSupport {
     // ---- 환불 ----
 
     @Test
-    @DisplayName("C-13 충전 결제의 손님 환불 요청은 409 PAYMENT_NOT_REFUNDABLE(REFUND_NOT_SUPPORTED), 지갑·결제 그대로")
-    void 충전_크레딧은_환불할_수_없다() throws Exception {
+    @DisplayName("충전 구매 내역은 READY를 숨기고 환불 가능한 PAID 항목을 보여 준다")
+    void 구매_내역은_환불_가능한_충전만_보여준다() throws Exception {
         Long user = f.user("USER");
-        Long chargeId = paidCharge(user, 10_000);
-        Long paymentId = paidPaymentId(chargeId);
+        Long ready = newCharge(user, 10_000);
+        Long paid = paidCharge(user, 10_000);
 
-        MvcResult res = mockMvc.perform(post("/api/payments/{paymentId}/refunds", paymentId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(user))
-                        .header("Idempotency-Key", "refund-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\"단순 변심\"}"))
+        MvcResult res = mockMvc.perform(get("/api/me/credit-charges?page=0&size=20")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user)))
                 .andReturn();
+        assertThat(res.getResponse().getStatus()).as(contentOf(res)).isEqualTo(200);
+        assertThat(JsonPath.<List<Map<String, Object>>>read(contentOf(res), "$.items"))
+                .singleElement().satisfies(item -> {
+                    assertThat(((Number) item.get("chargeId")).longValue()).isEqualTo(paid);
+                    assertThat(item.get("status")).isEqualTo("PAID");
+                    assertThat(item.get("refundable")).isEqualTo(true);
+                    assertThat(item.get("notRefundableReason")).isNull();
+                });
+        assertThat(chargeStatus(ready)).isEqualTo("READY");
+    }
 
-        assertThat(res.getResponse().getStatus()).as(contentOf(res)).isEqualTo(409);
-        assertThat(codeOf(res)).isEqualTo("PAYMENT_NOT_REFUNDABLE");
-        assertThat(JsonPath.<Map<String, Object>>read(contentOf(res), "$.details"))
-                .containsEntry("reason", "REFUND_NOT_SUPPORTED");
-        assertThat(paymentStatus(paymentId)).isEqualTo("APPROVED");
-        assertThat(balance(user)).isEqualTo(10_000);
-        assertGrantedOnce(user, chargeId, 10_000);
+    @Test
+    @DisplayName("구매 내역은 사용 또는 확보된 크레딧의 환불 불가 사유를 표시한다")
+    void 구매_내역은_CREDIT_ALREADY_USED를_표시한다() throws Exception {
+        Long user = f.user("USER");
+        Long paid = paidCharge(user, 10_000);
+        Long seller = f.user("USER");
+        Long auction = f.openAuction(seller);
+        Long walletId = jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE user_id = ?", Long.class, user);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+        jdbc.update("""
+            INSERT INTO auction_bids (auction_id, bidder_user_id, bid_amount, bid_sequence, request_key, accepted_at)
+            VALUES (?, ?, 1, 1, ?, ?)
+            """, auction, user, UUID.randomUUID().toString(), now);
+        Long bid = jdbc.queryForObject("SELECT MAX(auction_bid_id) FROM auction_bids", Long.class);
+        jdbc.update("INSERT INTO credit_holds (credit_wallet_id, auction_bid_id, held_amount, status, held_at) VALUES (?, ?, 1, 'HELD', ?)", walletId, bid, now);
+        jdbc.update("UPDATE credit_wallets SET reserved_amount = reserved_amount + 1 WHERE credit_wallet_id = ?", walletId);
+
+        mockMvc.perform(get("/api/me/credit-charges?page=0&size=20")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].chargeId").value(paid))
+                .andExpect(jsonPath("$.items[0].refundable").value(false))
+                .andExpect(jsonPath("$.items[0].notRefundableReason").value("CREDIT_ALREADY_USED"));
+    }
+
+    @Test
+    @DisplayName("구매 내역은 본인 것만 최신 순 페이지로 주고 page와 size를 검증한다")
+    void 구매_내역_본인_필터_정렬_페이지_검증() throws Exception {
+        Long owner = f.user("USER");
+        Long other = f.user("USER");
+        Long older = paidCharge(owner, 10_000);
+        Long newer = paidCharge(owner, 20_000);
+        paidCharge(other, 30_000);
+
+        MvcResult first = mockMvc.perform(get("/api/me/credit-charges?page=0&size=1")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andReturn();
+        assertThat(first.getResponse().getStatus()).isEqualTo(200);
+        assertThat(JsonPath.<Number>read(contentOf(first), "$.totalElements").longValue()).isEqualTo(2);
+        assertThat(JsonPath.<Number>read(contentOf(first), "$.totalPages").intValue()).isEqualTo(2);
+        assertThat(JsonPath.<Number>read(contentOf(first), "$.items[0].chargeId").longValue()).isEqualTo(newer);
+
+        MvcResult second = mockMvc.perform(get("/api/me/credit-charges?page=1&size=1")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andReturn();
+        assertThat(JsonPath.<Number>read(contentOf(second), "$.items[0].chargeId").longValue()).isEqualTo(older);
+        mockMvc.perform(get("/api/me/credit-charges?page=-1").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/me/credit-charges?size=101").header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/me/credit-charges")).andExpect(status().isUnauthorized());
         f.assertInvariants();
     }
 
     @Test
-    @DisplayName("테스트 지급 버튼은 충전 기능과 함께 그대로 동작한다")
-    void 테스트_지급_버튼은_유지된다() throws Exception {
+    @DisplayName("테스트 지급 API는 더 이상 존재하지 않는다")
+    void 테스트_지급_API는_없다() throws Exception {
         Long user = f.user("USER");
-        paidCharge(user, 10_000);
-
         mockMvc.perform(post("/api/me/wallet/grants").header(HttpHeaders.AUTHORIZATION, bearer(user)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.balanceAmount").value(20_000));
-        f.assertInvariants();
+                .andExpect(status().isNotFound());
     }
+
 }

@@ -10,6 +10,7 @@ import com.restless.payment.application.payable.PayableSnapshot;
 import com.restless.payment.application.payable.PaymentAttemptContext;
 import com.restless.payment.application.payable.RefundContext;
 import com.restless.payment.domain.PaymentRefundKind;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 크레딧 충전 결제 결과 처리기 (#316, 설계 6절). 결제 모듈이 걸러 주어 API로는 만들기 어려운 경우
@@ -37,6 +39,7 @@ import org.springframework.http.MediaType;
  */
 @DisplayName("크레딧 충전 결제 결과 처리기")
 class CreditChargeHandlerTest extends CreditChargeTestSupport {
+    @Autowired MeterRegistry meters;
 
     /** 결제 모듈 없이 처리기를 부를 때 쓰는 가짜 결제 ID. 실제 payments.id와 겹치지 않게 크게 잡는다. */
     static final AtomicLong FAKE_PAYMENT_IDS = new AtomicLong(System.currentTimeMillis() * 1000);
@@ -253,16 +256,17 @@ class CreditChargeHandlerTest extends CreditChargeTestSupport {
     // ---- 환불 ----
 
     @Test
-    @DisplayName("손님 환불 요청은 기본 거절 REFUND_NOT_SUPPORTED")
-    void 손님_환불은_거절한다() throws Exception {
+    @DisplayName("사용 가능한 충전 크레딧은 환불 요청 단계에서 차감한다")
+    void 환불_요청에서_사용가능_크레딧을_차감한다() throws Exception {
         Long user = f.user("USER");
         Long chargeId = paidCharge(user, 10_000);
 
         ApprovalDecision decision = inTx(() -> handler().onRefundRequesting(chargeId,
                 new RefundContext(paidPaymentId(chargeId), PaymentRefundKind.CUSTOMER_REFUND)));
 
-        assertThat(decision.rejected()).isTrue();
-        assertThat(decision.reason()).isEqualTo("REFUND_NOT_SUPPORTED");
+        assertThat(decision.accepted()).isTrue();
+        assertThat(chargeStatus(chargeId)).isEqualTo("REFUND_PENDING");
+        assertThat(balance(user)).isZero();
     }
 
     @Test
@@ -277,6 +281,96 @@ class CreditChargeHandlerTest extends CreditChargeTestSupport {
         assertGrantedOnce(user, chargeId, 10_000);
         assertThat(balance(user)).isEqualTo(10_000);
         f.assertInvariants();
+    }
+
+    @Test
+    @DisplayName("환불 완료 뒤 같은 결제 승인은 재지급하지 않고 다른 결제는 거절한다")
+    void 환불된_충전의_승인은_재지급하지_않는다() throws Exception {
+        Long user = f.user("USER");
+        Long chargeId = paidCharge(user, 10_000);
+        Long paymentId = paidPaymentId(chargeId);
+        inTx(() -> handler().onRefundRequesting(chargeId,
+                new RefundContext(paymentId, PaymentRefundKind.CUSTOMER_REFUND)));
+        inTx(() -> handler().onRefunded(chargeId,
+                new RefundContext(paymentId, PaymentRefundKind.CUSTOMER_REFUND)));
+
+        ApprovalDecision same = inTx(() -> handler().onApproved(chargeId, approved(paymentId, 10_000, Instant.now())));
+        ApprovalDecision other = inTx(() -> handler().onApproved(chargeId,
+                approved(FAKE_PAYMENT_IDS.incrementAndGet(), 10_000, Instant.now())));
+
+        assertThat(same.accepted()).isTrue();
+        assertThat(other.reason()).isEqualTo("CHARGE_ALREADY_PAID");
+        assertThat(balance(user)).isZero();
+        assertThat(chargeStatus(chargeId)).isEqualTo("REFUNDED");
+        assertThat(chargeTransactions(user)).hasSize(1);
+        f.assertInvariants();
+    }
+
+    @Test
+    @DisplayName("환불 콜백의 상태·결제 불일치는 예외 없이 로그·메트릭만 남긴다")
+    void 환불_콜백_불일치는_예외없이_메트릭만_남긴다() throws Exception {
+        Long user = f.user("USER");
+        Long chargeId = paidCharge(user, 10_000);
+        Long paymentId = paidPaymentId(chargeId);
+        Long wrongPayment = FAKE_PAYMENT_IDS.incrementAndGet();
+        var counter = meters.counter("payment.result.handler.failure", "action", "refund", "stage", "credit_charge");
+        double before = counter.count();
+
+        inTx(() -> handler().onRefunded(chargeId,
+                new RefundContext(wrongPayment, PaymentRefundKind.CUSTOMER_REFUND)));
+        inTx(() -> handler().onRefundRejected(chargeId,
+                new RefundContext(paymentId, PaymentRefundKind.CUSTOMER_REFUND)));
+
+        assertThat(counter.count()).isEqualTo(before + 2);
+        assertThat(chargeStatus(chargeId)).isEqualTo("PAID");
+        assertThat(balance(user)).isEqualTo(10_000);
+        assertGrantedOnce(user, chargeId, 10_000);
+        f.assertInvariants();
+    }
+
+    @Test
+    @DisplayName("환불 요청은 결제 ID가 다르거나 PAID가 아닌 충전은 받지 않는다")
+    void 환불_요청은_결제와_상태를_검증한다() throws Exception {
+        Long user = f.user("USER");
+        Long ready = newCharge(user, 10_000);
+        Long paid = paidCharge(user, 10_000);
+        Long payment = paidPaymentId(paid);
+        Long wrongPayment = FAKE_PAYMENT_IDS.incrementAndGet();
+        RefundContext request = new RefundContext(payment, PaymentRefundKind.CUSTOMER_REFUND);
+
+        assertThat(inTx(() -> handler().onRefundRequesting(ready, request)).reason()).isEqualTo("CHARGE_NOT_REFUNDABLE");
+        assertThat(inTx(() -> handler().onRefundRequesting(paid,
+                new RefundContext(wrongPayment, PaymentRefundKind.CUSTOMER_REFUND))).reason())
+                .isEqualTo("CHARGE_NOT_REFUNDABLE");
+        assertThat(inTx(() -> handler().onRefundRequesting(paid, request)).accepted()).isTrue();
+        assertThat(inTx(() -> handler().onRefundRequesting(paid, request)).reason()).isEqualTo("CHARGE_NOT_REFUNDABLE");
+        inTx(() -> handler().onRefunded(paid, request));
+        assertThat(inTx(() -> handler().onRefundRequesting(paid, request)).reason()).isEqualTo("CHARGE_NOT_REFUNDABLE");
+        assertThat(chargeStatus(ready)).isEqualTo("READY");
+        assertThat(chargeStatus(paid)).isEqualTo("REFUNDED");
+        f.assertInvariants();
+    }
+
+    @Test
+    @DisplayName("완료 통지 중복은 메트릭을 늘리지 않고 READY 통지는 예외 없이 기록한다")
+    void 완료_통지_중복과_READY_통지는_예외없이_처리한다() throws Exception {
+        Long user = f.user("USER");
+        Long refunded = paidCharge(user, 10_000);
+        Long payment = paidPaymentId(refunded);
+        RefundContext callback = new RefundContext(payment, PaymentRefundKind.CUSTOMER_REFUND);
+        inTx(() -> handler().onRefundRequesting(refunded, callback));
+        inTx(() -> handler().onRefunded(refunded, callback));
+        var counter = meters.counter("payment.result.handler.failure", "action", "refund", "stage", "credit_charge");
+        double before = counter.count();
+
+        inTx(() -> handler().onRefunded(refunded, callback));
+        Long ready = newCharge(user, 10_000);
+        inTx(() -> handler().onRefunded(ready, callback));
+        inTx(() -> handler().onRefundRejected(ready, callback));
+
+        assertThat(counter.count()).isEqualTo(before + 2);
+        assertThat(chargeStatus(refunded)).isEqualTo("REFUNDED");
+        assertThat(chargeStatus(ready)).isEqualTo("READY");
     }
 
     // ---- 동시성 ----

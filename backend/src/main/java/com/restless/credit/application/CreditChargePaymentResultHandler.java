@@ -72,7 +72,7 @@ public class CreditChargePaymentResultHandler implements PaymentResultHandler {
         Optional<CreditCharge> found = lock(id);
         if (found.isEmpty()) return ApprovalDecision.reject("CHARGE_NOT_READY");
         CreditCharge charge = found.get();
-        if (charge.getStatus() == CreditChargeStatus.PAID) {
+        if (charge.getStatus() != CreditChargeStatus.READY) {
             return charge.getPaidPaymentId().equals(payment.paymentId())
                     ? ApprovalDecision.accept() : ApprovalDecision.reject("CHARGE_ALREADY_PAID");
         }
@@ -94,13 +94,63 @@ public class CreditChargePaymentResultHandler implements PaymentResultHandler {
     @Override @Transactional(propagation = Propagation.MANDATORY)
     public void onUnknown(Long id, PaymentAttemptContext attempt) { }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ApprovalDecision onRefundRequesting(Long id, RefundContext refund) {
+        Optional<CreditCharge> found = lock(id);
+        if (found.isEmpty()) return ApprovalDecision.reject("CHARGE_NOT_REFUNDABLE");
+        CreditCharge charge = found.get();
+        if (charge.getStatus() != CreditChargeStatus.PAID
+                || !charge.getPaidPaymentId().equals(refund.paymentId())) {
+            return ApprovalDecision.reject("CHARGE_NOT_REFUNDABLE");
+        }
+        Instant now = clock.instant();
+        int attempt = charge.getRefundAttempt() + 1;
+        if (!wallets.refund(charge.getUserId(), charge.getId(), attempt, charge.getAmount(), now)) {
+            return ApprovalDecision.reject("CREDIT_ALREADY_USED");
+        }
+        charge.requestRefund(now);
+        return ApprovalDecision.accept();
+    }
+
     @Override @Transactional(propagation = Propagation.MANDATORY)
     public void onRefunded(Long id, RefundContext refund) {
-        if (refund.kind() != PaymentRefundKind.COMPENSATION) {
-            log.error("CREDIT_CHARGE_UNEXPECTED_REFUND chargeId={} paymentId={} kind={}", id,
-                    refund.paymentId(), refund.kind());
-            meters.counter("payment.result.handler.failure", "action", "refund", "stage", "credit_charge").increment();
+        if (refund.kind() == PaymentRefundKind.COMPENSATION) return;
+        Optional<CreditCharge> found = lock(id);
+        if (found.isPresent()) {
+            CreditCharge charge = found.get();
+            if (refund.paymentId().equals(charge.getPaidPaymentId())) {
+                if (charge.getStatus() == CreditChargeStatus.REFUNDED) return;
+                if (charge.getStatus() == CreditChargeStatus.REFUND_PENDING) {
+                    charge.refund(clock.instant());
+                    return;
+                }
+            }
         }
+        logRefundMismatch(id, refund, "completed");
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onRefundRejected(Long id, RefundContext refund) {
+        if (refund.kind() != PaymentRefundKind.CUSTOMER_REFUND) return;
+        Optional<CreditCharge> found = lock(id);
+        if (found.isEmpty() || !refund.paymentId().equals(found.get().getPaidPaymentId())
+                || found.get().getStatus() != CreditChargeStatus.REFUND_PENDING) {
+            logRefundMismatch(id, refund, "rejected");
+            return;
+        }
+        CreditCharge charge = found.get();
+        Instant now = clock.instant();
+        wallets.revertRefund(charge.getUserId(), charge.getId(), charge.getRefundAttempt(), charge.getAmount(), now);
+        charge.revertRefund(now);
+    }
+
+    private void logRefundMismatch(Long id, RefundContext refund, String outcome) {
+        log.error("CREDIT_CHARGE_REFUND_STATE_MISMATCH chargeId={} paymentId={} kind={} outcome={}",
+                id, refund.paymentId(), refund.kind(), outcome);
+        meters.counter("payment.result.handler.failure", "action", "refund", "stage", "credit_charge")
+                .increment();
     }
 
     private Optional<CreditCharge> lock(Long id) { return charges.findByIdForUpdate(id); }

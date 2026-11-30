@@ -87,6 +87,15 @@ public class CreditWallet {
         touch(now);
     }
 
+    /** 사용 가능 크레딧을 충전 환불로 차감한다. */
+    public boolean refund(long amount, Instant now) {
+        requirePositive(amount);
+        if (availableAmount() < amount) return false;
+        balanceAmount -= amount;
+        touch(now);
+        return true;
+    }
+
     private void touch(Instant now) {
         updatedAt = Objects.requireNonNull(now);
     }

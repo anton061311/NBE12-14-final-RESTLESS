@@ -24,9 +24,25 @@ export type WalletView = { balanceAmount: number; reservedAmount: number; availa
 export type CreditCharge = {
   chargeId: number;
   amount: number;
-  status: "READY" | "PAID";
+  status: "READY" | "PAID" | "REFUND_PENDING" | "REFUNDED";
   expiresAt: string;
   payable: { payableType: "CREDIT_CHARGE"; payableId: number };
+};
+export type CreditChargeHistoryItem = {
+  chargeId: number;
+  paymentId: number;
+  amount: number;
+  status: "PAID" | "REFUND_PENDING" | "REFUNDED";
+  paidAt: string;
+  refundable: boolean;
+  notRefundableReason: "CREDIT_ALREADY_USED" | "REFUND_IN_PROGRESS" | "ALREADY_REFUNDED" | null;
+};
+export type CreditChargeHistory = {
+  items: CreditChargeHistoryItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 };
 
 // ── 공연, 티켓팅

@@ -60,20 +60,64 @@ WHERE r.result_type = 'UNSOLD' AND EXISTS (SELECT 1 FROM auction_bids b WHERE b.
 SELECT b.auction_bid_id FROM auction_bids b JOIN auctions a ON a.auction_id = b.auction_id
 WHERE a.status = 'CLOSED' AND b.accepted_at >= a.ends_at;
 
--- name: INV-AU-16 PAID 충전 주문은 CHARGE 내역이 정확히 1건이고 금액과 지갑 주인이 같다. READY에는 CHARGE 내역이 없다
+-- name: INV-AU-16 결제된 충전 주문은 CHARGE 내역이 정확히 1건이고 금액과 지갑 주인이 같다. READY에는 CHARGE 내역이 없다
 SELECT c.credit_charge_id FROM credit_charges c
 LEFT JOIN credit_transactions t
        ON t.transaction_type = 'CHARGE' AND t.operation_key = CONCAT('CHARGE:', c.credit_charge_id)
 LEFT JOIN credit_wallets w ON w.credit_wallet_id = t.credit_wallet_id
 GROUP BY c.credit_charge_id, c.status, c.amount, c.user_id
-HAVING (c.status = 'PAID' AND (COUNT(t.operation_key) <> 1 OR MAX(t.balance_delta) <> c.amount
+HAVING (c.status IN ('PAID', 'REFUND_PENDING', 'REFUNDED') AND (COUNT(t.operation_key) <> 1 OR MAX(t.balance_delta) <> c.amount
                                OR MAX(t.reserved_delta) <> 0 OR MAX(w.user_id) <> c.user_id))
     OR (c.status = 'READY' AND COUNT(t.operation_key) <> 0);
 
 -- name: INV-AU-16 CHARGE 내역마다 PAID 충전 주문이 있다
 SELECT t.operation_key FROM credit_transactions t
-LEFT JOIN credit_charges c ON t.operation_key = CONCAT('CHARGE:', c.credit_charge_id) AND c.status = 'PAID'
+LEFT JOIN credit_charges c ON t.operation_key = CONCAT('CHARGE:', c.credit_charge_id)
+                          AND c.status IN ('PAID', 'REFUND_PENDING', 'REFUNDED')
 WHERE t.transaction_type = 'CHARGE' AND c.credit_charge_id IS NULL;
+
+-- name: INV-AU-19 충전 환불 시도별 차감·복구 원장과 충전 주문 상태가 일치한다
+SELECT c.credit_charge_id
+FROM credit_charges c
+LEFT JOIN credit_transactions t
+       ON t.operation_key LIKE CONCAT('REFUND:', c.credit_charge_id, ':%')
+       OR t.operation_key LIKE CONCAT('REFUND_REVERT:', c.credit_charge_id, ':%')
+GROUP BY c.credit_charge_id, c.status, c.amount, c.refund_attempt
+HAVING SUM(CASE WHEN t.transaction_type = 'REFUND' THEN t.balance_delta
+                WHEN t.transaction_type = 'REFUND_REVERT' THEN t.balance_delta ELSE 0 END)
+           <> CASE WHEN c.status IN ('REFUND_PENDING', 'REFUNDED') THEN -c.amount ELSE 0 END
+    OR SUM(CASE WHEN t.transaction_type = 'REFUND' THEN 1 ELSE 0 END) <> c.refund_attempt
+    OR SUM(CASE WHEN t.transaction_type = 'REFUND_REVERT' THEN 1 ELSE 0 END) > c.refund_attempt
+    OR SUM(CASE WHEN t.transaction_type = 'REFUND' THEN 1 ELSE 0 END) <>
+       SUM(CASE WHEN t.transaction_type = 'REFUND_REVERT' THEN 1 ELSE 0 END)
+         + CASE WHEN c.status IN ('REFUND_PENDING', 'REFUNDED') THEN 1 ELSE 0 END
+    OR SUM(CASE WHEN t.reserved_delta <> 0 OR t.credit_hold_id IS NOT NULL THEN 1 ELSE 0 END) > 0
+    OR SUM(CASE WHEN (t.transaction_type = 'REFUND' AND t.balance_delta <> -c.amount)
+                  OR (t.transaction_type = 'REFUND_REVERT' AND t.balance_delta <> c.amount)
+                THEN 1 ELSE 0 END) > 0
+    OR SUM(CASE WHEN t.transaction_type IN ('REFUND', 'REFUND_REVERT')
+                  AND CAST(SUBSTRING_INDEX(t.operation_key, ':', -1) AS UNSIGNED) > c.refund_attempt
+                THEN 1 ELSE 0 END) > 0
+UNION
+SELECT t.credit_transaction_id
+FROM credit_transactions t
+LEFT JOIN credit_charges c
+       ON t.operation_key LIKE CONCAT('REFUND:', c.credit_charge_id, ':%')
+       OR t.operation_key LIKE CONCAT('REFUND_REVERT:', c.credit_charge_id, ':%')
+LEFT JOIN credit_wallets w ON w.credit_wallet_id = t.credit_wallet_id
+WHERE t.transaction_type IN ('REFUND', 'REFUND_REVERT')
+  AND (c.credit_charge_id IS NULL OR c.user_id <> w.user_id
+       OR t.operation_key NOT REGEXP CONCAT('^', t.transaction_type, ':', c.credit_charge_id, ':[1-9][0-9]*$'));
+
+-- name: INV-AU-19 REFUND_REVERT는 같은 충전·시도의 REFUND가 있어야 한다
+SELECT v.credit_transaction_id
+FROM credit_transactions v
+LEFT JOIN credit_transactions r
+       ON r.transaction_type = 'REFUND'
+      AND r.operation_key = CONCAT('REFUND:',
+          SUBSTRING_INDEX(SUBSTRING_INDEX(v.operation_key, ':', 2), ':', -1), ':',
+          SUBSTRING_INDEX(v.operation_key, ':', -1))
+WHERE v.transaction_type = 'REFUND_REVERT' AND r.credit_transaction_id IS NULL;
 
 -- name: INV-AU-18 판매자 지급과 배포 후 SOLD 결과는 일치하고 SALE 내역은 유효한 결과에만 있다
 SELECT r.auction_id

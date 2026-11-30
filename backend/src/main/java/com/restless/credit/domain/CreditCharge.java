@@ -37,6 +37,8 @@ public class CreditCharge {
     private String requestKey;
     private Long paidPaymentId;
 
+    private int refundAttempt;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     private Instant expiresAt;
 
@@ -67,5 +69,25 @@ public class CreditCharge {
         paidAt = Objects.requireNonNull(now);
         updatedAt = now;
         status = CreditChargeStatus.PAID;
+    }
+
+    public int requestRefund(Instant now) {
+        if (status != CreditChargeStatus.PAID) throw new IllegalStateException("Credit charge is not PAID");
+        refundAttempt = Math.addExact(refundAttempt, 1);
+        status = CreditChargeStatus.REFUND_PENDING;
+        updatedAt = Objects.requireNonNull(now);
+        return refundAttempt;
+    }
+
+    public void refund(Instant now) {
+        if (status != CreditChargeStatus.REFUND_PENDING) throw new IllegalStateException("Credit charge is not REFUND_PENDING");
+        status = CreditChargeStatus.REFUNDED;
+        updatedAt = Objects.requireNonNull(now);
+    }
+
+    public void revertRefund(Instant now) {
+        if (status != CreditChargeStatus.REFUND_PENDING) throw new IllegalStateException("Credit charge is not REFUND_PENDING");
+        status = CreditChargeStatus.PAID;
+        updatedAt = Objects.requireNonNull(now);
     }
 }

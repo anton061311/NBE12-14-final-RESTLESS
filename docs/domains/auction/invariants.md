@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/domain/`, `backend/src/main/java/com/restless/credit/domain/`, `backend/src/main/resources/db/migration/V*__auction_*.sql`, `backend/src/test/resources/harness/auction-invariants.sql`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18, #622)
+> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18 #622, INV-AU-19 #623)
 
 동시 요청이나 재시도가 있어도 반드시 지켜야 하는 조건이다. 단위, 통합, 동시성 테스트의 기준이며, 테스트 이름이나 주석에 `INV-AU-xx`를 붙여 추적한다.
 
@@ -25,17 +25,15 @@ INV-AU-01 ~ 13은 원본([design.md](design.md) 8절)이고, 14 ~ 15는 크레�
 | INV-AU-13 | 낙찰 결과와 크레딧 차감은 함께 반영된다 | 결과 저장, 확보 `CAPTURED`, 지갑 차감을 한 트랜잭션에서 한다 |
 | INV-AU-14 | 지갑의 `reserved_amount` = 그 지갑의 `HELD` 확보 금액 합계 | 확보·해제·차감 때 지갑과 확보를 같은 트랜잭션에서 바꾼다 |
 | INV-AU-15 | 지갑의 `balance_amount`, `reserved_amount` = 그 지갑의 `credit_transactions` 변화량 합계 | 지갑을 바꿀 때마다 내역을 같은 트랜잭션에서 한 건 기록한다 |
-| INV-AU-16 | `PAID` 충전 주문마다 `CHARGE` 내역이 정확히 1건이고, 금액이 같고, 그 주문 회원의 지갑이다. `READY` 충전 주문에는 `CHARGE` 내역이 없고, 충전 주문 없는 `CHARGE` 내역도 없다 | 충전 주문 행을 잠근 뒤 `READY`일 때만 지갑 지급·내역·`PAID`를 한 트랜잭션에서 한다. 실패·불명확은 아무것도 바꾸지 않는다 |
-| INV-AU-17 | `PAID` 충전 주문의 `paid_payment_id`는 그 충전 주문의 `CREDIT_CHARGE` 결제이고, 같은 회원·같은 금액이며 `APPROVED`다 | 결제 모듈이 승인을 확인한 뒤 결과 처리기를 부르고, 처리기는 승인 금액이 충전 금액과 다르면 거절한다 |
+| INV-AU-16 | `PAID`, `REFUND_PENDING`, `REFUNDED` 충전 주문마다 `CHARGE` 내역이 정확히 1건이고, 금액이 같고, 그 주문 회원의 지갑이다. `READY` 충전 주문에는 `CHARGE` 내역이 없고, 충전 주문 없는 `CHARGE` 내역도 없다 | 충전 주문 행을 잠근 뒤 `READY`일 때만 지갑 지급·내역·`PAID`를 한 트랜잭션에서 한다. 실패·불명확은 아무것도 바꾸지 않는다 |
+| INV-AU-17 | 결제된 충전 주문의 `paid_payment_id`는 그 충전 주문의 `CREDIT_CHARGE` 결제이고, 같은 회원·같은 금액이며 결제 상태는 [state-machines.md](state-machines.md) 5.1절 표와 맞는다 | 결제 모듈이 승인을 확인한 뒤 결과 처리기를 부르고, 처리기는 승인 금액이 충전 금액과 다르면 거절한다 |
 | INV-AU-18 | 배포 뒤 낙찰(`SOLD`)마다 판매자 지갑에 낙찰 금액과 같은 `SALE` 내역이 정확히 1건이고, 유찰에는 없다 | 차감·지급·결과를 한 트랜잭션에서 한다. `operation_key` UNIQUE. `auction_results.seller_credited_amount`에 지급액을 남긴다 (배포 전 낙찰은 NULL이라 검사하지 않는다) |
+| INV-AU-19 | 충전 주문의 `REFUND`·`REFUND_REVERT` 합계는 `PAID`면 0, `REFUND_PENDING`·`REFUNDED`면 −충전 금액이다 | 충전 주문 행과 지갑 행을 잠근 뒤 상태와 내역을 함께 바꾼다 |
 
 ### 2차 추가 (DECIDED 2026-11-30, 미구현)
 
 | ID | 불변식 | 지키는 방법 |
 |---|---|---|
-| INV-AU-16 (개정) | `PAID`, `REFUND_PENDING`, `REFUNDED` 충전 주문마다 `CHARGE` 내역이 정확히 1건이다. `READY`에는 없다 | 기존과 같다. 상태만 넓힌다 |
-| INV-AU-17 (개정) | 충전 주문의 결제 상태는 [state-machines.md](state-machines.md) 5.1절 표와 맞는다 | 결제 모듈 트랜잭션 안에서 처리기가 함께 바꾼다 |
-| INV-AU-19 | 충전 주문의 `REFUND`·`REFUND_REVERT` 합계는 `PAID`면 0, `REFUND_PENDING`·`REFUNDED`면 −충전 금액이다 | 충전 주문 행과 지갑 행을 잠근 뒤 상태와 내역을 함께 바꾼다 |
 | INV-AU-20 | 출금 행마다 같은 금액의 `WITHDRAW` 내역이 정확히 1건이고, 반대도 같다 | `credit_withdrawals` `UNIQUE(user_id, request_key)`, `operation_key` UNIQUE, 한 트랜잭션 |
 | INV-AU-21 | 크레딧 소멸은 탈퇴와 함께 반영된다. 묶인 크레딧이 있으면 탈퇴하지 못한다 | 같은 트랜잭션에서 지갑 행을 잠그고 `reserved_amount = 0`을 다시 확인한다 |
 
@@ -55,6 +53,7 @@ INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
 | INV-AU-16 | 같은 결제 승인 두 번·동시 확정·재확인 작업 확정에도 지급 1번, 지급 중 DB 오류면 지갑·충전 주문·결제가 함께 롤백 (`CreditChargeApiTest`, `CreditChargeHandlerTest`, `CreditChargeFailureTest`) |
 | INV-AU-17 | 결제 흐름 테스트에서 `assertPaidBy`로 결제 행과 대조. 처리기 직접 호출 테스트는 가짜 결제 ID를 쓰므로 SQL 블록에 넣지 않았다 |
 | INV-AU-18 | 지급 중 실패하면 차감·결과·종료가 함께 롤백 (`AuctionCloseFailureTest`), 중복·동시 종료에 지급 1번, 확보 금액 불일치 롤백, 판매자 지갑 ID가 앞일 때와 뒤일 때의 동시 종료·입찰 (`AuctionCloseServiceTest`), 컬럼 CHECK (`AuctionSchemaConstraintTest`) |
+| INV-AU-19 | 환불 성공·거절 뒤 재시도·결과 불명확·사용 가능액 경계·같은 충전과 두 충전의 동시 환불, 환불과 입찰·종료 경합 (`CreditChargeRefundTest`), 바깥 롤백 (`CreditWalletServiceTest`), 통지 중복·불일치 (`CreditChargeHandlerTest`) |
 | INV-AU-13 | 차감 뒤 결과 저장에서 예외를 넣어 차감·결과·종료가 함께 롤백되고, 다시 종료하면 한 번만 차감되는지 확인 (`AuctionCloseFailureTest.차감_뒤_결과_저장에서_실패하면_차감까지_함께_롤백되고_다시_종료하면_한_번만_차감된다_INV_AU_13`). 정상 종료 뒤에는 `SOLD` 결과의 낙찰 입찰이 마지막 입찰이고 그 확보가 `CAPTURED`인지 `AuctionFixtures.assertInvariants`가 확인한다 |
 
 ## 불변식 SQL
@@ -70,6 +69,7 @@ INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
 | INV-AU-13 | `SOLD`는 마지막 입찰이고 그 확보는 `CAPTURED` |
 | INV-AU-16 | `PAID` 충전 주문과 `CHARGE` 내역이 1:1이고 금액·회원이 같다 |
 | INV-AU-18 | `seller_credited_amount`가 있는 낙찰과 `SALE` 내역이 1:1이고 금액·판매자가 같다 |
+| INV-AU-19 | 충전 주문 상태와 `REFUND`·`REFUND_REVERT` 합계, 시도 번호, 지갑 주인이 맞는다 |
 | 상태 조합 ([state-machines.md](state-machines.md) 6절) | `CLOSED`와 결과 행은 함께 있다, 종료된 경매에 `HELD`가 없다, `UNSOLD`에는 입찰이 없다 |
 
 - **테스트:** 데이터를 바꾸는 경매 테스트는 끝에 `AuctionFixtures.assertInvariants()`로 모든 블록을 실행한다.
@@ -100,7 +100,7 @@ INV-AU-06, 14, 15는 새 내역에도 그대로 적용한다.
 |---|---|
 | `credit_charges` UNIQUE `(user_id, request_key)`, UNIQUE `(paid_payment_id)` | INV-AU-12 |
 | `credit_charges` 금액 CHECK 1,000 ~ 1,000,000, 1,000 단위 | 정책 7.1절 |
-| `credit_charges` 상태 CHECK: `READY`면 지급 결제·시각 없음, `PAID`면 둘 다 있음 | INV-AU-16 |
+| `credit_charges` 상태 CHECK: `READY`면 지급 결제·시각 없음, 그 밖에는 둘 다 있음. `REFUND_PENDING`, `REFUNDED`면 `refund_attempt` 1 이상 | INV-AU-16, 19 |
 | `auction_results.seller_credited_amount` CHECK: 값이 있으면 `SOLD`이고 1 이상 | INV-AU-18 |
 | `credit_transactions.transaction_type`에 `CHARGE`, `payments.payable_type`에 `CREDIT_CHARGE` 추가 | 상태 오기입 방지 |
 

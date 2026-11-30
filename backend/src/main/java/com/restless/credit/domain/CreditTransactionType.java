@@ -13,5 +13,9 @@ public enum CreditTransactionType {
     /** PG 충전 승인: 보유 + */
     CHARGE,
     /** 경매 낙찰 대금 지급: 판매자 보유 + */
-    SALE
+    SALE,
+    /** 충전 환불 요청: 보유 − */
+    REFUND,
+    /** 환불 PG 거절 복구: 보유 + */
+    REFUND_REVERT
 }

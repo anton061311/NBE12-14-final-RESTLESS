@@ -48,17 +48,9 @@ class CreditWalletApiTest {
             .andExpect(jsonPath("$.availableAmount").value(0));
     }
 
-    @Test void 지급_버튼을_누를_때마다_10000씩_늘어난다() throws Exception {
+    @Test void 테스트_지급_API는_더_이상_없다() throws Exception {
         mockMvc.perform(post("/api/me/wallet/grants").header(HttpHeaders.AUTHORIZATION, bearer))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.balanceAmount").value(10_000))
-            .andExpect(jsonPath("$.availableAmount").value(10_000));
-        mockMvc.perform(post("/api/me/wallet/grants").header(HttpHeaders.AUTHORIZATION, bearer))
-            .andExpect(jsonPath("$.balanceAmount").value(20_000));
-        mockMvc.perform(get("/api/me/wallet").header(HttpHeaders.AUTHORIZATION, bearer))
-            .andExpect(jsonPath("$.balanceAmount").value(20_000))
-            .andExpect(jsonPath("$.reservedAmount").value(0))
-            .andExpect(jsonPath("$.availableAmount").value(20_000));
+            .andExpect(status().isNotFound());
     }
 
     @Test void 로그인하지_않으면_401() throws Exception {

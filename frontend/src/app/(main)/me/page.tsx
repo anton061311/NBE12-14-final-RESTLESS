@@ -3,11 +3,10 @@
 import LineArt from "@/components/LineArt";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { burstFrom } from "@/lib/confetti";
 import { countdown, dateOnly, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import { ORDER_STATUS, checkoutHref, orderTitle } from "@/lib/orders";
@@ -48,7 +47,6 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
     defaultAddress: profile.defaultAddress ?? "",
   });
   const [saving, setSaving] = useState(false);
-  const grantRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setForm({
@@ -72,17 +70,6 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
       toast(fields ? Object.values(fields)[0] : ex.message, "err");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const grant = async () => {
-    try {
-      const r = await api<WalletView>("/api/me/wallet/grants", { method: "POST" });
-      wallet.setData(r);
-      burstFrom(grantRef.current);
-      toast("테스트 크레딧이 충전됐어요", "ok");
-    } catch (err) {
-      toast((err as ApiError).message, "err");
     }
   };
 
@@ -183,9 +170,8 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
           <section className="fq-card is-pad fq-wallet">
             <div className="fq-between">
               <span className="fq-eyebrow">경매 크레딧</span>
-              <button ref={grantRef} className="fq-btn is-sm is-ghost" onClick={grant}>
-                + 테스트 충전
-              </button>
+              <div className="fq-row"><Link href="/me/credits" className="fq-link">충전하기</Link>
+                <Link href="/me/credits/history" className="fq-link">구매 내역 →</Link></div>
             </div>
             <b className="fq-wallet-amt fq-num">{w ? won(w.availableAmount) : "…"}</b>
             <div className="fq-wallet-bar" aria-hidden="true">

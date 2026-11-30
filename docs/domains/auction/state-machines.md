@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/domain/`, `backend/src/main/java/com/restless/credit/domain/`, `backend/src/main/java/com/restless/auction/application/AuctionQueryService.java`
 >
-> 마지막 확인: 2026-11-21 (#316 충전 주문 상태와 내역 `CHARGE` 추가), 2026-11-30 (내역 `SALE`, #622)
+> 마지막 확인: 2026-11-21 (#316 충전 주문 상태와 내역 `CHARGE` 추가), 2026-11-30 (내역 `SALE` #622, 환불 #623)
 
 ## 1. 경매 (`auctions.status`)
 
@@ -66,23 +66,23 @@ HELD → CAPTURED       (해당 입찰이 낙찰됨, 보유액에서 차감)
 
 | 값 | 사건 | `balance_delta` | `reserved_delta` | `credit_hold_id` |
 |---|---|---|---|---|
-| `GRANT` | 테스트용 지급 | + 금액 | 0 | NULL |
+| `GRANT` | 과거 테스트용 지급, 시드 | + 금액 | 0 | NULL |
 | `CHARGE` | PG 충전 승인 (`operation_key = CHARGE:<충전 주문 ID>`) | + 금액 | 0 | NULL |
 | `HOLD` | 입찰 수락 | 0 | + 금액 | 확보 ID |
 | `RELEASE` | 추월 | 0 | − 금액 | 확보 ID |
 | `CAPTURE` | 낙찰 | − 금액 | − 금액 | 확보 ID |
 | `SALE` | 낙찰 대금 지급, 판매자 지갑 (`operation_key = SALE:<경매 ID>`, #622) | + 금액 | 0 | NULL |
+| `REFUND` | 충전 환불 요청 (`operation_key = REFUND:<충전 주문 ID>:<시도 번호>`, #623) | − 금액 | 0 | NULL |
+| `REFUND_REVERT` | 환불 PG 최종 거절 (`operation_key = REFUND_REVERT:<충전 주문 ID>:<시도 번호>`, #623) | + 금액 | 0 | NULL |
 
 2차에서 추가한다 (DECIDED 2026-11-30, 미구현):
 
 | 값 | 사건 | `balance_delta` | `reserved_delta` | `operation_key` |
 |---|---|---|---|---|
-| `REFUND` | 충전 환불 요청 | − 금액 | 0 | `REFUND:<충전 주문 ID>:<시도 번호>` |
-| `REFUND_REVERT` | 환불 PG 최종 거절 | + 금액 | 0 | `REFUND_REVERT:<충전 주문 ID>:<시도 번호>` |
 | `WITHDRAW` | 모의 출금 | − 금액 | 0 | `WITHDRAW:<출금 ID>` |
 | `FORFEIT` | 탈퇴로 소멸 | − 남은 보유액 | 0 | `FORFEIT:<지갑 ID>` |
 
-모두 `credit_hold_id`는 NULL이다. 시도 번호는 충전 주문의 `refund_attempt`다. 거절된 뒤 다시 요청하면 1 늘어난다.
+모두 `credit_hold_id`는 NULL이다.
 
 ### 5.1 충전 주문 (`credit_charges.status`, #316)
 
@@ -92,9 +92,9 @@ READY → PAID   (결제 승인 확인, 지급)
 
 - 실패·결과 불명확·기한 경과는 상태를 바꾸지 않는다. 기한 안이면 같은 충전 주문으로 새 결제를 할 수 있다.
 - `EXPIRED` 상태는 두지 않는다. 기한은 `expires_at`으로 판정한다.
-- 현재 코드에서 `PAID`는 끝 상태다. `PAID`면 `paid_payment_id`, `paid_at`이 있고 `CHARGE` 내역이 정확히 1건이다 (DB CHECK, INV-AU-16).
+- `PAID`면 `paid_payment_id`, `paid_at`이 있고 `CHARGE` 내역이 정확히 1건이다 (DB CHECK, INV-AU-16).
 
-환불을 구현하면 아래로 바뀐다 (DECIDED 2026-11-30, 미구현):
+환불 (#623). 시도 번호는 `refund_attempt`이고 거절된 뒤 다시 요청하면 1 늘어난다:
 
 ```text
 READY → PAID → REFUND_PENDING → REFUNDED

@@ -143,16 +143,6 @@ export default function AuctionView({ id }: { id: number }) {
         : null;
   const [touched, setTouched] = useState(false);
 
-  const grant = async () => {
-    try {
-      const data = await api<WalletView>("/api/me/wallet/grants", { method: "POST" });
-      wallet.setData(data);
-      toast("테스트 크레딧이 충전됐어요", "ok");
-    } catch (e) {
-      toast((e as ApiError).message, "err");
-    }
-  };
-
   const bid = async (retry?: { key: string; amount: number }) => {
     if (!a) return;
     setTouched(true);
@@ -294,9 +284,7 @@ export default function AuctionView({ id }: { id: number }) {
                 <p className="fq-err" role="alert">
                   {bidErr}{" "}
                   {avail !== undefined && amount > avail ? (
-                    <button type="button" className="fq-link" onClick={grant}>
-                      + 테스트 크레딧 충전
-                    </button>
+                    <Link href="/me/credits" className="fq-link">크레딧 충전하기</Link>
                   ) : null}
                 </p>
               ) : null}

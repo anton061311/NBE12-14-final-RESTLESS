@@ -34,27 +34,11 @@
 | POST | `/api/auctions/{auctionId}/bids` | 입찰. `Idempotency-Key` 헤더 필수 | 구현 |
 | GET | `/api/me/bids?status=&page=&size=` | 내가 참여한 경매별 마지막 입찰, 입찰 상태(`HIGHEST`, `OUTBID`, `WON`), 경매 상태 | 구현 |
 | GET | `/api/me/wallet` | 보유, 묶인, 사용 가능 크레딧 | 구현 |
-| POST | `/api/me/wallet/grants` | 테스트용 10,000 지급. 운영(prod)에서는 없음. 제거 예정 | 구현 |
 | POST | `/api/me/credit-charges` | 크레딧 충전 주문 생성. 결제는 공통 결제 API로 한다. `Idempotency-Key` 헤더 필수 | 구현 |
-| GET | `/api/me/credit-charges?page=&size=` | 구매 내역 (충전과 환불) | 미구현 |
+| GET | `/api/me/credit-charges?page=&size=` | 구매 내역 (충전과 환불) | 구현 |
 | POST | `/api/me/credit-withdrawals` | 모의 출금. ORGANIZER, ADMIN. `Idempotency-Key` 헤더 필수 | 미구현 |
 
 종료된 경매(`CLOSED`)에서 낙찰되지 못한 입찰은 `OUTBID`다. 화면은 이를 "낙찰 실패"로 표시한다.
-
-### 테스트용 크레딧 지급
-
-```http
-POST /api/me/wallet/grants
-```
-
-- 본문 없음. 누를 때마다 10,000을 지급한다. 횟수 제한과 중복 방지는 없다.
-- 응답 200 (`GET /api/me/wallet`과 같은 형식):
-
-```json
-{ "balanceAmount": 20000, "reservedAmount": 5000, "availableAmount": 15000 }
-```
-
-- 운영(prod) 프로필에서는 API를 등록하지 않으므로 404 `NOT_FOUND`.
 
 ### 크레딧 충전
 
@@ -107,9 +91,8 @@ GET  /api/me/wallet         지급 확인
 | 409 `PAYMENT_NOT_PAYABLE` | 이미 충전된 주문이거나 없는 주문 |
 | 404 `PAYMENT_TARGET_NOT_FOUND` | 다른 회원의 충전 주문 |
 | 409 `PAYMENT_UNDER_REVIEW` | 같은 충전 주문의 앞 결제 결과를 아직 모름 |
-| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = REFUND_NOT_SUPPORTED`) | 충전 결제의 손님 환불 요청 (현재 코드. 아래 "구매 내역과 환불"을 구현하면 바뀐다) |
 
-### 구매 내역과 환불 (DECIDED, 미구현)
+### 구매 내역과 환불
 
 ```http
 GET /api/me/credit-charges?page=0&size=20
@@ -119,7 +102,7 @@ GET /api/me/credit-charges?page=0&size=20
 
 ```json
 {
-  "content": [
+  "items": [
     {
       "chargeId": 7,
       "paymentId": 31,

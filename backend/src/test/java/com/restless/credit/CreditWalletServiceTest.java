@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ class CreditWalletServiceTest {
     Long userB;
     Long auctionId;
     long nextSequence;
+    AtomicLong grantSequence = new AtomicLong();
 
     @BeforeEach void setUp() {
         tx = new TransactionTemplate(transactionManager);
@@ -94,6 +96,24 @@ class CreditWalletServiceTest {
         tx.executeWithoutResult(status -> work.run());
     }
 
+    /** 로컬 시드처럼 GRANT 내역과 지갑 잔액을 함께 준비한다. */
+    void credit(Long userId, long amount) {
+        String operationKey = "GRANT:wallet-test:" + grantSequence.incrementAndGet();
+        inTx(() -> {
+            jdbc.update("""
+                INSERT INTO credit_wallets (user_id, balance_amount, reserved_amount, created_at, updated_at)
+                VALUES (?, ?, 0, ?, ?) ON DUPLICATE KEY UPDATE balance_amount = balance_amount + VALUES(balance_amount), updated_at = VALUES(updated_at)
+                """, userId, amount, T, T);
+            Long walletId = jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE user_id = ?", Long.class, userId);
+            Long balance = jdbc.queryForObject("SELECT balance_amount FROM credit_wallets WHERE credit_wallet_id = ?", Long.class, walletId);
+            jdbc.update("""
+                INSERT INTO credit_transactions (credit_wallet_id, credit_hold_id, transaction_type, balance_delta,
+                    reserved_delta, balance_after, reserved_after, operation_key, created_at)
+                VALUES (?, NULL, 'GRANT', ?, 0, ?, 0, ?, ?)
+                """, walletId, amount, balance, operationKey, T);
+        });
+    }
+
     /** INV-AU-14, 15: 지갑 금액 = HELD 합계 = 내역 합계. harness/auction-invariants.sql의 같은 블록을 크레딧 단독 테스트용으로 옮긴 것. */
     void assertLedgerConsistent() {
         assertThat(jdbc.queryForList("""
@@ -125,17 +145,53 @@ class CreditWalletServiceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_wallets", Integer.class)).isZero();
     }
 
-    @Test void 지급하면_지갑을_만들고_누를_때마다_10000씩_쌓인다() {
-        assertThat(service.grantTestCredit(userA)).isEqualTo(new WalletView(10_000, 0, 10_000));
-        assertThat(service.grantTestCredit(userA)).isEqualTo(new WalletView(20_000, 0, 20_000));
+    @Test void 로컬_준비_크레딧은_지갑과_GRANT_원장을_일치시킨다() {
+        credit(userA, 10_000);
+        credit(userA, 10_000);
         assertThat(service.getWallet(userA)).isEqualTo(new WalletView(20_000, 0, 20_000));
         assertThat(jdbc.queryForObject(
             "SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'GRANT'", Integer.class)).isEqualTo(2);
         assertLedgerConsistent();
     }
 
+    @Test void 동시에_charge해도_없는_지갑은_하나만_생성된다() throws Exception {
+        int threads = 12;
+        List<Future<ErrorCode>> results = runConcurrently(threads, i -> () -> inTx(() -> {
+            service.charge(userA, 900_000L + i, 1_000, Instant.now());
+        }));
+        for (Future<ErrorCode> result : results) assertThat(result.get()).isNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_wallets WHERE user_id = ?", Integer.class, userA))
+                .isEqualTo(1);
+        assertThat(service.getWallet(userA)).isEqualTo(new WalletView(threads * 1_000L, 0, threads * 1_000L));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'CHARGE'", Integer.class))
+                .isEqualTo(threads);
+        assertLedgerConsistent();
+    }
+
+    @Test void 바깥_트랜잭션이_롤백되면_refund와_revertRefund도_롤백된다() {
+        credit(userA, 5_000);
+        Long initialBalance = jdbc.queryForObject("SELECT balance_amount FROM credit_wallets WHERE user_id = ?", Long.class, userA);
+        tx.executeWithoutResult(status -> {
+            service.refund(userA, 123L, 1, 2_000, Instant.now());
+            status.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT balance_amount FROM credit_wallets WHERE user_id = ?", Long.class, userA))
+                .isEqualTo(initialBalance);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'REFUND'", Integer.class))
+                .isZero();
+        tx.executeWithoutResult(status -> {
+            service.revertRefund(userA, 123L, 1, 2_000, Instant.now());
+            status.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT balance_amount FROM credit_wallets WHERE user_id = ?", Long.class, userA))
+                .isEqualTo(initialBalance);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'REFUND_REVERT'", Integer.class))
+                .isZero();
+        assertLedgerConsistent();
+    }
+
     @Test void 확보_해제_차감이_내역과_함께_반영된다() {
-        service.grantTestCredit(userA);
+        credit(userA, 10_000);
         Long bid1 = bid(userA);
         Long bid2 = bid(userA);
 
@@ -156,7 +212,7 @@ class CreditWalletServiceTest {
     }
 
     @Test void 이미_해제나_차감된_확보를_다시_처리해도_한_번만_반영된다_INV_AU_12() {
-        service.grantTestCredit(userA);
+        credit(userA, 10_000);
         Long bid1 = bid(userA);
         Long bid2 = bid(userA);
         inTx(() -> service.hold(userA, bid1, 1_000));
@@ -177,7 +233,7 @@ class CreditWalletServiceTest {
         assertThat(errorOf(() -> inTx(() -> service.hold(userB, noWalletBid, 1_000))))
             .isEqualTo(ErrorCode.CREDIT_INSUFFICIENT);
 
-        service.grantTestCredit(userA);
+        credit(userA, 10_000);
         Long bid1 = bid(userA);
         assertThat(errorOf(() -> inTx(() -> service.hold(userA, bid1, 10_001))))
             .isEqualTo(ErrorCode.CREDIT_INSUFFICIENT);
@@ -194,19 +250,8 @@ class CreditWalletServiceTest {
         assertThatThrownBy(() -> service.lockWallets(List.of(userA))).isInstanceOf(IllegalTransactionStateException.class);
     }
 
-    @Test void 처음_지급을_동시에_눌러도_지갑은_하나고_전부_지급된다() throws Exception {
-        int threads = 10;
-        List<Future<ErrorCode>> results = runConcurrently(threads, i -> () -> service.grantTestCredit(userA));
-        for (Future<ErrorCode> r : results) assertThat(r.get()).isNull();
-
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_wallets WHERE user_id = ?", Integer.class, userA))
-            .isEqualTo(1);
-        assertThat(service.getWallet(userA).balanceAmount()).isEqualTo(threads * CreditWalletService.TEST_GRANT_AMOUNT);
-        assertLedgerConsistent();
-    }
-
     @Test void 동시에_여러_입찰을_묶어도_사용가능액을_넘지_않는다_INV_AU_06() throws Exception {
-        service.grantTestCredit(userA);                 // 10,000
+        credit(userA, 10_000);
         int threads = 10;
         List<Long> bids = new ArrayList<>();
         for (int i = 0; i < threads; i++) bids.add(bid(userA));
@@ -226,8 +271,8 @@ class CreditWalletServiceTest {
     }
 
     @Test void 두_지갑을_반대_순서로_요청해도_ID_순으로_잠가_데드락이_없다() throws Exception {
-        service.grantTestCredit(userA);
-        service.grantTestCredit(userB);
+        credit(userA, 10_000);
+        credit(userB, 10_000);
         int threads = 20;
         List<Future<ErrorCode>> results = runConcurrently(threads, i -> () -> inTx(() -> {
             service.lockWallets(i % 2 == 0 ? List.of(userA, userB) : List.of(userB, userA));

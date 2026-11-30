@@ -149,7 +149,7 @@ class AuctionSchemaConstraintTest {
 
     @Test void 크레딧_내역_종류는_정해진_값만_허용한다() {
         Long walletId = wallet(10000, 0);
-        for (String allowed : new String[] {"GRANT", "HOLD", "RELEASE", "CAPTURE", "CHARGE", "SALE"}) {
+        for (String allowed : new String[] {"GRANT", "HOLD", "RELEASE", "CAPTURE", "CHARGE", "SALE", "REFUND", "REFUND_REVERT"}) {
             jdbc.update("""
                 INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
                     balance_after, reserved_after, operation_key, created_at)
@@ -159,9 +159,26 @@ class AuctionSchemaConstraintTest {
         assertThatThrownBy(() -> jdbc.update("""
             INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
                 balance_after, reserved_after, operation_key, created_at)
-            VALUES (?, 'REFUND', 0, 0, 10000, 0, 'REFUND:1', ?)
+            VALUES (?, 'NOT_A_TYPE', 0, 0, 10000, 0, 'TYPE:NOT_A_TYPE', ?)
             """, walletId, T))
             .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_transactions_type");
+    }
+
+    @Test void 충전_환불_시도_상태는_정해진_조합만_허용하고_기본값은_0이다() {
+        jdbc.update("""
+            INSERT INTO credit_charges (user_id, amount, status, request_key, expires_at, created_at, updated_at)
+            VALUES (?, 10000, 'READY', 'schema-ready', ?, ?, ?)
+            """, bidderId, T, T, T);
+        Long ready = jdbc.queryForObject("SELECT MAX(credit_charge_id) FROM credit_charges", Long.class);
+        assertThat(jdbc.queryForObject("SELECT refund_attempt FROM credit_charges WHERE credit_charge_id = ?", Integer.class, ready)).isZero();
+        assertThatThrownBy(() -> jdbc.update("UPDATE credit_charges SET refund_attempt = 1 WHERE credit_charge_id = ?", ready))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_charges_status");
+        assertThatThrownBy(() -> jdbc.update("UPDATE credit_charges SET status = 'REFUND_PENDING' WHERE credit_charge_id = ?", ready))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_charges_status");
+        assertThatThrownBy(() -> jdbc.update("UPDATE credit_charges SET status = 'PAID' WHERE credit_charge_id = ?", ready))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_charges_status");
+        assertThatThrownBy(() -> jdbc.update("UPDATE credit_charges SET status = 'CANCELLED' WHERE credit_charge_id = ?", ready))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_charges_status");
     }
 
     @Test void seller_credited_amount는_SOLD의_양수만_허용하고_기존_NULL은_허용한다() {

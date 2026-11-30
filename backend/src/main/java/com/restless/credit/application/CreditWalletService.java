@@ -16,7 +16,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.Set;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,9 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class CreditWalletService {
 
-    /** 테스트용 지급 버튼 한 번의 금액. */
-    public static final long TEST_GRANT_AMOUNT = 10_000L;
-
     private final CreditWalletRepository wallets;
     private final CreditHoldRepository holds;
     private final CreditTransactionRepository transactions;
@@ -47,16 +43,20 @@ public class CreditWalletService {
         return wallets.findByUserId(userId).map(WalletView::of).orElse(WalletView.EMPTY);
     }
 
-    /** 테스트용 지급 (TX-AU-1). 지갑이 없으면 만든다. 누를 때마다 지급한다. */
-    @Transactional
-    public WalletView grantTestCredit(Long userId) {
-        Instant now = clock.instant();
-        wallets.insertIfAbsent(userId, LocalDateTime.ofInstant(now, ZoneOffset.UTC));
-        CreditWallet wallet = wallets.findByUserIdForUpdate(userId).orElseThrow();
-        wallet.grant(TEST_GRANT_AMOUNT, now);
-        transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.GRANT,
-                TEST_GRANT_AMOUNT, 0, "GRANT:" + UUID.randomUUID(), now));
-        return WalletView.of(wallet);
+    /** 환불 가능 여부를 보여주기 위한 조회이며 지갑을 한 번만 읽는다. */
+    @Transactional(readOnly = true)
+    public long availableAmount(Long userId) {
+        return wallets.findByUserId(userId).map(CreditWallet::availableAmount).orElse(0L);
+    }
+
+    /** 환불 가능액을 확인하고 차감한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean refund(Long userId, Long chargeId, int attempt, long amount, Instant now) {
+        CreditWallet wallet = lockWallet(userId).orElseThrow();
+        if (!wallet.refund(amount, now)) return false;
+        transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.REFUND,
+                -amount, 0, "REFUND:" + chargeId + ":" + attempt, now));
+        return true;
     }
 
     /**
@@ -65,11 +65,22 @@ public class CreditWalletService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void charge(Long userId, Long creditChargeId, long amount, Instant now) {
-        wallets.insertIfAbsent(userId, LocalDateTime.ofInstant(now, ZoneOffset.UTC));
-        CreditWallet wallet = wallets.findByUserIdForUpdate(userId).orElseThrow();
+        if (!hasWallet(userId)) {
+            wallets.insertIfAbsent(userId, LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+        }
+        CreditWallet wallet = lockWallet(userId).orElseThrow();
         wallet.grant(amount, now);
         transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.CHARGE,
                 amount, 0, "CHARGE:" + creditChargeId, now));
+    }
+
+    /** PG가 환불을 거절하면 차감액을 복구한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void revertRefund(Long userId, Long chargeId, int attempt, long amount, Instant now) {
+        CreditWallet wallet = lockWallet(userId).orElseThrow();
+        wallet.grant(amount, now);
+        transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.REFUND_REVERT,
+                amount, 0, "REFUND_REVERT:" + chargeId + ":" + attempt, now));
     }
 
     /** 낙찰 대금을 판매자에게 지급한다. TX-AU-4 종료 트랜잭션 안에서 양 지갑 잠금 뒤 호출한다. */
@@ -78,7 +89,7 @@ public class CreditWalletService {
         if (amount <= 0) {
             throw new IllegalArgumentException("amount must be positive");
         }
-        CreditWallet wallet = wallets.findByUserIdForUpdate(sellerUserId).orElseThrow();
+        CreditWallet wallet = lockWallet(sellerUserId).orElseThrow();
         wallet.grant(amount, now);
         transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.SALE,
                 amount, 0, "SALE:" + auctionId, now));
@@ -104,6 +115,15 @@ public class CreditWalletService {
         return !wallets.findIdsByUserIdIn(Set.of(userId)).isEmpty();
     }
 
+    /** 지갑 ID를 먼저 확인해 모든 변경 경로가 PK 기준으로 잠그도록 한다. */
+    private java.util.Optional<CreditWallet> lockWallet(Long userId) {
+        var ids = wallets.findIdsByUserIdIn(Set.of(userId));
+        if (!ids.isEmpty()) {
+            return wallets.findByIdForUpdate(ids.get(0));
+        }
+        return wallets.findByUserIdForUpdate(userId);
+    }
+
     /** 존재 확인 뒤 지갑이 없을 때만 만든다. 경쟁 생성은 UNIQUE(user_id)로 직렬화된다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void createWalletIfAbsent(Long userId, Instant now) {
@@ -118,7 +138,7 @@ public class CreditWalletService {
     @Transactional(propagation = Propagation.MANDATORY)
     public CreditHold hold(Long userId, Long auctionBidId, long amount) {
         Instant now = clock.instant();
-        CreditWallet wallet = wallets.findByUserIdForUpdate(userId)
+        CreditWallet wallet = lockWallet(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_INSUFFICIENT));
         wallet.reserve(amount, now);
         CreditHold hold = holds.save(CreditHold.held(wallet.getId(), auctionBidId, amount, now));

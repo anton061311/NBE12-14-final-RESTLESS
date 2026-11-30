@@ -23,7 +23,7 @@
 
 ```json
 {
-  "content": [
+  "items": [
     {
       "notificationId": 12,
       "type": "AUCTION_OUTBID",

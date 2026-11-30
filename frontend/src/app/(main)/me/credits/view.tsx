@@ -70,6 +70,15 @@ export default function CreditsView() {
         void wallet.reload();
         return;
       }
+      if (charge.status !== "READY") {
+        setReview(false);
+        setChargeKey(newKey());
+        setKeyAmount(null);
+        toast(charge.status === "REFUND_PENDING"
+          ? "환불 처리 중인 충전이에요. 구매 내역에서 상태를 확인해 주세요."
+          : "이미 환불된 충전이에요. 구매 내역을 확인해 주세요.", "info");
+        return;
+      }
       let prepared: PreparedPayment;
       try {
         prepared = await api<PreparedPayment>("/api/payments", {
@@ -180,7 +189,8 @@ export default function CreditsView() {
             <span>충전 후 사용 가능 크레딧</span>
             <strong className="fq-num">{w && !amountError ? won(w.availableAmount + amount) : "—"}</strong>
           </div>
-          <p className="fq-note fq-muted">충전한 크레딧은 환불되지 않아요.</p>
+          <p className="fq-note fq-muted">사용 가능한 크레딧이 충전 금액 이상이면 <Link href="/me/credits/history" className="fq-link">구매 내역</Link>에서 환불할 수 있어요. 낙찰된 크레딧은 환불되지 않아요.</p>
+          <Link href="/me/credits/history" className="fq-link">충전·환불 구매 내역 →</Link>
           <button className="fq-btn is-hot is-block fq-big" disabled={busy || !!amountError} onClick={pay}>
             {busy ? "결제 준비 중…" : `${amountError ? "금액을 확인해 주세요" : won(amount)} 결제하기`}
           </button>

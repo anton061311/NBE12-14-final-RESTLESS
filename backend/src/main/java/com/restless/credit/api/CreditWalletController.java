@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 내 크레딧 지갑 조회. 지급 버튼은 {@link TestCreditGrantController}에 있다. */
+/** 내 크레딧 지갑 조회. */
 @RestController
 @RequestMapping("/api/me/wallet")
 @RequiredArgsConstructor
