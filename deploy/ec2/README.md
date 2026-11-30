@@ -10,6 +10,7 @@ EC2가 직접 가져오는 방식이라 GitHub에 AWS 키나 SSH 키를 두지 �
 
 1. `:dev` 이미지를 받는다. 실행 중인 컨테이너와 같은 이미지면 아무것도 하지 않는다.
 2. 다르면 지금 이미지를 `restless:previous`로 남기고 새 이미지로 컨테이너를 다시 띄운다. 교체하는 동안 약 30초간 응답하지 않는다.
+   컨테이너는 host 네트워크로 띄우고 앱이 `PORT`(기본 8080)를 직접 연다. 옛 컨테이너를 지운 뒤 띄우므로 포트가 겹치지 않는다 (#658).
 3. 180초 안에 `/actuator/health`가 UP이 되지 않으면 직전 이미지로 되돌린다. 실패한 이미지는 기록해 두고, 새 커밋 이미지가 올라올 때까지 다시 시도하지 않는다.
 
 교체하지 않는 경우:
@@ -31,6 +32,7 @@ sudo systemctl enable --now restless-deploy.timer
 ```
 
 스크립트를 고친 뒤에는 `git pull`과 `install` 줄만 다시 실행한다.
+설치한 스크립트는 다음 교체 때부터 적용된다. 지금 컨테이너를 바로 host 네트워크로 바꾸려면 `install` 뒤 `docker rm -f restless`와 `sudo systemctl start restless-deploy.service`를 실행한다.
 
 ## 확인과 운영
 
@@ -53,7 +55,7 @@ perf 전용 기간에는 자동 배포가 멈춰 있다. 2026-11-18에 시작했
 ```bash
 sudo touch /opt/restless/deploy.paused      # 멈추는 사이에 타이머가 배포 컨테이너를 다시 띄우지 않게 한다
 docker rm -f restless
-docker run -d --name restless-perf --env-file /opt/restless/perf.env -p 8080:8080 -p 8081:8081 \
+docker run -d --name restless-perf --env-file /opt/restless/perf.env --network host \
   ghcr.io/prgrms-be-devcourse/nbe12-14-final-restless-backend:<실험할 태그>
 # 테스트가 끝나면
 docker rm -f restless-perf

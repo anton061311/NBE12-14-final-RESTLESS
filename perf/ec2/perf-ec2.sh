@@ -131,7 +131,8 @@ case "$cmd" in
       )
       set -- -e "JAVA_TOOL_OPTIONS=${java_options:+$java_options }${jfr_stack_option}-XX:StartFlightRecording=settings=$jfr_settings,disk=true,filename=/tmp/run.jfr,dumponexit=true"
     fi
-    docker run -d --name restless-perf --env-file "$ENV_FILE" -p 8080:8080 -p 8081:8081 "$@" "$IMAGE:$tag" >/dev/null
+    # 운영 배포와 같이 host 네트워크로 띄운다 (#658). 앱은 8080, perf 프로필 관리 포트는 8081을 직접 연다.
+    docker run -d --name restless-perf --env-file "$ENV_FILE" --network host "$@" "$IMAGE:$tag" >/dev/null
     wait_health
     echo "restless-perf up: image $tag, revision $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' restless-perf)"
     db_sql "SELECT COUNT(*) AS migrations, SUM(success = 0) AS failed, MAX(version) AS latest FROM flyway_schema_history"
@@ -207,8 +208,8 @@ case "$cmd" in
   tcpstats)
     [[ $# -eq 0 ]] || die 'usage: tcpstats'
     running restless-perf || die 'restless-perf is not running'
-    # 읽기만 한다. 8080 listen 소켓은 컨테이너 네트워크 공간에 있어 호스트의 nstat에는 잡히지 않는다.
-    # 값은 컨테이너 네트워크 공간이 만들어진 뒤의 누적값이다. 측정 전후 차이를 본다.
+    # 읽기만 한다. host 네트워크라(#658) 컨테이너 안에서 읽어도 호스트 네트워크 공간의 값이다.
+    # 값은 부팅 뒤의 누적값이다. 측정 전후 차이를 본다.
     docker exec restless-perf cat /proc/net/netstat | awk '
       $1 == "TcpExt:" && !seen { for (i = 2; i <= NF; i++) name[i] = $i; seen = 1; next }
       $1 == "TcpExt:" { for (i = 2; i <= NF; i++) if (name[i] ~ /^(ListenOverflows|ListenDrops|SyncookiesSent|SyncookiesRecv|SyncookiesFailed|TCPReqQFullDrop|TCPReqQFullDoCookies)$/) print name[i], $i }'

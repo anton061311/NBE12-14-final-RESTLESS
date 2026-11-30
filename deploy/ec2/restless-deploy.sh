@@ -33,9 +33,11 @@ if [[ -n "$(docker ps -q --filter "name=^/${PERF_NAME}$")" ]]; then
 fi
 [[ -r "$ENV_FILE" ]] || { log "cannot read $ENV_FILE"; exit 1; }
 
+# host 네트워크로 띄운다. 브리지의 NAT와 연결 추적 비용을 뺀다 (#658, 통합 부하 c13에서 커널 CPU 19% -> 15%).
+# 포트 매핑이 없으므로 앱이 PORT로 직접 연다. 옛 컨테이너를 지운 뒤 새로 띄우므로 포트가 겹치지 않는다.
 run_container() {
-  docker run -d --name "$NAME" --restart unless-stopped \
-    --env-file "$ENV_FILE" -p "${PORT}:8080" "$1" >/dev/null
+  docker run -d --name "$NAME" --restart unless-stopped --network host \
+    --env-file "$ENV_FILE" -e "SERVER_PORT=${PORT}" "$1" >/dev/null
 }
 
 wait_healthy() {
