@@ -17,5 +17,7 @@ public enum CreditTransactionType {
     /** 충전 환불 요청: 보유 − */
     REFUND,
     /** 환불 PG 거절 복구: 보유 + */
-    REFUND_REVERT
+    REFUND_REVERT,
+    /** 주최자 모의 출금: 보유 − */
+    WITHDRAW
 }

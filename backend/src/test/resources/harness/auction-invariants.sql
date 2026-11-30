@@ -119,6 +119,32 @@ LEFT JOIN credit_transactions r
           SUBSTRING_INDEX(v.operation_key, ':', -1))
 WHERE v.transaction_type = 'REFUND_REVERT' AND r.credit_transaction_id IS NULL;
 
+-- name: INV-AU-20 모의 출금과 WITHDRAW 내역은 금액·지갑 주인이 일치한다
+SELECT w.credit_withdrawal_id
+FROM credit_withdrawals w
+LEFT JOIN credit_transactions t
+       ON t.transaction_type = 'WITHDRAW'
+      AND t.operation_key = CONCAT('WITHDRAW:', w.credit_withdrawal_id)
+LEFT JOIN credit_wallets cw ON cw.credit_wallet_id = t.credit_wallet_id
+GROUP BY w.credit_withdrawal_id, w.user_id, w.amount
+HAVING COUNT(t.credit_transaction_id) <> 1
+    OR MAX(t.balance_delta) <> -w.amount
+    OR MAX(t.reserved_delta) <> 0
+    OR MAX(t.credit_hold_id) IS NOT NULL
+    OR MAX(cw.user_id) <> w.user_id
+UNION
+SELECT t.credit_transaction_id
+FROM credit_transactions t
+LEFT JOIN credit_withdrawals w
+       ON t.operation_key = CONCAT('WITHDRAW:', w.credit_withdrawal_id)
+LEFT JOIN credit_wallets cw ON cw.credit_wallet_id = t.credit_wallet_id
+WHERE t.transaction_type = 'WITHDRAW'
+  AND (w.credit_withdrawal_id IS NULL
+       OR w.user_id <> cw.user_id
+       OR t.balance_delta <> -w.amount
+       OR t.reserved_delta <> 0
+       OR t.credit_hold_id IS NOT NULL);
+
 -- name: INV-AU-18 판매자 지급과 배포 후 SOLD 결과는 일치하고 SALE 내역은 유효한 결과에만 있다
 SELECT r.auction_id
 FROM auction_results r

@@ -27,6 +27,7 @@ class AuctionSchemaConstraintTest {
     Long bidderId;
 
     @BeforeEach void setUp() {
+        jdbc.update("DELETE FROM credit_withdrawals");
         jdbc.update("DELETE FROM credit_transactions");
         jdbc.update("DELETE FROM credit_holds");
         jdbc.update("DELETE FROM credit_wallets");
@@ -149,7 +150,7 @@ class AuctionSchemaConstraintTest {
 
     @Test void 크레딧_내역_종류는_정해진_값만_허용한다() {
         Long walletId = wallet(10000, 0);
-        for (String allowed : new String[] {"GRANT", "HOLD", "RELEASE", "CAPTURE", "CHARGE", "SALE", "REFUND", "REFUND_REVERT"}) {
+        for (String allowed : new String[] {"GRANT", "HOLD", "RELEASE", "CAPTURE", "CHARGE", "SALE", "REFUND", "REFUND_REVERT", "WITHDRAW"}) {
             jdbc.update("""
                 INSERT INTO credit_transactions (credit_wallet_id, transaction_type, balance_delta, reserved_delta,
                     balance_after, reserved_after, operation_key, created_at)
@@ -162,6 +163,23 @@ class AuctionSchemaConstraintTest {
             VALUES (?, 'NOT_A_TYPE', 0, 0, 10000, 0, 'TYPE:NOT_A_TYPE', ?)
             """, walletId, T))
             .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_credit_transactions_type");
+    }
+
+    @Test void 모의_출금은_최소_금액과_회원별_요청_키를_검증한다() {
+        jdbc.update("""
+            INSERT INTO credit_withdrawals (user_id, amount, request_key, created_at)
+            VALUES (?, 1000, 'withdraw-schema', ?)
+            """, bidderId, T);
+        assertThatThrownBy(() -> jdbc.update("""
+            INSERT INTO credit_withdrawals (user_id, amount, request_key, created_at)
+            VALUES (?, 999, 'withdraw-low', ?)
+            """, bidderId, T)).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("ck_credit_withdrawals_amount");
+        assertThatThrownBy(() -> jdbc.update("""
+            INSERT INTO credit_withdrawals (user_id, amount, request_key, created_at)
+            VALUES (?, 1000, 'withdraw-schema', ?)
+            """, bidderId, T)).isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("uk_credit_withdrawals_user_request_key");
     }
 
     @Test void 충전_환불_시도_상태는_정해진_조합만_허용하고_기본값은_0이다() {

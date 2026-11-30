@@ -41,6 +41,7 @@ Codex는 레포 루트에서 실행하면 이 파일을 자동으로 읽지 않�
 - **L-04** UNIQUE 위반을 잡아 "기존 행을 돌려주는" 코드는 그 저장과 같은 트랜잭션 안에 두지 않는다. 저장이 실패한 트랜잭션은 롤백 전용이 돼서, 기존 행을 읽어 정상 응답해도 커밋에서 500이 난다. 저장을 끝낸 뒤 새 조회로 읽는다 (#316, `CreditChargeService.create`, `CreditChargeApiTest` 같은 요청 키 동시 요청). 입찰처럼 위반을 409로 바꿔 던지기만 하면 같은 트랜잭션이어도 된다.
 - **L-05** SSE 연결은 heartbeat와 컨테이너 오류 콜백이 서로 다른 스레드에서 함께 뺄 수 있다. 누가 뺐는지(`remove()`의 반환값)로 지표를 세면 경쟁에 따라 값이 달라진다. 무엇을 감지했는지로 센다 (#530, `AuctionStreams.heartbeat`, `AuctionStreamLimitTest`).
 - **L-06** 지갑은 `CreditWalletService.lockWallet`처럼 PK로 잠근다. `user_id` 조건으로 `FOR UPDATE`하거나 있는 지갑에 UPSERT하면 보조 인덱스 → PK 순서로 잠겨, PK부터 잠근 종료·입찰과 교착된다. 동시성 테스트에서 교착을 재시도로 넘기지 않는다 (#623, `CreditChargeRefundTest`).
+- **L-07** 있을지 모르는 행을 `FOR UPDATE`로 찾은 뒤 INSERT하지 않는다. 없는 행을 찾으면 빈 구간이 잠겨, 다른 회원의 같은 처리와 교착된다. 먼저 INSERT하고 UNIQUE 위반을 처리한다 (#624, `CreditWithdrawalApiTest` 여러 회원 동시 출금).
 
 ## 테스트
 

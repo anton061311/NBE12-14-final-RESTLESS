@@ -96,6 +96,16 @@ public class CreditWallet {
         return true;
     }
 
+    /** 사용 가능 크레딧을 모의 출금한다. */
+    public void withdraw(long amount, Instant now) {
+        requirePositive(amount);
+        if (availableAmount() < amount) {
+            throw new BusinessException(ErrorCode.CREDIT_INSUFFICIENT);
+        }
+        balanceAmount -= amount;
+        touch(now);
+    }
+
     private void touch(Instant now) {
         updatedAt = Objects.requireNonNull(now);
     }

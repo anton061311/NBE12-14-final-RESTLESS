@@ -36,7 +36,7 @@
 | GET | `/api/me/wallet` | 보유, 묶인, 사용 가능 크레딧 | 구현 |
 | POST | `/api/me/credit-charges` | 크레딧 충전 주문 생성. 결제는 공통 결제 API로 한다. `Idempotency-Key` 헤더 필수 | 구현 |
 | GET | `/api/me/credit-charges?page=&size=` | 구매 내역 (충전과 환불) | 구현 |
-| POST | `/api/me/credit-withdrawals` | 모의 출금. ORGANIZER, ADMIN. `Idempotency-Key` 헤더 필수 | 미구현 |
+| POST | `/api/me/credit-withdrawals` | 모의 출금. ORGANIZER, ADMIN. `Idempotency-Key` 헤더 필수 | 구현 |
 
 종료된 경매(`CLOSED`)에서 낙찰되지 못한 입찰은 `OUTBID`다. 화면은 이를 "낙찰 실패"로 표시한다.
 
@@ -137,7 +137,7 @@ Idempotency-Key: ...
 | 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = CHARGE_NOT_REFUNDABLE`) | 환불할 수 있는 충전 주문이 아님 |
 | 409 `PAYMENT_REFUND_REJECTED` | PG 최종 거절. 크레딧은 복구됐다. 다시 요청할 때는 새 `Idempotency-Key`를 쓴다 |
 
-### 모의 출금 (DECIDED, 미구현)
+### 모의 출금
 
 실제 송금은 없다. 사용 가능 크레딧만 차감한다.
 

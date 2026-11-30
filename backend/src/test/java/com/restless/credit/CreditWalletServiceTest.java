@@ -48,6 +48,7 @@ class CreditWalletServiceTest {
 
     @BeforeEach void setUp() {
         tx = new TransactionTemplate(transactionManager);
+        jdbc.update("DELETE FROM credit_withdrawals");
         jdbc.update("DELETE FROM credit_transactions");
         jdbc.update("DELETE FROM credit_holds");
         jdbc.update("DELETE FROM credit_wallets");

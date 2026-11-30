@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -116,12 +117,23 @@ public class CreditWalletService {
     }
 
     /** 지갑 ID를 먼저 확인해 모든 변경 경로가 PK 기준으로 잠그도록 한다. */
-    private java.util.Optional<CreditWallet> lockWallet(Long userId) {
+    private Optional<CreditWallet> lockWallet(Long userId) {
         var ids = wallets.findIdsByUserIdIn(Set.of(userId));
         if (!ids.isEmpty()) {
             return wallets.findByIdForUpdate(ids.get(0));
         }
         return wallets.findByUserIdForUpdate(userId);
+    }
+
+    /** 모의 출금액을 차감하고 WITHDRAW 원장을 기록한다. 출금 행과 같은 트랜잭션에서 호출한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long withdraw(Long userId, Long withdrawalId, long amount, Instant now) {
+        CreditWallet wallet = lockWallet(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CREDIT_INSUFFICIENT));
+        wallet.withdraw(amount, now);
+        transactions.save(CreditTransaction.record(wallet, null, CreditTransactionType.WITHDRAW,
+                -amount, 0, "WITHDRAW:" + withdrawalId, now));
+        return wallet.availableAmount();
     }
 
     /** 존재 확인 뒤 지갑이 없을 때만 만든다. 경쟁 생성은 UNIQUE(user_id)로 직렬화된다. */

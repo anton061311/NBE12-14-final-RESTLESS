@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/application/`, `backend/src/main/java/com/restless/credit/application/`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 TX-AU-6 추가), 2026-11-30 (TX-AU-4 낙찰 대금 지급 #622, TX-AU-7 환불과 지갑 잠금 규칙 #623)
+> 마지막 확인: 2026-11-21 (#316 크레딧 충전 TX-AU-6 추가), 2026-11-30 (TX-AU-4 낙찰 대금 지급 #622, TX-AU-7 환불과 지갑 잠금 규칙 #623, TX-AU-8 출금 #624)
 
 ## 공통 규칙
 
@@ -150,21 +150,25 @@
 
 상태가 맞지 않는 `onRefunded`는 예외를 던지지 않고 오류 로그와 메트릭으로 남긴다. PG 취소는 이미 끝났기 때문이다.
 
+## TX-AU-8. 모의 출금 (#624)
+
+잠금 순서: 출금 행(새로 저장) → 지갑 행. PG를 부르지 않는다.
+
+1. 같은 회원·같은 요청 키의 출금이 있으면 금액을 비교해 돌려준다 (다르면 `IDEMPOTENCY_KEY_CONFLICT`)
+2. `credit_withdrawals`를 먼저 저장한다. 같은 키가 동시에 오면 `UNIQUE(user_id, request_key)`에서 줄을 선다
+3. 지갑 행 `FOR UPDATE`, 사용 가능액 확인. 부족하거나 지갑이 없으면 `CREDIT_INSUFFICIENT`로 출금 행까지 롤백
+4. `balance −= 금액`, 내역 `WITHDRAW`
+5. UNIQUE에 막힌 요청은 롤백된 뒤 새 조회로 1번처럼 돌려준다 (L-04)
+
+같은 키를 `FOR UPDATE`로 찾지 않는다. 없는 행을 잠그면 빈 구간이 잠겨, 서로 다른 회원의 출금이 교착된다 (L-07).
+
 ## 2차 추가 트랜잭션 (DECIDED 2026-11-30, 미구현)
 
 정책은 [policy.md](policy.md) 7.2~7.6절. 아래 잠금 순서는 모두 지갑 행이 마지막이라 기존 순서와 순환하지 않는다.
 
 | 트랜잭션 | 잠금 순서 |
 |---|---|
-| TX-AU-8 모의 출금 | 지갑 행 |
 | TX-AU-9 탈퇴 소멸 | 지갑 행 |
-
-### TX-AU-8. 모의 출금
-
-1. 같은 회원·같은 요청 키의 출금이 있으면 금액을 비교해 돌려준다 (다르면 `IDEMPOTENCY_KEY_CONFLICT`)
-2. 지갑 행 `FOR UPDATE`, 사용 가능액 확인. 부족하면 `CREDIT_INSUFFICIENT`
-3. `credit_withdrawals` 저장, `balance −= 금액`, 내역 `WITHDRAW`
-4. 같은 키가 동시에 와 UNIQUE에 막히면, 롤백된 뒤 새 조회로 1번처럼 돌려준다 (L-04)
 
 ### TX-AU-9. 탈퇴 제한과 소멸
 

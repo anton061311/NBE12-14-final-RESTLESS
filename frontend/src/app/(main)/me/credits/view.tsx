@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { won } from "@/lib/format";
 import { openTossPayment } from "@/lib/toss";
 import type { CreditCharge, PreparedPayment, WalletView } from "@/lib/types";
@@ -14,6 +15,7 @@ const newKey = () => crypto.randomUUID();
 
 export default function CreditsView() {
   const toast = useToast();
+  const { profile } = useAuth();
   const wallet = useLoad(() => api<WalletView>("/api/me/wallet"));
   const [rawAmount, setRawAmount] = useState("50000");
   const [busy, setBusy] = useState(false);
@@ -21,6 +23,11 @@ export default function CreditsView() {
   const [review, setReview] = useState(false);
   const [chargeKey, setChargeKey] = useState(() => newKey());
   const [keyAmount, setKeyAmount] = useState<number | null>(50_000);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [withdrawKey, setWithdrawKey] = useState(() => newKey());
+  const [withdrawRetryable, setWithdrawRetryable] = useState(false);
+  const withdrawalInFlight = useRef(false);
 
   const amount = /^\d+$/.test(rawAmount) ? Number(rawAmount) : NaN;
   const amountError = !rawAmount.trim()
@@ -32,6 +39,56 @@ export default function CreditsView() {
         : amount % 1_000 !== 0
           ? "1,000원 단위로 입력해 주세요."
           : "";
+
+  const parsedWithdrawal = /^\d+$/.test(withdrawAmount) ? Number(withdrawAmount) : NaN;
+  const withdrawalError = !withdrawAmount.trim()
+    ? "출금 금액을 입력해 주세요."
+    : !Number.isSafeInteger(parsedWithdrawal)
+      ? "금액은 정수로 입력해 주세요."
+      : parsedWithdrawal < 1_000
+        ? "1,000 크레딧 이상 입력해 주세요."
+      : !withdrawRetryable && parsedWithdrawal > (wallet.data?.availableAmount ?? 0)
+          ? "사용 가능한 크레딧보다 큰 금액이에요."
+          : "";
+
+  const updateWithdrawalAmount = (value: string) => {
+    setWithdrawAmount(value);
+    setWithdrawKey(newKey());
+    setWithdrawRetryable(false);
+  };
+
+  const withdraw = async () => {
+    if (withdrawalInFlight.current || withdrawBusy || withdrawalError) return;
+    if (!window.confirm(`${won(parsedWithdrawal)} 크레딧을 모의 출금할까요? 실제 송금은 발생하지 않습니다.`)) return;
+    withdrawalInFlight.current = true;
+    setWithdrawBusy(true);
+    try {
+      await api<{ withdrawalId: number; amount: number; createdAt: string; availableAmount: number }>(
+        "/api/me/credit-withdrawals",
+        { method: "POST", idempotent: withdrawKey, body: { amount: parsedWithdrawal } },
+      );
+      toast("모의 출금이 처리됐어요. 실제 송금은 발생하지 않았습니다.", "ok");
+      setWithdrawAmount("");
+      setWithdrawKey(newKey());
+      setWithdrawRetryable(false);
+    } catch (error) {
+      const apiError = error as ApiError;
+      if (apiError.isUnavailable) setWithdrawRetryable(true);
+      else {
+        setWithdrawKey(newKey());
+        setWithdrawRetryable(false);
+      }
+      toast(apiError.code === "CREDIT_INSUFFICIENT"
+        ? "사용 가능한 크레딧이 부족해요. 지갑을 다시 확인해 주세요."
+        : apiError.isUnavailable
+          ? "응답을 확인하지 못했어요. 같은 요청으로 다시 확인할 수 있어요."
+          : apiError.message, "err");
+    } finally {
+      withdrawalInFlight.current = false;
+      setWithdrawBusy(false);
+      void wallet.reload().catch(() => undefined);
+    }
+  };
 
   const updateAmount = (value: string) => {
     setRawAmount(value);
@@ -194,6 +251,26 @@ export default function CreditsView() {
           <button className="fq-btn is-hot is-block fq-big" disabled={busy || !!amountError} onClick={pay}>
             {busy ? "결제 준비 중…" : `${amountError ? "금액을 확인해 주세요" : won(amount)} 결제하기`}
           </button>
+          {profile && (profile.role === "ORGANIZER" || profile.role === "ADMIN") ? (
+            <section className="fq-card is-pad" style={{ marginTop: 24 }}>
+              <span className="fq-eyebrow">주최자 지갑</span>
+              <h3>모의 출금 (실제 송금 없음)</h3>
+              <p className="fq-muted">사용 가능한 크레딧을 차감해 출금 내역에 기록합니다.</p>
+              <div className="fq-field">
+                <label htmlFor="withdraw-amount">출금 금액</label>
+                <input id="withdraw-amount" className="fq-input" inputMode="numeric" value={withdrawAmount}
+                  aria-invalid={!!withdrawAmount && !!withdrawalError} aria-describedby="withdraw-amount-error"
+                  onChange={(event) => updateWithdrawalAmount(event.target.value)} />
+                {withdrawAmount && withdrawalError ? <p id="withdraw-amount-error" className="fq-err" role="alert">{withdrawalError}</p> : null}
+              </div>
+              <div className="fq-row" style={{ marginTop: 14 }}>
+                <button type="button" className="fq-btn is-sm is-ghost"
+                  onClick={() => updateWithdrawalAmount(String(wallet.data?.availableAmount ?? 0))}>전액</button>
+                <button type="button" className="fq-btn is-sm is-hot" disabled={withdrawBusy || !!withdrawalError}
+                  onClick={() => void withdraw()}>{withdrawBusy ? "처리 중…" : "모의 출금"}</button>
+              </div>
+            </section>
+          ) : null}
         </section>
       )}
     </div>

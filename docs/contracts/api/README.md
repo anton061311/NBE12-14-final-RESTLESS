@@ -166,7 +166,7 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 | 경매 | GET | `/api/me/bids` | 로그인 | 구현 | [auction.md](auction.md) |
 | 크레딧 | GET | `/api/me/wallet` | 로그인 | 구현 | [auction.md](auction.md) |
 | 크레딧 | GET | `/api/me/credit-charges` | 로그인 | 구현 | [auction.md](auction.md#구매-내역과-환불) |
-| 크레딧 | POST | `/api/me/credit-withdrawals` | ORGANIZER, ADMIN | 미구현 | [auction.md](auction.md#모의-출금-decided-미구현) |
+| 크레딧 | POST | `/api/me/credit-withdrawals` | ORGANIZER, ADMIN | 구현 | [auction.md](auction.md#모의-출금) |
 | 알림 | GET | `/api/me/notifications` | 로그인 | 미구현 | [notification.md](notification.md) |
 | 알림 | GET | `/api/me/notifications/unread-count` | 로그인 | 미구현 | [notification.md](notification.md) |
 | 알림 | POST | `/api/me/notifications/{notificationId}/read` | 로그인 | 미구현 | [notification.md](notification.md) |
