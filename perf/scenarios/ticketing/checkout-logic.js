@@ -8,7 +8,8 @@ function json(res) { try { return res.json(); } catch (_) { return null; } }
 export function runCheckout(data, context) {
   const { base, users, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset, arrival, arrivalRate, arrivalLag, pageEntry,
     pageEntryLatency, holdAttempts, holdCompleted, holdLatency, checkoutLatency, prepareLatency, journeyLatency,
-    checkoutCompleted, prepareCompleted } = context;
+    checkoutCompleted, prepareCompleted, seatCheck } = context;
+  const light = seatCheck === 'light';
   const n = exec.scenario.iterationInTest;
   const user = users[n];
   // 여러 회차면 사용자를 회차에 번갈아 나눈다(common.js setup과 같은 규칙).
@@ -21,13 +22,16 @@ export function runCheckout(data, context) {
     startOffset.add(Date.now() - origin, { phase: 'entry' });
     const pageStart = Date.now();
     const [seats, availability] = http.batch([
-      ['GET', `${base}/api/performances/${performanceId}/seats`, null, { headers: seatHeaders(user), tags: { name: 'GET seats', phase: 'entry' } }],
+      ['GET', `${base}/api/performances/${performanceId}/seats`, null, { headers: seatHeaders(user), tags: { name: 'GET seats', phase: 'entry' }, ...(light ? { responseType: 'none' } : {}) }],
       ['GET', `${base}/api/performances/${performanceId}/booking-availability`, null, { headers: headers(user), tags: { name: 'GET booking availability', phase: 'entry' } }],
     ]);
     // page와 같게 두 응답을 받은 직후의 시간을 잰다. 파싱·검증 시간은 넣지 않는다.
     const pageElapsed = Date.now() - pageStart;
-    const seatList = seats.status === 200 ? json(seats) : null;
-    const seatsOk = Array.isArray(seatList) && seatList.length === target.seatCount && encodingMatches(seats);
+    // light: 본문을 받지 않고 길이만 본다. 큰 회차(1만 석)는 사용자마다 좌석 목록을 풀면 부하 발생기가 먼저 막힌다.
+    const seatList = light || seats.status !== 200 ? null : json(seats);
+    const seatsOk = seats.status === 200 && encodingMatches(seats) && (light
+      ? Number(seats.headers['Content-Length'] || 0) * 2 >= data.seatBodyLength
+      : Array.isArray(seatList) && seatList.length === target.seatCount);
     const body = availability.status === 200 ? json(availability) : null;
     const availabilityOk = !!body && ['maximum', 'confirmed', 'reserved', 'remaining'].every(key => Number.isInteger(body[key]))
       && Object.prototype.hasOwnProperty.call(body, 'activeReservation');

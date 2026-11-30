@@ -82,7 +82,7 @@ if (!Number.isSafeInteger(reloadCount) || reloadCount < 0 || reloadCount > 100) 
 const reloadInterval = positive('RELOAD_INTERVAL_SECONDS', 5);
 if (reloadCount && mode !== 'page') throw new Error('RELOAD_COUNT is supported for page');
 if (reloadCount && refreshCount) throw new Error('RELOAD_COUNT cannot be combined with REFRESH_COUNT');
-if (seatCheck === 'light' && (refreshCount || !['poll', 'page', 'mixed', 'queue'].includes(mode))) throw new Error('SEAT_CHECK=light is supported for simultaneous, page, mixed and queue without REFRESH_COUNT');
+if (seatCheck === 'light' && (refreshCount || !['poll', 'page', 'mixed', 'queue', 'checkout'].includes(mode))) throw new Error('SEAT_CHECK=light is supported for simultaneous, page, mixed, queue and checkout without REFRESH_COUNT');
 // 진입 방식은 화면 진입(page, mixed 조회자)에만 적용한다. 좌석 조회(poll)와 선점 시나리오는 항상 동시 출발한다.
 const entry = mode === 'page' || mode === 'mixed' ? (fixedEntry || __ENV.POLL_ENTRY || 'spread') : 'simultaneous';
 if (!['spread', 'simultaneous'].includes(entry)) throw new Error('POLL_ENTRY must be spread or simultaneous');
@@ -324,7 +324,7 @@ function run(data) {
   if (mode === 'checkout') {
     return runCheckout(data, { base: userBase, users: activeUsers, runId, origin, headers, seatHeaders, encodingMatches, count, startOffset, arrival, arrivalRate, arrivalLag,
       pageEntry: checkoutPageEntry, pageEntryLatency, holdAttempts, holdCompleted, holdLatency, checkoutLatency, prepareLatency, journeyLatency,
-      checkoutCompleted, prepareCompleted });
+      checkoutCompleted, prepareCompleted, seatCheck });
   }
   return runHold(data, { base: userBase, performanceId, users: activeUsers, mode, participants, holdParticipants, entry, origin, mixedHold, hotSeats, runId, headers, holdAttempts, holdCompleted, replayCompleted, holdErrors, count, holdLatency, startOffset, arrival, arrivalRate, arrivalLag, arrivalIndex, holdOrdinal });
 }
