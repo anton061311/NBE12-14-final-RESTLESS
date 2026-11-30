@@ -39,7 +39,7 @@ class DropQueueConcurrencyFilterTest {
     private static final String ME = "/api/drops/1/queue/me";
     private static final RateLimitProperties.Rule RULE = new RateLimitProperties.Rule(5, Duration.ofSeconds(10));
     private static final RateLimitProperties LIMITS = new RateLimitProperties(true, 100, Duration.ofMinutes(2),
-            RULE, RULE, RULE, RULE, new RateLimitProperties.Rule(5, Duration.ofSeconds(1)));
+            RULE, RULE, RULE, RULE, new RateLimitProperties.Rule(5, Duration.ofSeconds(1)), RULE);
     private static final Instant NOW = Instant.parse("2026-11-26T05:00:00Z");
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final DropQueueConcurrencyLimiter limiter = new DropQueueConcurrencyLimiter(1, 1, 3, 1, LIMITS, registry);

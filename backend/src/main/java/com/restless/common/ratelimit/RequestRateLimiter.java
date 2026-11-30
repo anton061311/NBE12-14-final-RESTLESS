@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class RequestRateLimiter {
-    enum RuleName { LOGIN, SIGNUP, REFRESH, QUEUE_ENTRY, QUEUE_STATUS }
+    enum RuleName { LOGIN, SIGNUP, REFRESH, QUEUE_ENTRY, QUEUE_STATUS, TICKET_QUEUE_ENTRY }
 
     private final Clock clock;
     private final RateLimitProperties properties;
@@ -71,6 +71,7 @@ public class RequestRateLimiter {
             case REFRESH -> properties.refresh();
             case QUEUE_ENTRY -> properties.queueEntry();
             case QUEUE_STATUS -> properties.queueStatus();
+            case TICKET_QUEUE_ENTRY -> properties.ticketQueueEntry();
         };
     }
 

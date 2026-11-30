@@ -60,6 +60,9 @@ restless:
     queue-status:
       limit: 5
       window: 1s
+    ticket-queue-entry:
+      limit: 5
+      window: 10s
   drop:
     inventory:
       # ADR-0005: stock buckets per new SKU, min(this, total). 1..16, read only at creation.

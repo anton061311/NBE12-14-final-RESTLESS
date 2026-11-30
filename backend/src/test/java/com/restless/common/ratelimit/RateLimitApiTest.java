@@ -57,7 +57,9 @@ class RateLimitApiTest {
                 Map.entry("restless.ratelimit.queue-entry.limit", "2"),
                 Map.entry("restless.ratelimit.queue-entry.window", "10s"),
                 Map.entry("restless.ratelimit.queue-status.limit", "2"),
-                Map.entry("restless.ratelimit.queue-status.window", "1s")));
+                Map.entry("restless.ratelimit.queue-status.window", "1s"),
+                Map.entry("restless.ratelimit.ticket-queue-entry.limit", "2"),
+                Map.entry("restless.ratelimit.ticket-queue-entry.window", "10s")));
         values.putAll(overrides);
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
@@ -98,6 +100,24 @@ class RateLimitApiTest {
             call(method, "/api/drops/1/queue/" + suffix, "2", "10.0.0.1").andExpect(status().isOk());
         }
         assertThat(context.getBean(Endpoints.class).calls.get()).isEqualTo(6);
+    }
+
+    @Test
+    void ticketEntryLimitIsPerUserAndPerformanceAndIndependentOfDropEntry() throws Exception {
+        start(Map.of());
+        String ticket = "/api/performances/1/queue";
+        String drop = "/api/drops/1/queue/entries";
+        call(HttpMethod.POST, ticket, "1", "ip").andExpect(status().isOk());
+        call(HttpMethod.POST, ticket, "1", "ip").andExpect(status().isOk());
+        call(HttpMethod.POST, ticket, "1", "ip").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(header().string("Retry-After", "10"));
+        call(HttpMethod.POST, ticket, "2", "ip").andExpect(status().isOk());
+        call(HttpMethod.POST, "/api/performances/2/queue", "1", "ip").andExpect(status().isOk());
+        call(HttpMethod.POST, "/api/performances/01/queue", "1", "ip").andExpect(status().isTooManyRequests());
+        call(HttpMethod.POST, drop, "1", "ip").andExpect(status().isOk());
+        context.getBean(MutableClock.class).advanceMillis(10_000);
+        call(HttpMethod.POST, ticket, "1", "ip").andExpect(status().isOk());
     }
 
     @Test
@@ -160,6 +180,7 @@ class RateLimitApiTest {
         for (int i = 0; i < 12; i++) {
             call(HttpMethod.POST, "/api/auth/login", null, "ip").andExpect(status().isOk());
             call(HttpMethod.GET, "/api/drops/1/queue/me", "1", "ip").andExpect(status().isOk());
+            call(HttpMethod.POST, "/api/performances/1/queue", "1", "ip").andExpect(status().isOk());
         }
     }
 
@@ -181,21 +202,22 @@ class RateLimitApiTest {
     }
 
     @Test
-    void applicationYamlDefinesEnabledDefaultsAndAllFiveLimits() throws Exception {
+    void applicationYamlDefinesEnabledDefaultsAndAllLimits() throws Exception {
         var source = new org.springframework.boot.env.YamlPropertySourceLoader()
                 .load("application", new org.springframework.core.io.ClassPathResource("application.yml")).getFirst();
         Map<String, Object> defaults = new HashMap<>();
         for (String name : new String[]{"enabled", "maximum-size", "expire-after-access",
                 "login.limit", "login.window", "signup.limit", "signup.window", "refresh.limit", "refresh.window",
-                "queue-entry.limit", "queue-entry.window", "queue-status.limit", "queue-status.window"}) {
+                "queue-entry.limit", "queue-entry.window", "queue-status.limit", "queue-status.window",
+                "ticket-queue-entry.limit", "ticket-queue-entry.window"}) {
             String key = "restless.ratelimit." + name;
             defaults.put(key, source.getProperty(key));
         }
         assertThat(defaults.get("restless.ratelimit.enabled")).isEqualTo(true);
         start(defaults);
         String[] paths = {"/api/auth/login", "/api/auth/signup", "/api/auth/refresh",
-                "/api/drops/1/queue/entries", "/api/drops/1/queue/me"};
-        int[] limits = {20, 10, 30, 5, 5};
+                "/api/drops/1/queue/entries", "/api/drops/1/queue/me", "/api/performances/1/queue"};
+        int[] limits = {20, 10, 30, 5, 5, 5};
         for (int route = 0; route < paths.length; route++) {
             HttpMethod method = route == 4 ? HttpMethod.GET : HttpMethod.POST;
             String user = route >= 3 ? "1" : null;
@@ -247,7 +269,7 @@ class RateLimitApiTest {
     static class Endpoints {
         final AtomicInteger calls = new AtomicInteger();
         @RequestMapping({"/api/auth/login", "/api/auth/signup", "/api/auth/refresh", "/api/auth/logout",
-                "/api/drops/{dropId}/queue/entries",
+                "/api/drops/{dropId}/queue/entries", "/api/performances/{performanceId}/queue",
                 "/api/payments", "/api/drops/{dropId}/reservations",
                 "/api/drops/{dropId}/reservations/{reservationId}/cancel", "/api/auth/login/extra",
                 "/api/drops/{dropId}"})

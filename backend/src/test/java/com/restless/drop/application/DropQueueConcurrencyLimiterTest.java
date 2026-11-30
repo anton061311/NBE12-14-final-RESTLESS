@@ -16,7 +16,7 @@ class DropQueueConcurrencyLimiterTest {
 
     private static final RateLimitProperties.Rule RULE = new RateLimitProperties.Rule(5, Duration.ofSeconds(10));
     private static RateLimitProperties rateLimits(RateLimitProperties.Rule entry, RateLimitProperties.Rule status) {
-        return new RateLimitProperties(true, 100, Duration.ofMinutes(2), RULE, RULE, RULE, entry, status);
+        return new RateLimitProperties(true, 100, Duration.ofMinutes(2), RULE, RULE, RULE, entry, status, RULE);
     }
     private static final RateLimitProperties DEFAULT_LIMITS =
             rateLimits(RULE, new RateLimitProperties.Rule(5, Duration.ofSeconds(1)));
