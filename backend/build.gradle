@@ -27,9 +27,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'com.github.ben-manes.caffeine:caffeine'
-    // 티켓팅 대기열 실험 (ADR-0010). restless.ticketing.queue.enabled=true일 때만 연결한다.
-    // 드롭 Redis 실험(ADR-0006)과 같이 스타터를 쓰지 않는다. 자동 설정이 health와 기동을 바꾸지 않게 한다.
-    implementation 'io.lettuce:lettuce-core'
     implementation 'org.flywaydb:flyway-mysql'
     runtimeOnly 'com.mysql:mysql-connector-j'
     // 부하 테스트 지표. perf 프로필에서만 /actuator/prometheus를 연다 (application-perf.yml)

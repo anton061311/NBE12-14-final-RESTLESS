@@ -69,7 +69,5 @@ restless:
     queue:
       # 대기열 켬/끔 A/B는 같은 이미지에서 이 값만 바꿔 잰다 (ADR-0010).
       enabled: ${TICKETING_QUEUE_ENABLED:false}
-      redis:
-        url: ${TICKETING_QUEUE_REDIS_URL:}
       signing-key: ${TICKETING_QUEUE_SIGNING_KEY:}
-      admit-rate-per-second: ${TICKETING_QUEUE_ADMIT_RATE:200}
+      admit-rate-per-server: ${TICKETING_QUEUE_ADMIT_RATE_PER_SERVER:50}

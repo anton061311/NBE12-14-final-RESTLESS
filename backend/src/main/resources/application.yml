@@ -98,27 +98,20 @@ restless:
   ticketing:
     queue:
       # 예매 오픈 대기열 실험 (ADR-0010). 기본은 꺼짐이고 꺼져 있으면 좌석 조회·선점 동작이 지금과 같다.
-      # 켜면 redis.url(예: redis://host:6379)에 기동 때 연결하고, 주소가 비었거나 연결할 수 없으면 기동이 실패한다.
+      # 번호표는 서버마다 메모리에서 준다. 새 인프라(Redis)와 DB를 쓰지 않는다.
       enabled: false
-      redis:
-        url: ""
-        # 명령 제한 시간. 넘으면 503 TICKET_QUEUE_UNAVAILABLE이다.
-        timeout: 500ms
       # 대기표·입장권 서명 키(32바이트 이상). 켜면 필수다. 모든 서버가 같은 값을 써야 한다.
       signing-key: ""
-      # 모든 서버 합계 초당 입장 인원 R. 서버 수와 1명 비용으로 정한다(ADR-0010 Q3).
-      admit-rate-per-second: 200
-      # 앞서 나가기 여유분 B = R x burst-seconds 명.
+      # 서버 한 대의 초당 입장 인원. 모든 서버 합계 R = 이 값 x 서버 수 (ADR-0010 Q3). 모든 서버가 같은 값을 써야 한다.
+      admit-rate-per-server: 50
+      # 앞서 나가기 여유분 B = admit-rate-per-server x burst-seconds 명(서버마다).
       burst-seconds: 1
-      # 사용자당 아직 차례가 안 온 번호 상한 N.
+      # 한 서버에서 사용자당 아직 차례가 안 온 번호 상한.
       max-live-numbers: 2
+      # 입장권은 차례가 온 시각부터 이 시간 동안 유효하다.
       pass-ttl: 15m
-      # Redis 키를 남겨 둘 시간. 입장권 만료 뒤 같은 번호 재발급을 막으려면 예매 기간보다 길어야 한다.
+      # 회차별 번호표·사용자 번호를 메모리에 남겨 둘 시간(마지막 진입 기준).
       record-ttl: 2d
-      concurrency:
-        # 서버 한 대에서 Redis를 부르는 진입·입장권 발급의 동시 처리 상한. 넘으면 503 TICKET_QUEUE_BUSY.
-        redis-max: 64
-        retry-after-seconds: 1
   payment:
     reconcile:
       enabled: ${PAYMENT_RECONCILE_ENABLED:true}

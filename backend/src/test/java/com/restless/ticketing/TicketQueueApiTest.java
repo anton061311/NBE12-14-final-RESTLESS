@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.restless.TestcontainersConfiguration;
 import com.restless.concert.application.ConcertQueryService;
 import com.restless.concert.application.dto.BookingPerformance;
-import com.restless.ticketing.infrastructure.TicketQueueRedisContainer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -21,8 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -37,7 +34,7 @@ class TicketQueueApiTest {
             "spring.docker.compose.enabled=false",
             "restless.ticketing.queue.enabled=true",
             "restless.ticketing.queue.signing-key=api-test-signing-key-api-test-signing-key",
-            "restless.ticketing.queue.admit-rate-per-second=1",
+            "restless.ticketing.queue.admit-rate-per-server=1",
             "restless.ticketing.queue.burst-seconds=1"
     })
     @AutoConfigureMockMvc
@@ -47,15 +44,10 @@ class TicketQueueApiTest {
         // 실제 조회는 그대로 두고, 대기열이 보는 회차 정보만 정한다. 좌석 API는 없는 회차라 입장권을 통과하면 404다.
         @MockitoSpyBean ConcertQueryService concerts;
 
-        @DynamicPropertySource
-        static void redis(DynamicPropertyRegistry registry) {
-            registry.add("restless.ticketing.queue.redis.url", TicketQueueRedisContainer::url);
-        }
-
         @Test
         @DisplayName("로그인 회원은 진입해 바로 입장권을 받거나 대기표를 받고, 대기표 헤더로 순번을 조회한다")
         void enterAndPoll() throws Exception {
-            long performance = System.nanoTime() % 1_000_000 + 1_000; // 다른 테스트와 Redis 키가 겹치지 않게
+            long performance = System.nanoTime() % 1_000_000 + 1_000; // 다른 테스트와 번호표가 겹치지 않게
             openBooking(performance);
 
             mockMvc.perform(post(ENTER, performance).with(jwt().jwt(t -> t.subject("1"))))
@@ -69,6 +61,7 @@ class TicketQueueApiTest {
                     .andExpect(jsonPath("$.status").value("WAITING"))
                     .andExpect(jsonPath("$.number").value(2))
                     .andExpect(jsonPath("$.ahead").value(1))
+                    .andExpect(jsonPath("$.admitAt").isString())
                     .andExpect(jsonPath("$.pollAfterMs").value(1000))
                     .andReturn().getResponse().getContentAsString();
             String ticket = com.jayway.jsonpath.JsonPath.read(body, "$.ticket");

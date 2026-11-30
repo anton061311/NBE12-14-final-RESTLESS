@@ -31,17 +31,6 @@ services:
       timeout: 3s
       retries: 20
 
-  # 티켓팅 대기열 실험용 Redis (ADR-0010). dev 프로필에 넣지 않아 bootRun이 띄우지 않는다.
-  # 대기열을 켜고 로컬에서 볼 때만 docker compose --profile queue up -d redis 로 띄우고,
-  # RESTLESS_TICKETING_QUEUE_ENABLED=true RESTLESS_TICKETING_QUEUE_REDIS_URL=redis://localhost:6379 로 앱을 실행한다.
-  redis:
-    profiles:
-      - queue
-    image: redis:7.2-alpine
-    command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
-    ports:
-      - "127.0.0.1:6379:6379"
-
   app:
     profiles:
       - prod
