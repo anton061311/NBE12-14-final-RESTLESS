@@ -111,6 +111,27 @@ public class TicketQueueService {
         };
     }
 
+    /**
+     * 좌석 조회 3개와 새 선점 앞에서 부른다(ADR-0010 Q4). 예매 기간 안이면 이 사용자·회차의 만료 전 입장권이 있어야 한다.
+     * 예매 기간 밖이거나 공개 회차가 아니면 확인하지 않고 각 API의 기존 오류(오픈 전, 마감, 404)에 맡긴다.
+     * 서명과 시각만 보므로 Redis가 멈춰도 이미 받은 입장권은 쓸 수 있다(Q6).
+     */
+    public void requirePass(Long userId, Long performanceId, String passToken) {
+        if (performanceId == null || performanceId <= 0) return;
+        Optional<BookingPerformance> performance = performances.get(performanceId, concerts::findPublishedBookingPerformance);
+        long now = clock.millis();
+        if (performance.isEmpty() || now < performance.get().bookingOpensAt().toEpochMilli()
+                || now >= performance.get().bookingClosesAt().toEpochMilli()) {
+            return;
+        }
+        boolean valid = userId != null && tokens.readPass(passToken)
+                .filter(p -> p.userId() == userId && p.performanceId() == performanceId && p.expiresAtMs() > now)
+                .isPresent();
+        if (!valid) {
+            throw new BusinessException(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+        }
+    }
+
     public QueueView status(Long userId, Long performanceId, String ticketToken) {
         validateIds(userId, performanceId);
         WaitingTicket ticket = tokens.readTicket(ticketToken)

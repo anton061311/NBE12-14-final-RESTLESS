@@ -279,6 +279,37 @@ class TicketQueueServiceTest {
     }
 
     @Test
+    @DisplayName("예매 기간에는 이 사용자·회차의 만료 전 입장권만 통과하고, Redis가 멈춰도 받은 입장권은 쓸 수 있다")
+    void requirePassChecksUserPerformanceAndExpiry() {
+        String pass = queue.enter(1L, PERFORMANCE).pass();
+        when(concerts.findPublishedBookingPerformance(PERFORMANCE + 1)).thenReturn(Optional.of(
+                new BookingPerformance(1L, OPENS, OPENS.plus(Duration.ofDays(1)), 4)));
+
+        queue.requirePass(1L, PERFORMANCE, pass);
+        assertThat(error(() -> { queue.requirePass(1L, PERFORMANCE, null); return null; })).isEqualTo(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+        assertThat(error(() -> { queue.requirePass(2L, PERFORMANCE, pass); return null; })).isEqualTo(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+        assertThat(error(() -> { queue.requirePass(1L, PERFORMANCE + 1, pass); return null; })).isEqualTo(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+        assertThat(error(() -> { queue.requirePass(1L, PERFORMANCE, pass + "x"); return null; })).isEqualTo(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+
+        TicketQueueRedisStore broken = mock(TicketQueueRedisStore.class);
+        service(broken, 64).requirePass(1L, PERFORMANCE, pass);
+
+        clock.advance(Duration.ofMinutes(15).toMillis());
+        assertThat(error(() -> { queue.requirePass(1L, PERFORMANCE, pass); return null; })).isEqualTo(ErrorCode.TICKET_QUEUE_ADMISSION_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("예매 시작 전·마감 뒤·비공개 회차는 입장권을 확인하지 않고 각 API의 원래 오류에 맡긴다")
+    void requirePassSkipsOutsideBookingWindow() {
+        clock.set(OPENS.minusMillis(1));
+        queue.requirePass(1L, PERFORMANCE, null);
+        clock.set(OPENS.plus(Duration.ofDays(1)));
+        queue.requirePass(1L, PERFORMANCE, null);
+        when(concerts.findPublishedBookingPerformance(9L)).thenReturn(Optional.empty());
+        queue.requirePass(1L, 9L, null);
+    }
+
+    @Test
     @DisplayName("설정 값이 틀리면 만들지 않는다")
     void rejectsInvalidSettings() {
         TicketQueueRedisStore store = mock(TicketQueueRedisStore.class);

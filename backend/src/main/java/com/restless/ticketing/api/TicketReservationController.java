@@ -8,9 +8,11 @@ import com.restless.ticketing.application.dto.TicketReservationInfo;
 import com.restless.ticketing.application.dto.TicketReservationDetail;
 import com.restless.ticketing.application.TicketReservationQueryService;
 import com.restless.ticketing.application.TicketReservationService;
+import com.restless.ticketing.application.queue.TicketQueueService;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +32,8 @@ public class TicketReservationController {
     private final TicketCheckoutService ticketCheckoutService;
     private final TicketReservationService ticketReservationService;
     private final TicketReservationQueryService ticketReservationQueryService;
+    // 대기열을 켰을 때만 있다 (ADR-0010). 꺼져 있으면 선점은 지금과 같다.
+    private final ObjectProvider<TicketQueueService> queue;
 
     @GetMapping("/active")
     public List<TicketReservationDetail> getActive(@LoginMember Long userId) {
@@ -46,7 +50,10 @@ public class TicketReservationController {
     @ResponseStatus(HttpStatus.CREATED)
     public TicketReservationInfo reserve(@LoginMember Long userId,
                                          @RequestHeader("Idempotency-Key") String requestKey,
-                                         @Valid @RequestBody TicketReservationRequest request) {
+                                         @Valid @RequestBody TicketReservationRequest request,
+                                         @RequestHeader(value = TicketQueuePassInterceptor.PASS_HEADER, required = false) String pass) {
+        // 새 선점은 입장권이 있어야 한다(ADR-0010 Q4). 선점 트랜잭션과 사전 거절보다 먼저 본다.
+        queue.ifAvailable(q -> q.requirePass(userId, request.performanceId(), pass));
         return ticketReservationService.reserve(userId, requestKey, request.performanceId(), request.seatIds());
     }
 
