@@ -12,6 +12,8 @@ import { checkoutHref } from "@/lib/orders";
 import type { TicketBookingAvailability, TicketCheckoutResponse, TicketReservationInfo, TicketSeatInfo, TicketSeatState } from "@/lib/types";
 import { isLocalArcSample, mapBounds, sectionLabelPosition, sectionName, sectionOutline, spacedMapSeats } from "./seat-map";
 import { mergeSeatStates } from "./seat-state";
+import { estimatedAhead } from "./queue";
+import { useTicketQueue } from "./use-ticket-queue";
 import "./seats.css";
 
 const GRADE_COLOR: Record<string, string> = { VIP: "#B04FD0", R: "#6A57F2", S: "#2F8FE0", A: "#1FB89A" };
@@ -22,12 +24,24 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
   const now = useNow();
   const toast = useToast();
   const { profile } = useAuth();
-  const seats = useLoad(() => profile ? api<TicketSeatInfo[]>(`/api/performances/${id}/seats`) : Promise.resolve([]), [id, profile?.memberId]);
+  const queue = useTicketQueue(id, profile?.memberId);
+  const cachedSeats = useRef<TicketSeatInfo[]>([]);
+  const cachedAvailability = useRef<TicketBookingAvailability | null>(null);
+  const protectedApi = async <T,>(path: string, options: Parameters<typeof api>[1] = {}) => {
+    try { return await api<T>(path, { ...options, headers: { ...options.headers, ...queue.headers } }); }
+    catch (error) {
+      if (error instanceof ApiError && error.code === "TICKET_QUEUE_ADMISSION_REQUIRED") queue.reenter();
+      throw error;
+    }
+  };
+  const seats = useLoad(() => profile && queue.ready ? protectedApi<TicketSeatInfo[]>(`/api/performances/${id}/seats`) : Promise.resolve(profile ? cachedSeats.current : []), [id, profile?.memberId, queue.ready, queue.state.kind === "admitted" ? queue.state.value.pass : null]);
+  if (queue.ready && seats.data) cachedSeats.current = seats.data;
   const seatsRef = useRef(seats);
   seatsRef.current = seats;
   const refreshInFlight = useRef(false);
   const refreshVersion = useRef(0);
-  const availability = useLoad(() => profile ? api<TicketBookingAvailability>(`/api/performances/${id}/booking-availability`) : Promise.resolve(null), [id, profile?.memberId]);
+  const availability = useLoad(() => profile && queue.ready ? protectedApi<TicketBookingAvailability>(`/api/performances/${id}/booking-availability`) : Promise.resolve(profile ? cachedAvailability.current : null), [id, profile?.memberId, queue.ready, queue.state.kind === "admitted" ? queue.state.value.pass : null]);
+  if (queue.ready && availability.data) cachedAvailability.current = availability.data;
   // 창으로 돌아올 때는 마지막 조회 뒤 일정 시간이 지났을 때만 다시 조회한다(#570). 탭을 오갈 때마다 요청하지 않는다.
   // 선점 실패·취소 직후에는 아래에서 바로 다시 조회한다. 선점할 때 서버가 한도와 활성 예약을 다시 검사한다.
   const availabilityLoadedAt = useRef(0);
@@ -46,7 +60,7 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
   const list = seats.data ?? [];
   const active = availability.data?.activeReservation ?? null;
   const remaining = availability.data?.remaining ?? 0;
-  const selectionBlocked = !availability.data || !!active || !!hold || pollError;
+  const selectionBlocked = !queue.ready || !availability.data || !!active || !!hold || pollError;
   const sampleLayout = isLocalArcSample(list);
   const displayedSeats = useMemo(() => spacedMapSeats(list), [list]);
   const sections = useMemo(() => {
@@ -77,7 +91,7 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
     refreshInFlight.current = true;
     setRefreshingSeats(true);
     try {
-      const states = await api<TicketSeatState[]>(`/api/performances/${id}/seats/status`);
+      const states = await protectedApi<TicketSeatState[]>(`/api/performances/${id}/seats/status`);
       if (version !== refreshVersion.current) return;
       const current = seatsRef.current;
       if (!current.loading && current.data !== null) {
@@ -95,7 +109,7 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
   };
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || !queue.ready) return;
     refreshVersion.current += 1;
     setPollError(false);
     setRefreshingSeats(false);
@@ -105,7 +119,7 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
     };
     window.addEventListener("focus", refreshAvailability);
     return () => { refreshVersion.current += 1; window.removeEventListener("focus", refreshAvailability); };
-  }, [profile?.memberId, id]);
+  }, [profile?.memberId, id, queue.ready]);
 
   const toggle = (s: TicketSeatInfo) => {
     if (selectionBlocked || (s.status !== "AVAILABLE" && !picked.includes(s.seatId))) return;
@@ -126,13 +140,14 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
     const request = retry ?? { key: crypto.randomUUID(), seatIds: [...picked] };
     setBusy(true);
     try {
-      const data = await api<TicketReservationInfo>("/api/ticket-reservations", { method: "POST", idempotent: request.key, body: { performanceId: id, seatIds: request.seatIds } });
+      const data = await protectedApi<TicketReservationInfo>("/api/ticket-reservations", { method: "POST", idempotent: request.key, body: { performanceId: id, seatIds: request.seatIds } });
       setHold(data);
             setReserveRetry(null);
       burstFrom(ctaRef.current);
       toast("좌석을 선점했어요. 제한 시간 안에 결제해 주세요.", "ok");
     } catch (e) {
       const err = e as ApiError;
+      if (err.code === "TICKET_QUEUE_ADMISSION_REQUIRED") return;
       toast(err.code === "SEAT_UNAVAILABLE" ? "이미 선점된 좌석이 있어요. 다른 좌석을 골라 주세요." : err.message, "err");
       if (err.code === "SEAT_UNAVAILABLE") { setPicked([]); setPollError(true); }
       else if (err.isUnavailable) setReserveRetry(request);
@@ -174,11 +189,18 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
     toast("선점을 취소했어요");
   };
 
+  if (profile && !queue.ready && !hold && !active && !checkout) {
+    return <div className="fq-seats"><Link href={concertId ? `/concerts/detail?id=${concertId}` : "/concerts"} className="fq-back" onClick={(event) => { if (queue.state.kind === "waiting" && !window.confirm("이 화면을 벗어나면 순번이 사라집니다. 이동할까요?")) event.preventDefault(); }}>← 회차 선택</Link><section className="fq-card is-pad fq-queue" aria-live="polite">
+      {queue.state.kind === "waiting" ? <><h2>입장 순서를 기다리고 있어요</h2><p>내 번호 <strong>{queue.state.value.number.toLocaleString()}</strong></p><p>앞에 약 <strong>{estimatedAhead(queue.state.value, now).toLocaleString()}명</strong> 남았어요</p><p>예상 입장 시각: {new Date(queue.state.value.admitAt).toLocaleTimeString("ko-KR")}</p><p className="fq-muted">이 화면을 벗어나면 순번이 사라집니다.</p></> : queue.state.kind === "not-open" ? <><h2>아직 예매 시작 전이에요</h2><p>예매 오픈까지 {countdown(queue.state.opensAt, now)}</p><button className="fq-btn is-block" disabled>예매 시작 전</button></> : queue.state.kind === "error" ? <><h2>입장할 수 없어요</h2><p role="alert">{queue.state.message}</p><button className="fq-btn is-block" onClick={queue.retry}>다시 시도</button></> : <p>입장 순서를 확인하고 있어요…</p>}
+    </section></div>;
+  }
   return (
     <div className="fq-seats">
       <Link href={concertId ? `/concerts/detail?id=${concertId}` : "/concerts"} className="fq-back">
         ← 회차 선택
       </Link>
+      {queue.state.kind === "admitted" && msLeft(queue.state.value.passExpiresAt, now) <= 60_000 && <p role="status" className="fq-note">입장 시간이 곧 끝나요. 이미 선점한 좌석은 결제를 계속할 수 있어요.</p>}
+      {list.length > 0 && list.every((seat) => seat.status !== "AVAILABLE") && <p className="fq-note">남은 좌석이 없어요. 취소나 만료로 좌석이 나오면 선택할 수 있어요.</p>}
       <div className="fq-seats-grid">
         <div ref={hallRef} className="fq-card fq-hall">
           <div className="fq-between fq-map-heading"><div><h2 className="fq-sub">{activeSection ? `${sectionName(activeSection.name)} 확대 보기` : "좌석 선택"}</h2><p className="fq-muted">{activeSection ? "무대는 위쪽이에요, 선택한 좌석은 구역을 바꿔도 유지돼요" : "구역을 고르고, 마음에 드는 좌석을 눌러 주세요"}</p></div><button type="button" className="fq-btn is-ghost fq-map-reset" disabled={!activeSection} onClick={() => focusSection(null)}>전체 보기 ↗</button></div>
@@ -327,7 +349,7 @@ export default function SeatsView({ id, max, concertId }: { id: number; max: num
                   </button>
                 </>
               ) : (
-                <button ref={ctaRef} className="fq-btn is-hot is-block" disabled={!availability.data || !!active || pollError || picked.length > remaining || (!picked.length && !reserveRetry) || busy} onClick={() => reserve(reserveRetry ?? undefined)}>
+                <button ref={ctaRef} className="fq-btn is-hot is-block" disabled={!queue.ready || !availability.data || !!active || pollError || picked.length > remaining || (!picked.length && !reserveRetry) || busy} onClick={() => reserve(reserveRetry ?? undefined)}>
                   {busy ? "선점 중…" : reserveRetry ? "선점 결과 다시 확인" : "좌석 선점"}
                 </button>
               )}

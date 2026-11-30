@@ -65,6 +65,7 @@ function parseRetryAfter(v: string | null | undefined): number | null {
 type Options = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
+  headers?: Record<string, string>;
   /** 경쟁 요청(좌석 선점, 재고 예약, 입찰, 결제 준비)은 Idempotency-Key 헤더가 필수 */
   idempotent?: boolean | string;
 };
@@ -89,7 +90,7 @@ export async function refreshAccessToken(): Promise<boolean> {
 }
 
 export async function api<T>(path: string, opts: Options = {}, retried = false): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...opts.headers };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;

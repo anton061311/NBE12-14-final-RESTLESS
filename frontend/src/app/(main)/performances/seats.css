@@ -260,3 +260,10 @@
 @media (prefers-reduced-motion: reduce) {
   .fq-seat,.fq-seat.is-held,.fq-seat.is-mine { animation: none; transition: none; }
 }
+
+.fq-queue {
+  max-width: 560px;
+  margin: 32px auto;
+}
+.fq-queue h2 { margin: 0 0 24px; }
+.fq-queue strong { color: var(--ux-accent); font-size: 1.5rem; font-variant-numeric: tabular-nums; }
