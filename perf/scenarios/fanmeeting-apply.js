@@ -320,7 +320,9 @@ function classify(res, bucket) {
   if (res.status === 401) return count(unauthorized, 'unauthorized');
   let code = '';
   try { code = res.json('code'); } catch (e) { /* 본문이 JSON이 아니면 기타로 센다 */ }
-  if (res.status === 503 && code === 'APPLICATION_BUSY') return count(busy, 'busy');
+  // APPLICATION_BUSY는 응모 서비스의 혼잡 거절, SERVER_BUSY는 공통 동시 처리 상한(ADR-0011)의 거절이다.
+  // 둘 다 서버가 처리 전에 일찍 돌려보낸 혼잡 안내라 서버 오류가 아니라 busy로 센다. 팬미팅 목표에서는 여전히 실패다.
+  if (res.status === 503 && (code === 'APPLICATION_BUSY' || code === 'SERVER_BUSY')) return count(busy, 'busy');
   if (res.status >= 500) return count(serverError, 'server_error');
   switch (code) {
     case 'ALREADY_APPLIED': return count(alreadyApplied, 'already_applied');

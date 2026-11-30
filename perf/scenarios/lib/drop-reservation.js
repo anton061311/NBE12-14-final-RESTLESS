@@ -189,6 +189,19 @@ function retryWaitMs(res, attempt) {
 // 5xx, 연결 오류, 시간 초과는 결과를 모르거나 서버 쪽 일시 문제라 같은 키로 다시 보낸다.
 export function isRetryable(res) { return res.status === 0 || res.status >= 500; }
 
+// 503 SERVER_BUSY는 공통 동시 처리 상한(ADR-0011)이 요청을 처리하기 전에 일찍 거절한 혼잡 안내다.
+// 오류가 아니라 Retry-After 뒤 재시도로 센다. 혼잡 거절 기준이 세는 DROP_QUEUE_BUSY와 섞지 않게 따로 둔다.
+// 태그 api는 enter, poll, reserve. 지연도 따로 두어 빠른 거절이 평가 지연을 좋아 보이게 하지 않는다.
+const serverBusy = new Counter('drop_server_busy');
+const serverBusyLatency = new Trend('drop_server_busy_latency', true);
+
+export function isServerBusy(res, code) { return res.status === 503 && code === 'SERVER_BUSY'; }
+
+export function recordServerBusy(res, api, tags = {}) {
+  serverBusy.add(1, { api, ...tags });
+  serverBusyLatency.add(res.timings.duration, { api, ...tags });
+}
+
 // attemptFn(attempt)이 {res, ok, retryable}을 돌려주면 retryable이 아닐 때까지 같은 요청을 다시 보낸다.
 // deadlineMs까지 회원별 상한 안에서만 기다린다. 첫 시도(attempt 0)의 지연 기록은 attemptFn이 한다.
 export function retrying(api, tags, deadlineMs, attemptFn) {
@@ -216,7 +229,7 @@ export function retrying(api, tags, deadlineMs, attemptFn) {
 // 계정 하나가 SKU 하나에 재고 점유를 요청한다. Idempotency-Key는 회원과 드롭마다 하나로 고정이다.
 // tags는 요청과 지표에 함께 붙는다 (예: 계단식의 stage, 창 번호 win).
 // deadlineMs를 주면 시간 초과, 연결 오류, 5xx를 같은 키로 다시 보낸다. 재시도가 받은 200은 같은 reservationId의 회복이다.
-// 평가 지연, 예상 밖 오류율, 응답 지연은 첫 시도만 기록한다.
+// 평가 지연, 예상 밖 오류율, 응답 지연은 첫 시도만 기록한다. 재시도할 때 503 SERVER_BUSY는 첫 시도로 치지 않고 따로 센다.
 // 결과 이름, 성공이면 응답 본문({reservationId, orderId, amount, ...}), k6 응답을 돌려준다.
 export function reserve(user, n, tags = {}, target = HOT, deadlineMs = null) {
   const variantId = variantFor(n, target);
@@ -226,11 +239,19 @@ export function reserve(user, n, tags = {}, target = HOT, deadlineMs = null) {
     tags: { name: 'POST /api/drops/{id}/reservations', ...tags },
     timeout: HTTP_TIMEOUT,
   };
+  let evaluated = false;
   const attemptOnce = (attempt) => {
     const res = http.post(`${BASE_URL}/api/drops/${target.dropId}/reservations`, payload, params);
     const outcome = classify(res, tags, attempt > 0);
-    const failed = outcome === 'server_error' || outcome === 'transport_error' || outcome === 'timeout';
-    if (attempt === 0) {
+    const busy = outcome === 'server_busy';
+    if (busy) recordServerBusy(res, 'reserve', tags);
+    // 재시도하는 시나리오에서만 SERVER_BUSY를 혼잡 안내로 보고 평가에서 뺀다.
+    // 재시도가 없는 용량 시나리오에서는 그대로 실패로 남겨 거절이 오류율에서 사라지지 않게 한다.
+    if (busy && deadlineMs !== null) return { res, outcome, ok: false, retryable: true };
+    if (busy) serverError.add(1, tags);
+    const failed = busy || outcome === 'server_error' || outcome === 'transport_error' || outcome === 'timeout';
+    if (!evaluated) {
+      evaluated = true;
       // 정상 결과는 신규 점유와 품절뿐이다. 계정은 한 번만 쓰므로 나머지 거절은 구성이 틀렸다는 뜻이다.
       const unexpected = failed || (outcome !== 'created' && outcome !== 'sold_out');
       if (res.status !== 0) duration.add(res.timings.duration, { outcome, ...tags });
@@ -255,9 +276,10 @@ function classify(res, tags, isRetry = false) {
   }
   if (res.status === 201) return count(created, 'created', tags);
   if (res.status === 200) return isRetry ? count(created, 'created', tags) : count(replayed, 'replayed', tags);
-  if (res.status >= 500) return count(serverError, 'server_error', tags);
   let code = '';
   try { code = res.json('code'); } catch (e) { /* 본문이 JSON이 아니면 기타로 센다 */ }
+  if (isServerBusy(res, code)) return 'server_busy';
+  if (res.status >= 500) return count(serverError, 'server_error', tags);
   switch (code) {
     case 'DROP_SOLD_OUT': return count(soldOut, 'sold_out', tags);
     case 'DROP_ACTIVE_PURCHASE_EXISTS': return count(activePurchase, 'active_purchase', tags);

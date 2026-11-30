@@ -77,6 +77,7 @@ const subMetrics = [
   `drop_queue_enter{result:sold_out,${SALE}}`,
   `drop_queue_busy{api:enter,${SALE}}`, `drop_queue_busy{api:poll,${SALE}}`,
   `drop_queue_busy_latency{api:enter,${SALE}}`, `drop_queue_busy_latency{api:poll,${SALE}}`,
+  ...['enter', 'poll', 'reserve'].flatMap((api) => [`drop_server_busy{api:${api},${SALE}}`, `drop_server_busy_latency{api:${api},${SALE}}`]),
   ...['found', 'reentered', 'gave_up'].map((r) => `drop_queue_enter_unknown{result:${r},${SALE}}`),
   `drop_first_response{${SALE}}`, `drop_queue_wait{${SALE}}`, `iteration_started{${SALE}}`, `iteration_finished{${SALE}}`,
   ...['reserve', 'prepare', 'confirm'].flatMap((api) => [
@@ -172,7 +173,7 @@ function member(user, n, deadline, tag, target) {
     // 진입, 조회, 점유가 같은 SKU를 쓴다. 입장 허가는 진입한 SKU에만 통한다.
     const variantId = variantFor(n, target);
     let entered = enterQueue(user, variantId, tag(), target.dropId);
-    // 503 거절은 첫 응답 지연에 넣지 않는다. 아래 busy 지연으로만 본다.
+    // 503 혼잡 거절(DROP_QUEUE_BUSY, SERVER_BUSY)은 첫 응답 지연에 넣지 않는다. 아래 busy 지연으로만 본다.
     if (entered.status !== 'BUSY') recordFirstResponse(entered.res);
     // 서버가 503 DROP_QUEUE_BUSY로 일찍 거절하면 오류가 아니라 Retry-After 뒤 다시 진입한다.
     // 진입이 응답 없이 끝나면 서버에 진입이 커밋됐을 수 있다. 실제 화면처럼 상태 조회로 확인하고, 404면 다시 진입한다.
@@ -261,6 +262,11 @@ export function handleSummary(data) {
       latencyLine('busy enter (503 only)', m(`drop_queue_busy_latency{api:enter,${SALE}}`)),
       latencyLine('busy poll (503 only)', m(`drop_queue_busy_latency{api:poll,${SALE}}`)),
     ] : []),
+    `  server busy (503 SERVER_BUSY from the concurrency limit, retried after Retry-After): enter ${m(`drop_server_busy{api:enter,${SALE}}`).count || 0}, `
+      + `poll ${m(`drop_server_busy{api:poll,${SALE}}`).count || 0}, reserve ${m(`drop_server_busy{api:reserve,${SALE}}`).count || 0}`,
+    latencyLine('server busy enter (503 only)', m(`drop_server_busy_latency{api:enter,${SALE}}`)),
+    latencyLine('server busy poll (503 only)', m(`drop_server_busy_latency{api:poll,${SALE}}`)),
+    latencyLine('server busy reserve (503 only)', m(`drop_server_busy_latency{api:reserve,${SALE}}`)),
     `  retry (${RETRY ? `on, per member up to ${RETRY_MAX}` : 'off'}): same Idempotency-Key for timeouts, connection errors and 5xx. `
       + 'First-attempt latency stays in eval lines above; retry responses and time to final success are listed here.',
     ...['reserve', 'prepare', 'confirm'].flatMap((api) => {
