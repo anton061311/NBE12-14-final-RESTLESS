@@ -189,6 +189,36 @@ class TicketReservationServiceTest {
                 Integer.class, fixture.performanceId())).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("회차 삭제와 선점이 경합하면 먼저 커밋한 한쪽만 성공한다")
+    void deletionAndReservationCannotBothSucceed() throws Exception {
+        jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", fixture.firstUserId());
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var deletion = executor.submit(() -> {
+                start.await();
+                try { organizerPerformances.delete(fixture.firstUserId(), fixture.performanceId()); return "DELETED"; }
+                catch (BusinessException ex) { return ex.getErrorCode().name(); }
+            });
+            var reservation = executor.submit(() -> {
+                start.await();
+                try { reserve(fixture.secondUserId(), "delete-race", List.of(seat(0))); return "RESERVED"; }
+                catch (BusinessException ex) { return ex.getErrorCode().name(); }
+            });
+            start.countDown();
+            String d = deletion.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            String r = reservation.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat((d.equals("DELETED") && r.equals("NOT_FOUND"))
+                    || (d.equals("CONCERT_DELETE_CONFLICT") && r.equals("RESERVED"))).isTrue();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ticket_reservations WHERE performance_id=?", Integer.class, fixture.performanceId()))
+                    .isEqualTo(r.equals("RESERVED") ? 1 : 0);
+        } finally {
+            start.countDown(); executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
     @ParameterizedTest(name = "{displayName} [{0}]")
     @ValueSource(strings = {"HELD", "PAYMENT_PENDING", "SOLD"})
     @DisplayName("유효하게 선점됐거나 결제 중이거나 판매된 좌석이 섞이면 좌석을 잠그지 않고 전체를 거절한다")

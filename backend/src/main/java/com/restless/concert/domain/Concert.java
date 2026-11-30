@@ -37,6 +37,10 @@ public class Concert {
     @Column(nullable = false, length = 20)
     private String status;
 
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     @Column(name = "is_published", nullable = false)
     private boolean published;
 
@@ -122,6 +126,10 @@ public class Concert {
     }
 
     /** 회차 값 갱신과 변경 가능 시점 검증은 application 서비스가 담당한다. */
+    public void markDeleted(Instant now) {
+        this.deletedAt = Objects.requireNonNull(now);
+    }
+
     public void changeBookingOpensAt(Instant bookingOpensAt) {
         this.bookingOpensAt = Objects.requireNonNull(bookingOpensAt);
     }

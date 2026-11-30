@@ -81,6 +81,21 @@ class ConcertPublicationVisibilityTest {
     }
 
     @Test
+    @DisplayName("공개 공연에서 삭제한 회차는 고객 조회에서 숨긴다")
+    void deletedPerformanceIsHiddenFromPublicQueries() throws Exception {
+        jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", customerId);
+        entityManager.clear();
+        var organizer = jwt().jwt(token -> token.subject(customerId.toString())).authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/organizer/performances/{id}", performanceId).with(organizer))
+                .andExpect(status().isNoContent());
+        entityManager.flush(); entityManager.clear();
+        mockMvc.perform(get("/api/concerts/{id}/performances", concertId)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/performances/{id}/seats", performanceId).with(jwt())).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/performances/{id}/seats/status", performanceId).with(jwt())).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/performances/{id}/booking-availability", performanceId).with(organizer)).andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("공개 여부를 지정하지 않은 공연 행은 기본 공개다")
     void directlyInsertedConcertDefaultsToPublished() {
         jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, 'direct', 'SCHEDULED', UTC_TIMESTAMP(6))",
@@ -124,6 +139,11 @@ class ConcertPublicationVisibilityTest {
         entityManager.clear();
         mockMvc.perform(post("/api/admin/drops").with(asAdmin).contentType("application/json").content(body))
                 .andExpect(status().isCreated());
+        jdbc.update("UPDATE concerts SET deleted_at=UTC_TIMESTAMP(6) WHERE id=?", concertId);
+        entityManager.clear();
+        mockMvc.perform(post("/api/admin/drops").with(asAdmin).contentType("application/json").content(body))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM drops WHERE concert_id=?", Integer.class, concertId)).isEqualTo(1);
     }
 
     @Test

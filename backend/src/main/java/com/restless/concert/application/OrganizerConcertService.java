@@ -54,7 +54,7 @@ public class OrganizerConcertService {
         MemberRole role = requireOrganizer(actorId);
         if (page < 0 || size < 1 || size > 100) throw new BusinessException(ErrorCode.INVALID_REQUEST);
         var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        var result = role == MemberRole.ADMIN ? concerts.findAll(pageable) : concerts.findAllBySellerId(actorId, pageable);
+        var result = role == MemberRole.ADMIN ? concerts.findAllByDeletedAtIsNull(pageable) : concerts.findAllBySellerIdAndDeletedAtIsNull(actorId, pageable);
         Map<Long, Venue> venueById = venues.findAllById(result.stream().map(Concert::getVenueId).collect(Collectors.toSet()))
                 .stream().collect(Collectors.toMap(Venue::getId, venue -> venue));
         List<OrganizerConcertInfo> content = result.stream().map(concert -> {
@@ -75,18 +75,19 @@ public class OrganizerConcertService {
         Concert concert = concerts.findLockedById(concertId)
                 .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (concert.isEverPublished()
-                || !performances.findAllByConcertIdOrderByStartsAtAsc(concertId).isEmpty())
-            throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
-        sectionPrices.deleteAll(sectionPrices.findAllByConcertIdOrderBySectionLabelAsc(concertId));
-        sectionPrices.flush();
-        // 드롭·경매 참조는 각 테이블의 concerts FK가 막는다. 커밋 전 참조도 FK 공유 잠금 때문에 기다린 뒤 거절된다.
-        try {
-            concerts.delete(concert);
-            concerts.flush();
-        } catch (DataIntegrityViolationException ex) {
-            throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
+        if (concert.isPublished()) throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
+        var items = performances.findAllLockedByConcertId(concertId);
+        for (var performance : items) {
+            if (history.hasBlockingReservation(performance.getId()))
+                throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
         }
+        var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+        for (var performance : items) {
+            if (!history.hasSeatHold(performance.getId())) history.deleteUnreservedSeats(performance.getId());
+            performance.markDeleted(now);
+        }
+        sectionPrices.deleteAll(sectionPrices.findAllByConcertIdOrderBySectionLabelAsc(concertId));
+        concert.markDeleted(now);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -102,7 +103,7 @@ public class OrganizerConcertService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (Objects.equals(concert.getVenueId(), venueId) && Objects.equals(concert.getLayoutId(), layoutId))
             return toInfo(concert, venue);
-        if (concert.isEverPublished() || !performances.findAllByConcertIdOrderByStartsAtAsc(concertId).isEmpty())
+        if (concert.isEverPublished() || !performances.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concertId).isEmpty())
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "공개 이력과 회차가 없는 공연만 변경할 수 있습니다.");
         sectionPrices.deleteAll(sectionPrices.findAllByConcertIdOrderBySectionLabelAsc(concertId));
         sectionPrices.flush();
@@ -218,7 +219,7 @@ public class OrganizerConcertService {
     public OrganizerConcertInfo getManageable(Long actorId, Long concertId) {
         MemberRole role = requireOrganizer(actorId);
         if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        Concert concert = concerts.findById(concertId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        Concert concert = concerts.findByIdAndDeletedAtIsNull(concertId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (role != MemberRole.ADMIN && !concert.getSellerId().equals(actorId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -300,7 +301,7 @@ public class OrganizerConcertService {
         Concert concert = concerts.findLockedById(concertId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (role != MemberRole.ADMIN && !concert.getSellerId().equals(actorId)) throw new BusinessException(ErrorCode.NOT_FOUND);
         if (concert.isEverPublished()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공개된 공연의 가격은 바꿀 수 없습니다.");
-        if (!performances.findAllByConcertIdOrderByStartsAtAsc(concertId).isEmpty())
+        if (!performances.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concertId).isEmpty())
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "회차 등록 전 가격을 설정해야 합니다.");
         var expected = layoutSeats.findAllById_LayoutId(concert.getLayoutId()).stream().filter(LayoutSeat::isSellable)
                 .map(LayoutSeat::getSectionLabel).collect(Collectors.toSet());

@@ -24,6 +24,11 @@ public class TicketReservationHistory implements ReservationHistory {
     }
 
     @Override
+    public boolean hasBlockingReservation(Long performanceId) {
+        return reservations.countBlockingForDeletion(performanceId) > 0;
+    }
+
+    @Override
     public void deleteUnreservedSeats(Long performanceId) {
         var found = seats.findAllByPerformanceId(performanceId);
         if (found.stream().anyMatch(s -> s.getStatus() != TicketSeatStatus.AVAILABLE || s.getCurrentHoldId() != null))

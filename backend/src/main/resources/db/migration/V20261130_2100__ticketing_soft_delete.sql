@@ -1,0 +1,2 @@
+ALTER TABLE concerts ADD COLUMN deleted_at DATETIME(6) NULL;
+ALTER TABLE performances ADD COLUMN deleted_at DATETIME(6) NULL;

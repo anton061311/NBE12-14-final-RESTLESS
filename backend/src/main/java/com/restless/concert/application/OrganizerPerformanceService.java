@@ -54,9 +54,9 @@ public class OrganizerPerformanceService {
         MemberRole role = members.getActive(actorId).getRole();
         if (role != MemberRole.ORGANIZER && role != MemberRole.ADMIN) throw new BusinessException(ErrorCode.FORBIDDEN);
         if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        concerts.findById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
+        concerts.findByIdAndDeletedAtIsNull(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        var items = performances.findAllByConcertIdOrderByStartsAtAsc(concertId);
+        var items = performances.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concertId);
         if (items.isEmpty()) return List.of();
         var layoutIds = items.stream().map(Performance::getLayoutId).distinct().toList();
         var layoutById = layoutSeats.findAllById_LayoutIdIn(layoutIds).stream().filter(LayoutSeat::isSellable)
@@ -82,15 +82,10 @@ public class OrganizerPerformanceService {
                 .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Performance performance = performances.findLockedById(performanceId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (concert.isEverPublished() || history.hasSeatHold(performanceId))
-            throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
+        if (history.hasSeatHold(performanceId)) throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
         history.deleteUnreservedSeats(performanceId);
-        try {
-            performances.delete(performance);
-            performances.flush();
-        } catch (DataIntegrityViolationException ex) {
-            throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
-        }
+        Instant now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+        performance.markDeleted(now);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -223,7 +218,7 @@ public class OrganizerPerformanceService {
         }
         long seconds = Math.multiplyExact(concert.getDurationMinutes().longValue(), 60);
         Instant endsAt = startsAt.plusSeconds(seconds);
-        boolean overlaps = performances.findAllByConcertIdOrderByStartsAtAsc(concert.getId()).stream()
+        boolean overlaps = performances.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concert.getId()).stream()
                 .filter(item -> !item.getId().equals(excludedId))
                 .anyMatch(item -> startsAt.isBefore(item.getStartsAt().plusSeconds(seconds)) && item.getStartsAt().isBefore(endsAt));
         if (overlaps) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 회차 시간이 겹칩니다.");

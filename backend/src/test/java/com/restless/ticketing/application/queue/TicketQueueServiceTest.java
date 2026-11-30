@@ -72,6 +72,17 @@ class TicketQueueServiceTest {
     }
 
     @Test
+    @DisplayName("삭제된 회차는 대기열 진입과 조회에 즉시 반영된다")
+    void deletedPerformanceIsNotServedFromQueueCache() {
+        for (long user = 1; user <= 10; user++) queue.enter(user, PERFORMANCE);
+        QueueView entered = queue.enter(11L, PERFORMANCE);
+        when(concerts.findPublishedBookingPerformance(PERFORMANCE)).thenReturn(Optional.empty());
+        assertThat(error(() -> queue.enter(12L, PERFORMANCE))).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(error(() -> queue.status(11L, PERFORMANCE, entered.ticket()))).isEqualTo(ErrorCode.NOT_FOUND);
+        queue.requirePass(1L, PERFORMANCE, null);
+    }
+
+    @Test
     @DisplayName("오픈 순간 몰리면 앞의 B명은 바로 입장권을 받고 나머지는 번호 순서로 초당 R명씩 들어간다")
     void burstAtOpenAdmitsBThenRate() {
         List<QueueView> views = new ArrayList<>();

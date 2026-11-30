@@ -13,27 +13,27 @@ import org.springframework.data.repository.query.Param;
 
 public interface PerformanceRepository extends JpaRepository<Performance, Long> {
 
-    List<Performance> findAllByConcertIdOrderByStartsAtAsc(Long concertId);
+    List<Performance> findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(Long concertId);
 
     /** 공개 공연의 회차일 때만 값이 있다. 존재·공개 확인과 값 조회를 쿼리 한 번으로 한다. */
     @Query("select p.layoutId from Performance p join Concert c on c.id = p.concertId "
-            + "where p.id = :id and c.published = true")
+            + "where p.id = :id and p.deletedAt is null and c.deletedAt is null and c.published = true")
     Optional<Long> findPublishedLayoutId(@Param("id") Long id);
 
     /** 공개 공연의 회차일 때만 값이 있다. 존재·공개 확인과 값 조회를 쿼리 한 번으로 한다. */
-    @Query("select p.concertId from Performance p where p.id = :id")
+    @Query("select p.concertId from Performance p where p.id = :id and p.deletedAt is null")
     Optional<Long> findConcertId(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Performance p where p.id = :id")
+    @Query("select p from Performance p where p.id = :id and p.deletedAt is null")
     Optional<Performance> findLockedById(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
-    @Query("select p from Performance p where p.id = :id")
+    @Query("select p from Performance p where p.id = :id and p.deletedAt is null")
     Optional<Performance> findSharedById(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Performance p where p.concertId = :concertId order by p.id")
+    @Query("select p from Performance p where p.concertId = :concertId and p.deletedAt is null order by p.id")
     List<Performance> findAllLockedByConcertId(@Param("concertId") Long concertId);
     @Query("""
             select new com.restless.concert.application.dto.TicketSeatDescription(

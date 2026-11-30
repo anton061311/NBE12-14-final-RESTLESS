@@ -33,7 +33,7 @@ public class OrganizerLayoutService {
         MemberRole role = members.getActive(actorId).getRole();
         if (role != MemberRole.ORGANIZER && role != MemberRole.ADMIN) throw new BusinessException(ErrorCode.FORBIDDEN);
         if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        Concert concert = concerts.findById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
+        Concert concert = concerts.findByIdAndDeletedAtIsNull(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         var venueLayouts = layouts.findAllByVenueIdOrderByIdAsc(concert.getVenueId());
         if (venueLayouts.isEmpty()) return List.of();

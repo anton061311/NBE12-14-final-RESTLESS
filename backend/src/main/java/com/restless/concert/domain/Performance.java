@@ -52,6 +52,10 @@ public class Performance {
     @Column(nullable = false, length = 20)
     private String status;
 
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     private Performance(Long concertId, Long venueId, Long layoutId, Instant startsAt,
                            Instant bookingOpensAt, Instant bookingClosesAt, int maxTicketsPerUser,
                            String status) {
@@ -70,6 +74,10 @@ public class Performance {
                                         int maxTicketsPerUser, String status) {
         return new Performance(concertId, venueId, layoutId, startsAt, bookingOpensAt,
                 bookingClosesAt, maxTicketsPerUser, status);
+    }
+
+    public void markDeleted(Instant now) {
+        this.deletedAt = Objects.requireNonNull(now);
     }
 
     public void changeBookingOpensAt(Instant opensAt) {

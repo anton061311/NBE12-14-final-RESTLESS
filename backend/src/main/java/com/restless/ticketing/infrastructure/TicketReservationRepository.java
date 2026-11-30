@@ -14,6 +14,8 @@ import org.springframework.data.repository.query.Param;
 public interface TicketReservationRepository extends JpaRepository<TicketReservation, Long> {
 
     boolean existsByPerformanceId(Long performanceId);
+    @Query(value = "SELECT COUNT(*) FROM ticket_reservations WHERE performance_id = :performanceId AND status NOT IN ('RELEASED', 'CANCELLED', 'EXPIRED')", nativeQuery = true)
+    long countBlockingForDeletion(@Param("performanceId") Long performanceId);
 
     Optional<TicketReservation> findByIdAndUserId(Long id, Long userId);
 

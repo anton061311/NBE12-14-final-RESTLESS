@@ -55,7 +55,7 @@ public class ConcertQueryService {
         if (page < 0 || size < 1 || size > 100) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 0 이상, size는 1에서 100 사이여야 합니다.");
         }
-        var concerts = concertRepository.findAllByPublishedTrue(PageRequest.of(page, size,
+        var concerts = concertRepository.findAllByPublishedTrueAndDeletedAtIsNull(PageRequest.of(page, size,
                 Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         var venueIds = concerts.stream().map(Concert::getVenueId).collect(Collectors.toSet());
         Map<Long, Venue> venues = venueRepository.findAllById(venueIds).stream()
@@ -82,7 +82,7 @@ public class ConcertQueryService {
     @Transactional(readOnly = true)
     public List<PerformanceInfo> getPerformances(Long concertId) {
         getPublicConcert(concertId);
-        return performanceRepository.findAllByConcertIdOrderByStartsAtAsc(concertId).stream()
+        return performanceRepository.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concertId).stream()
                 .map(performance -> new PerformanceInfo(performance.getId(), performance.getConcertId(),
                         performance.getVenueId(), performance.getLayoutId(), performance.getStartsAt(),
                         performance.getBookingOpensAt(), performance.getBookingClosesAt(),
@@ -92,7 +92,7 @@ public class ConcertQueryService {
 
     private Concert getPublicConcert(Long concertId) {
         if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
-        return concertRepository.findByIdAndPublishedTrue(concertId)
+        return concertRepository.findByIdAndPublishedTrueAndDeletedAtIsNull(concertId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연을 찾을 수 없습니다."));
     }
 
@@ -119,7 +119,7 @@ public class ConcertQueryService {
         return jdbc.query("""
                 SELECT p.max_tickets_per_user
                 FROM performances p JOIN concerts c ON c.id = p.concert_id
-                WHERE p.id = ? AND c.is_published = TRUE
+                WHERE p.id = ? AND c.is_published = TRUE AND c.deleted_at IS NULL AND p.deleted_at IS NULL
                 """, (rs, row) -> rs.getInt(1), performanceId).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
@@ -141,7 +141,7 @@ public class ConcertQueryService {
         return jdbc.query("""
                 SELECT p.layout_id, p.booking_opens_at, p.booking_closes_at, p.max_tickets_per_user
                 FROM performances p JOIN concerts c ON c.id = p.concert_id
-                WHERE p.id = ? AND c.is_published = TRUE
+                WHERE p.id = ? AND c.is_published = TRUE AND c.deleted_at IS NULL AND p.deleted_at IS NULL
                 """, (rs, row) -> new BookingPerformance(rs.getLong(1),
                         rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getInt(4)),

@@ -50,7 +50,7 @@
 
 ## 주최자 정책과의 관계
 
-[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 공개 뒤 회차 추가와 비공개·재공개도 지원한다. 나머지(주최 측 취소, soft delete, 고객 환불 기한·비율)는 아직 구현 전이며 차이는 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절에 있다. 구현할 때 이 문서의 해당 API를 함께 고친다.
+[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 공개 뒤 회차 추가와 비공개·재공개도 지원한다. soft delete도 지원한다. 나머지(주최 측 취소, 고객 환불 기한·비율)는 아직 구현 전이며 차이는 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절에 있다. 구현할 때 이 문서의 해당 API를 함께 고친다.
 
 ## 주최자 공연 등록과 관리 조회
 
@@ -582,6 +582,6 @@ Java 엔티티, Repository는 Performance/PerformanceRepository, DB 테이블은
 
 - `POST /api/organizer/concerts/{concertId}/performances/batch`: 공통 `maxTicketsPerUser`, 회차별 `performances[{startsAt,bookingClosesAt}]`을 받는다. 예매 오픈은 공연 값을 쓰고, `bookingClosesAt`을 비우면 단건 등록과 같은 기본값이다. 1~10개이며 201 응답은 `{performances:[...]}`이다. 회차와 좌석은 한 트랜잭션으로 처리하며 하나라도 실패하면 전체 취소한다. 회차 검증 오류의 `details.performanceIndex`는 요청 배열의 0부터 시작하는 순서다. 공개 이력이 있는 공연에도 시작과 예매 마감이 DB 현재 시각보다 미래인 회차를 추가할 수 있다. 공연 예매 오픈이 없는 기존 공연은 400이다.
 - `PUT /api/organizer/concerts/{concertId}/venue-layout`: `venueId`, `layoutId`를 받는다. 공개 이력과 회차가 없는 경우 변경할 수 있으며 실제 변경 시 공통 가격을 삭제한다. 동일 설정의 재요청은 가격을 유지한다. 공개 이력이 있거나 회차가 있는 공연을 다른 공연장·배치로 바꾸는 요청은 400 `INVALID_REQUEST`, 없는 공연장이나 그 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
-- `DELETE /api/organizer/performances/{performanceId}`: 공개 이력과 선점·예약 이력이 없는 회차 및 판매 좌석을 삭제한다. 성공 시 204다. 공개 이력, 선점·예약 이력(취소·만료 포함), 사용 가능 상태가 아닌 판매 좌석, FK 참조가 있으면 409 `CONCERT_DELETE_CONFLICT`다.
-- `DELETE /api/organizer/concerts/{concertId}`: 공개 이력, 회차 및 드롭·경매 참조가 없는 초안을 삭제한다. 성공 시 204다. 삭제 불가 조건은 409 `CONCERT_DELETE_CONFLICT`다. 드롭·경매 참조는 사전 조회 없이 `drops`·`auctions`의 공연 FK 위반으로 판정하므로, 거절 사유가 드롭인지 경매인지는 응답에 담지 않는다.
-- ADMIN도 같은 조건을 따르며 다른 주최자의 접근은 404다. 일괄 등록, 공연장·배치 변경, 삭제는 공연 행 잠금 아래에서 처리하고, 참조 FK가 삭제와 드롭·경매 연결 경합을 막는다.
+- `DELETE /api/organizer/performances/{performanceId}`: 선점·예약 이력이 없는 회차와 판매 좌석을 정리하고 회차를 soft delete한다. 성공은 204, 이력이나 사용 중인 좌석이 있으면 409 `CONCERT_DELETE_CONFLICT`다.
+- `DELETE /api/organizer/concerts/{concertId}`: 비공개 공연에 진행 중 또는 환불 미완료 예약이 없으면 공연과 회차를 soft delete한다. 초안의 회차도 함께 삭제한다. 이력 없는 판매 좌석과 공통 가격은 지우고 이력 및 드롭·경매 참조는 보존한다. 공개 중이거나 처리 중 예약이 있으면 409다. 주최 측 취소 후 환불 완료 삭제는 #461에서 확장한다.
+- ADMIN도 같은 조건을 따르며 다른 주최자의 접근은 404다. 삭제와 선점은 회차 행 잠금으로 직렬화한다. 삭제된 공연·회차는 고객·주최자 조회에서 404이며 본인 티켓 이력의 공연 정보는 유지한다. 좌석 캐시는 최대 0.5초 유지될 수 있다.

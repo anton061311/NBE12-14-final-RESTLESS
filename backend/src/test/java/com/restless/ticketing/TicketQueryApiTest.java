@@ -101,6 +101,17 @@ class TicketQueryApiTest {
     }
 
     @Test
+    @DisplayName("삭제된 공연과 회차의 본인 티켓은 공연 정보를 유지한다")
+    void ticketHistoryKeepsDeletedConcertDetails() throws Exception {
+        jdbc.update("UPDATE concerts SET deleted_at=UTC_TIMESTAMP(6), is_published=FALSE WHERE id=(SELECT concert_id FROM performances WHERE id=?)", firstPerformanceId);
+        jdbc.update("UPDATE performances SET deleted_at=UTC_TIMESTAMP(6) WHERE id=?", firstPerformanceId);
+        em.clear();
+        mvc.perform(get("/api/tickets/{id}", cancelled.ticket().getId()).with(jwt().jwt(token -> token.subject(ownerId.toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.concertTitle").value("First concert"))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
     @DisplayName("본인 발급 이력만 최신순·동률 ID순으로 페이지 조회하고 회차별 좌석 표시와 발급 금액을 반환한다")
     void listsOwnedTicketsWithStablePaginationAndDescriptions() throws Exception {
         mvc.perform(get("/api/tickets").param("userId", otherId.toString())

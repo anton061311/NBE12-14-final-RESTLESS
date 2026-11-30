@@ -1,7 +1,5 @@
 package com.restless.ticketing.application.queue;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
 import com.restless.concert.application.ConcertQueryService;
@@ -21,8 +19,8 @@ import org.springframework.stereotype.Service;
  * 티켓팅 예매 오픈 대기열 (ADR-0010 실험). {@code restless.ticketing.queue.enabled=true}일 때만 만든다.
  *
  * <p>진입은 이 서버의 메모리 번호표({@link TicketQueueLines})에서 번호를 받고 서명된 대기표를 준다. 순번 조회와 입장권은
- * 대기표만으로 계산하므로 어느 서버에서 불러도 되고 저장소를 쓰지 않는다. 입장권은 차례가 온 시각부터 pass-ttl 동안 유효하다.
- * 같은 대기표는 언제 다시 내도 같은 만료 시각이라 만료 뒤 같은 번호로 다시 받을 수 없다. 회차 정보는 서버마다 1초 캐시한다.
+ * 대기표를 확인하고 현재 공개 회차인지 조회하므로 어느 서버에서 불러도 된다. 입장권은 차례가 온 시각부터 pass-ttl 동안 유효하다.
+ * 같은 대기표는 언제 다시 내도 같은 만료 시각이라 만료 뒤 같은 번호로 다시 받을 수 없다. 회차 삭제와 비공개를 반영하기 위해 회차 정보는 매번 조회한다.
  */
 @Service
 @ConditionalOnProperty(name = "restless.ticketing.queue.enabled", havingValue = "true")
@@ -45,7 +43,6 @@ public class TicketQueueService {
     private final Clock clock;
     private final int ratePerSecond;
     private final long passTtlMs;
-    private final Cache<Long, Optional<BookingPerformance>> performances;
 
     public TicketQueueService(ConcertQueryService concerts, Clock clock,
                               @Value("${restless.ticketing.queue.signing-key:}") String signingKey,
@@ -64,7 +61,6 @@ public class TicketQueueService {
         this.clock = clock;
         this.ratePerSecond = ratePerSecond;
         this.passTtlMs = passTtl.toMillis();
-        this.performances = Caffeine.newBuilder().expireAfterWrite(Duration.ofSeconds(1)).maximumSize(10_000).build();
     }
 
     /** 입장권 확인용. */
@@ -74,7 +70,7 @@ public class TicketQueueService {
 
     public QueueView enter(Long userId, Long performanceId) {
         validateIds(userId, performanceId);
-        BookingPerformance performance = performances.get(performanceId, concerts::findPublishedBookingPerformance)
+        BookingPerformance performance = concerts.findPublishedBookingPerformance(performanceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연 회차를 찾을 수 없습니다."));
         long now = clock.millis();
         if (now < performance.bookingOpensAt().toEpochMilli()) {
@@ -95,6 +91,8 @@ public class TicketQueueService {
         WaitingTicket ticket = tokens.readTicket(ticketToken)
                 .filter(t -> t.userId() == userId && t.performanceId() == performanceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.TICKET_QUEUE_TICKET_INVALID));
+        if (concerts.findPublishedBookingPerformance(performanceId).isEmpty())
+            throw new BusinessException(ErrorCode.NOT_FOUND);
         return view(ticket, clock.millis());
     }
 
@@ -104,7 +102,7 @@ public class TicketQueueService {
      */
     public void requirePass(Long userId, Long performanceId, String passToken) {
         if (performanceId == null || performanceId <= 0) return;
-        Optional<BookingPerformance> performance = performances.get(performanceId, concerts::findPublishedBookingPerformance);
+        Optional<BookingPerformance> performance = concerts.findPublishedBookingPerformance(performanceId);
         long now = clock.millis();
         if (performance.isEmpty() || now < performance.get().bookingOpensAt().toEpochMilli()
                 || now >= performance.get().bookingClosesAt().toEpochMilli()) {
