@@ -61,6 +61,9 @@ restless:
       # 측정 장비에 묶인 값이다: 앱 t3.small 4대 + DB 2코어, 구매 처리 용량 약 175건/초 x 0.7.
       # 장비가 바뀌면 처리 용량을 다시 재고 이 값을 고친다. 용량 측정에서 끌 때는 RESTLESS_DROP_QUEUE_ADMIT_RATE_PER_SECOND=0을 넣는다.
       admit-rate-per-second: 120
+      # #660: 대기 + 미사용 유효 허가가 재고 x 1.2를 넘으면 새 진입을 409로 거절한다. prod와 같은 값이다. 끌 때는
+      # RESTLESS_DROP_QUEUE_ENTRY_DEMAND_RATIO=0을 넣는다.
+      entry-demand-ratio: 1.2
   auth:
     withdrawn-block:
       # 쓰기마다 늘어나는 회원 조회를 이전 측정과 섞지 않는다. 전후 비교 때만 켠다.

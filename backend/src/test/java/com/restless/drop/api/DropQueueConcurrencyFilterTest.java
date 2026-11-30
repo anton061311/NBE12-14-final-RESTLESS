@@ -12,9 +12,12 @@ import com.restless.common.error.ErrorCode;
 import com.restless.common.ratelimit.RateLimitProperties;
 import com.restless.drop.application.DropQueueConcurrencyLimiter;
 import com.restless.drop.application.DropQueueConcurrencyLimiter.Kind;
+import com.restless.drop.application.DropEntryDemandCache;
+import com.restless.drop.application.DropQueueSettings;
 import com.restless.drop.application.DropSoldOutCache;
 import com.restless.drop.domain.Drop;
 import com.restless.drop.infrastructure.DropInventoryRepository;
+import com.restless.drop.infrastructure.DropQueueEntryRepository;
 import com.restless.drop.infrastructure.DropRepository;
 import java.util.Optional;
 import java.util.List;
@@ -47,8 +50,12 @@ class DropQueueConcurrencyFilterTest {
     private final DropRepository drops = mock(DropRepository.class);
     private final DropSoldOutCache soldOut =
             new DropSoldOutCache(inventories, drops, Clock.fixed(NOW, ZoneOffset.UTC), registry, Duration.ofSeconds(1));
+    private final DropQueueEntryRepository entries = mock(DropQueueEntryRepository.class);
+    private final DropEntryDemandCache demand = new DropEntryDemandCache(entries, drops,
+            new DropQueueSettings(Duration.ofSeconds(40), null, Duration.ofMinutes(5), 100),
+            Clock.fixed(NOW, ZoneOffset.UTC), registry, 1.2, Duration.ofSeconds(1));
     private final DropQueueConcurrencyFilter filter =
-            new DropQueueConcurrencyFilter(limiter, soldOut, Clock.fixed(NOW, ZoneOffset.UTC));
+            new DropQueueConcurrencyFilter(limiter, soldOut, demand, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private void markSoldOut(long dropId) {
         Drop drop = mock(Drop.class);
@@ -183,6 +190,32 @@ class DropQueueConcurrencyFilterTest {
         assertThat(context.getPathPattern()).isEqualTo("/api/drops/{dropId}/queue/entries");
         assertThat(limiter.available(Kind.ENTRY)).isEqualTo(1);
         assertThat(registry.counter("drop.queue.soldout.fast").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("판매 중 SKU가 모두 대기와 허가로 재고 x 배수를 넘으면 진입은 허용치를 쓰지 않고 409다 (#660)")
+    void demandClosedDropEntryIsRejectedBeforePermit() throws Exception {
+        Drop drop = mock(Drop.class);
+        when(drop.isOnSale(any())).thenReturn(true);
+        when(drop.getClosesAt()).thenReturn(NOW.plusSeconds(3600));
+        when(drops.findById(1L)).thenReturn(Optional.of(drop));
+        // SKU 10: available 10, waiting 9 + admitted 4 = 13 > 12. SKU 11: sold out.
+        when(entries.entryDemandOfDrop(any(), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[] {10L, 10L, 9L, 4L}, new Object[] {11L, 0L, 0L, 0L}));
+        assertThat(demand.admits(1L, 10L, 10)).isFalse();
+
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+        filter.doFilter(request("POST", ENTRIES), response, chain);
+        assertThat(chain.getRequest()).isNull();
+        assertThat(response.getStatus()).isEqualTo(409);
+        JsonNode body = JsonMapper.builder().build().readTree(response.getContentAsByteArray());
+        assertThat(body.get("code").asString()).isEqualTo("DROP_SOLD_OUT");
+        assertThat(limiter.available(Kind.ENTRY)).isEqualTo(1);
+
+        var poll = new MockFilterChain();
+        filter.doFilter(request("GET", ME), new MockHttpServletResponse(), poll);
+        assertThat(poll.getRequest()).isNotNull();
     }
 
     @Test

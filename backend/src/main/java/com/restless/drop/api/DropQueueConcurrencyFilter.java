@@ -2,6 +2,7 @@ package com.restless.drop.api;
 
 import com.restless.common.error.ErrorCode;
 import com.restless.common.web.TraceIdFilter;
+import com.restless.drop.application.DropEntryDemandCache;
 import com.restless.drop.application.DropQueueConcurrencyLimiter;
 import com.restless.drop.application.DropQueueConcurrencyLimiter.Kind;
 import com.restless.drop.application.DropSoldOutCache;
@@ -33,6 +34,7 @@ import org.springframework.web.util.UrlPathHelper;
  *
  * <p>진입은 허용치를 쓰기 전에 드롭 단위 품절 표시({@link DropSoldOutCache})를 먼저 본다 (#481). 판매 중 SKU가
  * 모두 품절인 드롭이면 409 DROP_SOLD_OUT으로 끝낸다. 판매 첫 20초에 품절 409가 앱 CPU의 약 27%를 썼다.
+ * 판매 중 SKU가 모두 품절이거나 대기와 허가가 재고 x 배수를 넘은 드롭({@link DropEntryDemandCache}, #660)도 같다.
  */
 @Component
 @Order(DropQueueConcurrencyFilter.ORDER)
@@ -48,13 +50,16 @@ public class DropQueueConcurrencyFilter extends OncePerRequestFilter {
 
     private final DropQueueConcurrencyLimiter limiter;
     private final DropSoldOutCache soldOut;
+    private final DropEntryDemandCache demand;
     private final Clock clock;
     private final byte[] busyHead;
     private final byte[] soldOutHead;
 
-    public DropQueueConcurrencyFilter(DropQueueConcurrencyLimiter limiter, DropSoldOutCache soldOut, Clock clock) {
+    public DropQueueConcurrencyFilter(DropQueueConcurrencyLimiter limiter, DropSoldOutCache soldOut,
+            DropEntryDemandCache demand, Clock clock) {
         this.limiter = limiter;
         this.soldOut = soldOut;
+        this.demand = demand;
         this.clock = clock;
         this.busyHead = head(ErrorCode.DROP_QUEUE_BUSY);
         this.soldOutHead = head(ErrorCode.DROP_SOLD_OUT);
@@ -77,7 +82,8 @@ public class DropQueueConcurrencyFilter extends OncePerRequestFilter {
         }
         if (kind == Kind.ENTRY) {
             Long dropId = dropId(path, ENTRIES);
-            if (dropId != null && soldOut.rejects(dropId)) {
+            // #660: also closed when every on-sale SKU is sold out or its waiting plus admissions exceed stock x ratio.
+            if (dropId != null && (soldOut.rejects(dropId) || demand.rejects(dropId))) {
                 observe(request, kind);
                 write(response, ErrorCode.DROP_SOLD_OUT, soldOutHead, null);
                 return;

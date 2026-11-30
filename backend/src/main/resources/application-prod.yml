@@ -20,3 +20,6 @@ restless:
       # 측정 장비에 묶인 값이다: 앱 t3.small 4대 + DB 2코어, 구매 처리 용량 약 175건/초 x 0.7.
       # 장비가 바뀌면 처리 용량을 다시 재고 이 값을 고친다. 환경변수 RESTLESS_DROP_QUEUE_ADMIT_RATE_PER_SECOND로 덮어쓸 수 있다.
       admit-rate-per-second: 120
+      # #660 (2026-11-30 사용자 승인): 대기 + 미사용 유효 허가가 재고 x 1.2를 넘으면 새 진입을 409로 거절한다.
+      # 1을 넘는 몫은 허가 만료로 돌아온 재고를 받을 사람이다. 환경변수 RESTLESS_DROP_QUEUE_ENTRY_DEMAND_RATIO로 덮어쓸 수 있다.
+      entry-demand-ratio: 1.2

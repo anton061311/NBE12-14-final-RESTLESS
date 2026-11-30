@@ -198,7 +198,29 @@ async function activeOrderSearch() {
   assert.equal(await p.findActiveDropOrder({ ...io(), listPage: async () => ({ items: [], totalPages: 0 }) }), null);
 }
 
+// 진입 409 DROP_SOLD_OUT 뒤 기존 대기 확인 (#660). 진입 마감은 이미 대기 중인 회원의 다시 진입도 409다
+async function soldOutRecheck() {
+  let calls = 0;
+  const me = (v) => async () => { calls++; if (v instanceof Error) throw v; return v; };
+  const waiting = { status: 'WAITING', variantId: 10, position: 3 };
+  assert.equal((await p.recheckAfterSoldOut(false, 10, me(waiting))).kind, 'soldOut', '처음 누른 회원은 조회하지 않는다');
+  assert.equal(calls, 0, '판매 중 품절 회원 모두가 상태 조회를 더 부르지 않는다');
+  const resumed = await p.recheckAfterSoldOut(true, 10, me(waiting));
+  assert.equal(resumed.kind, 'resume', '같은 SKU의 WAITING이면 그 대기로 이어간다');
+  assert.equal(resumed.view.position, 3);
+  assert.equal((await p.recheckAfterSoldOut(true, 10, me({ status: 'ADMITTED', variantId: 10 }))).kind, 'resume', 'ADMITTED도 이어간다');
+  assert.equal((await p.recheckAfterSoldOut(true, 10, me({ status: 'WAITING', variantId: 11 }))).kind, 'soldOut', '다른 SKU의 대기는 이어가지 않는다');
+  for (const status of ['UNAVAILABLE', 'EXPIRED', 'CONSUMED']) {
+    assert.equal((await p.recheckAfterSoldOut(true, 10, me({ status, variantId: 10 }))).kind, 'soldOut', `${status}는 기다리는 대기가 아니다`);
+  }
+  assert.equal((await p.recheckAfterSoldOut(true, 10, me(Object.assign(new Error('x'), { status: 404 })))).kind, 'soldOut', '404는 대기가 없다');
+  for (const status of [0, 429, 503]) {
+    assert.equal((await p.recheckAfterSoldOut(true, 10, me(Object.assign(new Error('x'), { status })))).kind, 'unknown', `${status}면 대기 유무를 모른다`);
+  }
+}
+
 (async () => {
 await activeOrderSearch();
-console.log('PASS: drop purchase address validation, member and SKU scoped restore, pending retry body, poll interval, retry delay, failure classification, TX1 auto retry, payment deadline errors, active order after 409, paged active order search');
+await soldOutRecheck();
+console.log('PASS: drop purchase address validation, member and SKU scoped restore, pending retry body, poll interval, retry delay, failure classification, TX1 auto retry, payment deadline errors, active order after 409, paged active order search, queue recheck after entry 409');
 })().catch((e) => { console.error(e); process.exit(1); });

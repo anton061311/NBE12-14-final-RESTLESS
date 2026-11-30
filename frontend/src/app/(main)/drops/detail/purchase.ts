@@ -182,6 +182,32 @@ export function entryFailure(e: { status?: number; code?: string } | null | unde
   return "rejected";
 }
 
+export type SoldOutRecheck<T> = { kind: "resume"; view: T } | { kind: "soldOut" } | { kind: "unknown" };
+
+/**
+ * 진입이 409 DROP_SOLD_OUT일 때 이미 이 SKU에서 기다리는 중인지 상태 조회로 확인한다.
+ * 서버의 대기 수요 진입 마감(#660)은 회원을 보지 않아, 이미 대기 중인 회원이 다시 진입해도 409다. 대기 행은 그대로다.
+ * known은 이 화면이 이 SKU로 진입을 보낸 적이 있거나 서버가 이 SKU의 대기를 알려 준 적이 있다는 뜻이다.
+ * 판매 중 품절 회원 모두가 상태 조회를 더 부르지 않게, known일 때만 묻는다.
+ * 조회가 404면 기다리는 대기가 없는 것이고, 그 밖의 실패는 결과를 모르는 것이다.
+ */
+export async function recheckAfterSoldOut<T extends { status: string; variantId?: number | null }>(
+  known: boolean,
+  variantId: number,
+  me: () => Promise<T>,
+): Promise<SoldOutRecheck<T>> {
+  if (!known) return { kind: "soldOut" };
+  let view: T;
+  try {
+    view = await me();
+  } catch (e) {
+    return (e as { status?: number } | null)?.status === 404 ? { kind: "soldOut" } : { kind: "unknown" };
+  }
+  const live = view.status === "WAITING" || view.status === "ADMITTED";
+  const sameSku = view.variantId == null || view.variantId === variantId;
+  return live && sameSku ? { kind: "resume", view } : { kind: "soldOut" };
+}
+
 export type ReserveFailure = "unknown" | "soldOut" | "admissionExpired" | "notOnSale" | "activeExists" | "invalid" | "rejected";
 
 /**

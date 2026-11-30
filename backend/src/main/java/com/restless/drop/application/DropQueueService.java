@@ -20,6 +20,7 @@ public class DropQueueService {
     private final DropVariantRepository variants;
     private final DropInventoryRepository inventories;
     private final DropSoldOutCache soldOut;
+    private final DropEntryDemandCache demand;
     private final DropQueueEntryRepository entries;
     private final DropPurchaseSlotRepository slots;
     private final DropQueueSettings settings;
@@ -36,11 +37,15 @@ public class DropQueueService {
         if (!onSale(drop, clock.instant())) throw new BusinessException(ErrorCode.DROP_NOT_ON_SALE);
         variants.findById(variantId).filter(v -> v.getDropId().equals(dropId) && v.isActive())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (inventories.available(variantId) == 0) {
+        int available = inventories.available(variantId);
+        if (available == 0) {
             // 드롭 전체가 품절이면 다음 진입부터 필터가 바로 409로 끝낸다 (#481).
             soldOut.observeVariantSoldOut(dropId);
             throw new BusinessException(ErrorCode.DROP_SOLD_OUT);
         }
+        // #660: waiting plus unused admissions already exceed stock x ratio. Reject before any write.
+        // An existing waiter of this SKU is untouched; GET /queue/me still reports it.
+        if (!demand.admits(dropId, variantId, available)) throw new BusinessException(ErrorCode.DROP_SOLD_OUT);
         // Serialize concurrent first entries using the existing same-member purchase slot.
         slots.ensureExists(dropId, userId, clock.instant());
         slots.lockById(new DropPurchaseSlot.Id(dropId, userId));
@@ -57,6 +62,7 @@ public class DropQueueService {
         // Capture committed queue ids before this transaction inserts its own row.
         var snapshot = positions.snapshot(variantId);
         var entry = entries.saveAndFlush(DropQueueEntry.waiting(dropId, userId, variantId, now));
+        demand.entered(dropId, variantId);
         metrics.entered();
         return new Entered(waitingView(entry, now, snapshot), false);
     }

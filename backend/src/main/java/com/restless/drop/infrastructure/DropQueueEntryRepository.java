@@ -96,4 +96,21 @@ public interface DropQueueEntryRepository extends JpaRepository<DropQueueEntry, 
 
     @Query(value = "SELECT COUNT(*) FROM drop_queue_entries WHERE status='WAITING' AND last_seen_at >= :cutoff", nativeQuery = true)
     long waitingCount(Instant cutoff);
+
+    /**
+     * Rows of [variant_id, available, live WAITING, valid unused ADMITTED] for the drop's active SKUs, in one statement
+     * (#660). Read only to close new entries when demand covers stock; it never decides an admission or a hold.
+     * WAITING uses the #377 covering index and the same heartbeat cutoff as queue positions.
+     */
+    @Query(value = """
+            SELECT v.id,
+                (SELECT CAST(COALESCE(SUM(b.available_quantity), 0) AS SIGNED)
+                   FROM drop_inventory_buckets b WHERE b.variant_id = v.id),
+                (SELECT COUNT(*) FROM drop_queue_entries q USE INDEX (ix_drop_queue_sku_position)
+                   WHERE q.variant_id = v.id AND q.status = 'WAITING' AND q.last_seen_at >= :cutoff),
+                (SELECT COUNT(*) FROM drop_queue_entries q
+                   WHERE q.variant_id = v.id AND q.status = 'ADMITTED' AND q.admitted_until > :now)
+            FROM drop_variants v WHERE v.drop_id = :dropId AND v.is_active = TRUE
+            """, nativeQuery = true)
+    List<Object[]> entryDemandOfDrop(Long dropId, Instant now, Instant cutoff);
 }

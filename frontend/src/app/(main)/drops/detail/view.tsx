@@ -34,6 +34,7 @@ import {
   loadPurchase,
   pollDelay,
   queueAction,
+  recheckAfterSoldOut,
   reserveFailure,
   reserveRetryDelay,
   restoreFor,
@@ -132,6 +133,8 @@ function DropPurchaseView({ id }: { id: number }) {
   const inflight = useRef(false);
   const dirty = useRef(false);
   const entered = useRef(false);
+  // 이 화면이 진입을 보냈거나 서버가 대기를 알려 준 SKU. 진입 409 DROP_SOLD_OUT 뒤 기존 대기를 확인할 때만 쓴다 (#660)
+  const queuedSkus = useRef<Set<number>>(new Set());
   const active = useRef(false);
   const ownsToss = useRef(false);
   useEffect(() => {
@@ -196,6 +199,7 @@ function DropPurchaseView({ id }: { id: number }) {
       const saved = restoreFor(loadPurchase(memberId, id), memberId, id, view.variantId);
       if (view.variantId) setVariantId(view.variantId);
       if (view.status === "WAITING" || view.status === "ADMITTED") {
+        if (view.variantId) queuedSkus.current.add(view.variantId);
         if (!saved) return; // 상세에서 SKU와 배송지를 다시 확인한 후 결제하기를 누르면 기존 순번으로 이어간다.
         setQueue(view);
         setStartPos(Math.max(1, view.position ?? 1));
@@ -364,6 +368,8 @@ function DropPurchaseView({ id }: { id: number }) {
     savePurchase({ v: 1, memberId, dropId: id, variantId: vid, address, pending: request, done: null });
     let data: QueueView | null = null;
     let failure: ApiError | null = null;
+    const known = queuedSkus.current.has(vid);
+    queuedSkus.current.add(vid);
     for (let attempt = 0; active.current; attempt++) {
       try {
         data = await api<QueueView>(`/api/drops/${id}/queue/entries`, { method: "POST", body: { variantId: vid } });
@@ -376,6 +382,13 @@ function DropPurchaseView({ id }: { id: number }) {
         await sleep(wait);
       }
     }
+    // 진입 마감(#660)은 이미 대기 중인 회원의 다시 진입도 409로 거절한다. 전에 이 SKU로 들어간 적이 있으면 기존 대기를 확인해 이어간다
+    let recheckUnknown = false;
+    if (!data && active.current && entryFailure(failure) === "soldOut") {
+      const r = await recheckAfterSoldOut(known, vid, () => api<QueueView>(`/api/drops/${id}/queue/me`));
+      if (r.kind === "resume") data = r.view;
+      else recheckUnknown = r.kind === "unknown";
+    }
     // 자동 재고 점유가 이 잠금에 막히지 않게 화면 상태를 바꾸기 전에 푼다
     inflight.current = false;
     if (!active.current) return;
@@ -385,6 +398,7 @@ function DropPurchaseView({ id }: { id: number }) {
     if (!data || (data.variantId != null && data.variantId !== vid) || (data.status !== "WAITING" && data.status !== "ADMITTED")) {
       rollback();
       if (data) return toast("대기열 상태가 선택한 옵션과 달라요. 결제하기를 다시 눌러 주세요.", "err");
+      if (recheckUnknown) return toast("기존 대기 상태를 확인하지 못했어요. 결제하기를 다시 누르면 같은 대기로 이어져요.", "err");
       switch (entryFailure(failure)) {
         case "busy": return toast("대기열 요청이 몰려 있어요. 잠시 뒤 결제하기를 다시 눌러 주세요. 선택과 배송지는 그대로예요.", "err");
         case "soldOut":
