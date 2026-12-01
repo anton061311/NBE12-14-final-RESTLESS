@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { firstWord } from "@/components/Cards";
 import ChapterHud from "@/components/chapter/ChapterHud";
 import LoadError from "@/components/LoadError";
+import PastToggle from "@/components/PastToggle";
 import Poster, { PALETTES } from "@/components/Poster";
 import Tabs from "@/components/Tabs";
 import { api } from "@/lib/api";
@@ -20,8 +21,8 @@ import type { DropItem, DropPage } from "@/lib/types";
 import { dropSale } from "@/lib/schedule";
 import "./drops.css";
 
-type F = "ALL" | "ON_SALE" | "UPCOMING" | "ENDED";
-type State = Exclude<F, "ALL">;
+type F = "ALL" | "ON_SALE" | "UPCOMING";
+type State = Exclude<F, "ALL"> | "ENDED";
 type Row = { d: DropItem; s: State };
 
 /** 서버 상태와 시각으로 지금 상태를 정한다. 화면을 연 시점의 UPCOMING이 오픈 뒤에도 남지 않게 시각을 따른다 */
@@ -31,7 +32,6 @@ function productWord(title: string) {
   const words = (title.split(">").pop() ?? title).trim().split(/\s+/).filter((w) => !["공식", "투어", "한정판", "세트"].includes(w));
   return words[0] ?? firstWord(title);
 }
-const ORDER: Record<State, number> = { ON_SALE: 0, UPCOMING: 1, ENDED: 2 };
 const colorOf = (dropId: number) => PALETTES[(dropId + 1) % PALETTES.length];
 
 /**
@@ -39,18 +39,21 @@ const colorOf = (dropId: number) => PALETTES[(dropId + 1) % PALETTES.length];
  * 1) 커튼: 화면이 고정된 채 물결 커튼이 끝까지 내려오고 제목이 커졌다가 걷힌다.
  * 2) 진열대: 카드마다 멈춰 서고, 멈춘 동안 무대가 그 카드 색으로 물들며 뒤로 큰 상품 이름이 흐른다.
  * 3) 다음 드롭: 오픈 예정 드롭을 화면 가득한 카운트다운으로 보여 준다.
- * 4) 지난 드롭: 끝난 드롭을 흑백으로 모은다.
+ * 4) 지난 드롭: 지난 이벤트도 보기를 체크하면 끝난 드롭을 꺼진 것처럼 어둡게 모은다.
  */
 export default function DropsPage() {
   const now = useNow();
   const [f, setF] = useState<F>("ALL");
-  const { data, error } = useLoad(() => api<DropPage>("/api/drops").then((r) => r.items));
-  const all: Row[] = (data ?? []).map((d) => ({ d, s: stateOf(d, now) })).sort((a, b) => ORDER[a.s] - ORDER[b.s] || +new Date(a.d.opensAt) - +new Date(b.d.opensAt));
-  // 전체 보기에서는 끝난 드롭을 진열대 대신 아래 지난 드롭 장에 모은다
-  const rail = f === "ALL" ? all.filter((x) => x.s !== "ENDED") : all.filter((x) => x.s === f);
+  const [showPast, setShowPast] = useState(false);
+  // 서버가 등록일 최신순으로 준다. 화면에서는 순서를 바꾸지 않는다
+  const { data, error } = useLoad(() => api<DropPage>("/api/drops?sort=NEWEST").then((r) => r.items));
+  const all: Row[] = (data ?? []).map((d) => ({ d, s: stateOf(d, now) }));
+  // 끝난 드롭은 진열대에 올리지 않고, 체크했을 때만 아래 지난 드롭 장에 모은다
+  const rail = all.filter((x) => x.s !== "ENDED" && (f === "ALL" || x.s === f));
   const ended = all.filter((x) => x.s === "ENDED");
-  const next = all.find((x) => x.s === "UPCOMING");
-  const count = (x: F) => (data ? (x === "ALL" ? all.length : all.filter((y) => y.s === x).length) : undefined);
+  // 다음 드롭은 목록 순서와 상관없이 가장 먼저 열리는 드롭이다
+  const next = all.filter((x) => x.s === "UPCOMING").sort((a, b) => +new Date(a.d.opensAt) - +new Date(b.d.opensAt))[0];
+  const count = (x: F) => (data ? all.filter((y) => y.s !== "ENDED" && (x === "ALL" || y.s === x)).length : undefined);
   const live = count("ON_SALE") ?? 0;
 
   return (
@@ -60,7 +63,7 @@ export default function DropsPage() {
         <DropShow skipTo="#drops-list" />
       </IntroGate>
 
-      <div id="drops-list" className="fq-dl-tabs">
+      <div id="drops-list" className="fq-dl-tabs fq-list-bar">
         <Tabs
           label="드롭 필터"
           value={f}
@@ -69,9 +72,9 @@ export default function DropsPage() {
             { value: "ALL", label: "전체", count: count("ALL") },
             { value: "ON_SALE", label: "판매 중", count: count("ON_SALE") },
             { value: "UPCOMING", label: "오픈 예정", count: count("UPCOMING") },
-            { value: "ENDED", label: "종료", count: count("ENDED") },
           ]}
         />
+        <PastToggle checked={showPast} onChange={setShowPast} count={data ? ended.length : undefined} />
       </div>
 
       {error ? (
@@ -91,7 +94,7 @@ export default function DropsPage() {
 
       <div id="drops-after" />
       {f === "ALL" && next ? <NextDrop row={next} now={now} /> : null}
-      {f === "ALL" && ended.length ? <Archive rows={ended} /> : null}
+      {showPast && ended.length ? <Archive rows={ended} /> : null}
       <DomainBox domain="drop" />
     </div>
   );
@@ -325,7 +328,7 @@ function NextDrop({ row, now }: { row: Row; now: number }) {
   );
 }
 
-/** 4장. 끝난 드롭을 흑백으로 모은다 */
+/** 4장. 끝난 드롭을 꺼진 것처럼 어둡게 모은다 */
 function Archive({ rows }: { rows: Row[] }) {
   const ref = useRef<HTMLElement>(null);
   useScrollProgress(ref, undefined, "enter");

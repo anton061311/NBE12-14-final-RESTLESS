@@ -215,9 +215,6 @@
   color: var(--au-red);
   animation: fq-beat 1s infinite;
 }
-.fq-au-row.is-closed {
-  opacity: 0.6;
-}
 .fq-au-go {
   font-size: 20px;
   font-weight: 800;

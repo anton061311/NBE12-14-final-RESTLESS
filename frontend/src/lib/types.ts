@@ -70,6 +70,8 @@ export type ConcertDetail = {
   /** 저장된 공연 상태. 예매가 열려도 SCHEDULED로 남으니 판매 표시는 saleStatus를 쓴다 */
   status: string;
   createdAt: string;
+  /** 공연 기간 마지막 날 (YYYY-MM-DD). 정하지 않은 공연은 null */
+  periodEndDate?: string | null;
   /** 회차 예매 기간으로 서버가 계산한 판매 상태 */
   saleStatus: "UPCOMING" | "ON_SALE" | "ENDED";
   /** 아직 마감되지 않은 회차 중 가장 이른 예매 오픈. 모두 마감이면 null */

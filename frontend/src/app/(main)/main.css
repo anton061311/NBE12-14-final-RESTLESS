@@ -176,6 +176,48 @@
   font-size: 11.5px;
 }
 
+/* ── 목록 위 막대: 필터 탭과 지난 이벤트 체크박스 ── */
+.fq-list-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+.fq-past-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--ux-ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+.fq-past-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ux-accent);
+  cursor: pointer;
+}
+.fq-past-toggle small {
+  min-width: 20px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 11.5px;
+  text-align: center;
+}
+/* 지난 이벤트: 전원이 꺼진 화면처럼 흑백으로 어둡게. 가리키면 조금 켜진다 */
+.fq-past {
+  filter: grayscale(1) brightness(0.45);
+  transition: filter 0.4s var(--ux-ease);
+}
+.fq-past:hover,
+.fq-past:focus-visible {
+  filter: grayscale(0.7) brightness(0.75);
+}
+
 /* ── 상세 2단 ─────────────────────────────── */
 .fq-detail-grid {
   display: grid;

@@ -63,12 +63,14 @@ export const CONCERT_SALE: Record<SaleState, { label: string; kicker: string; to
   UPCOMING: { label: "예매 예정", kicker: "COMING SOON", tone: "" },
   ENDED: { label: "예매 종료", kicker: "CLOSED", tone: " is-mute" },
 };
+const CONCERT_PAST = { label: "공연 종료", kicker: "ENDED", tone: " is-mute" };
 
-export function ConcertCard({ c }: { c: ConcertDetail }) {
+/** past는 공연 기간이 끝난 공연이다. 목록에서 꺼진 것처럼 어둡게 보인다 */
+export function ConcertCard({ c, past = false }: { c: ConcertDetail; past?: boolean }) {
   const now = useNow();
-  const s = CONCERT_SALE[concertSale(c, now)];
+  const s = past ? CONCERT_PAST : CONCERT_SALE[concertSale(c, now)];
   return (
-    <Link href={`/concerts/detail?id=${c.concertId}`} className="fq-card fq-ccard">
+    <Link href={`/concerts/detail?id=${c.concertId}`} className={`fq-card fq-ccard${past ? " fq-past" : ""}`}>
       <Poster seed={c.concertId} word={firstWord(c.title)} kicker={s.kicker} />
       <div className="fq-ccard-b">
         <span className={`fq-chip${s.tone}`}>{s.label}</span>
@@ -88,11 +90,12 @@ export const FM_STATUS: Record<string, { label: string; tone: string }> = {
   RECRUITMENT_COMPLETED: { label: "모집 완료", tone: "is-mute" },
 };
 
-export function FanMeetingCard({ f }: { f: FanMeetingSummary }) {
+/** past는 응모가 끝난 팬미팅이다. 목록에서 꺼진 것처럼 어둡게 보인다 */
+export function FanMeetingCard({ f, past = false }: { f: FanMeetingSummary; past?: boolean }) {
   const now = useNow();
   const s = FM_STATUS[f.status] ?? { label: f.status, tone: "" };
   return (
-    <Link href={`/fan-meetings/detail?id=${f.eventId}`} className="fq-card fq-ccard">
+    <Link href={`/fan-meetings/detail?id=${f.eventId}`} className={`fq-card fq-ccard${past ? " fq-past" : ""}`}>
       <Poster seed={f.eventId + 4} word={firstWord(f.title)} kicker="FAN MEETING" ratio="4 / 5" />
       <div className="fq-ccard-b">
         <div className="fq-row">

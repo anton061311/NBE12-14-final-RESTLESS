@@ -431,16 +431,19 @@
   opacity: clamp(0, var(--p) * 2.2 - 0.3, 1);
   transform: translateY(calc((1 - clamp(0, var(--p) * 2.2 - 0.3, 1)) * 30px));
 }
+/* 지난 드롭은 전원이 꺼진 화면처럼 흑백으로 어둡게. 가리키면 조금 켜진다 */
 .fq-dl-archive-card .fq-poster {
-  filter: grayscale(1) brightness(0.8);
+  filter: grayscale(1) brightness(0.45);
   transition: filter 0.5s var(--ux-ease);
 }
-.fq-dl-archive-card:hover .fq-poster {
-  filter: grayscale(0.2);
+.fq-dl-archive-card:hover .fq-poster,
+.fq-dl-archive-card:focus-visible .fq-poster {
+  filter: grayscale(0.7) brightness(0.75);
 }
 .fq-dl-archive-card b {
   font-size: 15px;
   font-weight: 800;
+  color: var(--ux-ink-3);
 }
 .fq-dl-archive-card small {
   font-size: 12.5px;
