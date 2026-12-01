@@ -10,6 +10,8 @@ import { api } from "@/lib/api";
 import { countdown, dateTime, msLeft } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import type { ConcertDetail, PerformanceInfo } from "@/lib/types";
+import { CONCERT_SALE } from "@/components/Cards";
+import { concertSale } from "@/lib/schedule";
 import "./concert.css";
 
 /** 제목에서 크게 쓸 이름과 나머지를 나눈다. 앞의 [표시]는 뺀다 */
@@ -32,7 +34,9 @@ export default function ConcertView({ id }: { id: number }) {
   const first = list[0];
   const name = c ? splitTitle(c.title) : null;
   const daysToShow = first ? Math.max(0, Math.ceil(msLeft(first.startsAt, now) / 86_400_000)) : null;
-  const openNow = first ? msLeft(first.bookingOpensAt, now) <= 0 && msLeft(first.bookingClosesAt, now) > 0 : false;
+  // 첫 회차만 보면 그 회차가 마감된 뒤 다른 회차가 열려 있어도 마감으로 보이므로 공연 전체 판매 상태를 쓴다
+  const sale = c ? concertSale(c, now) : null;
+  const chip = sale ? CONCERT_SALE[sale] : null;
 
   return (
     <div className="fq-cd">
@@ -47,7 +51,7 @@ export default function ConcertView({ id }: { id: number }) {
         </div>
         <div className="fq-cd-top-copy">
           <div className="fq-row">
-            <span className={`fq-chip${c?.status === "ON_SALE" || openNow ? " is-mint" : ""}`}>{c?.status === "ON_SALE" || openNow ? "예매 중" : "예매 예정"}</span>
+            <span className={`fq-chip${chip?.tone ?? ""}`}>{chip?.label ?? "…"}</span>
             <span className="fq-cd-kicker">LIVE CONCERT</span>
           </div>
           <h2 className="fq-cd-name">{name?.head ?? "…"}</h2>
@@ -64,7 +68,7 @@ export default function ConcertView({ id }: { id: number }) {
         <Stat label="첫 공연까지" value={daysToShow ?? 0} suffix="일" empty={daysToShow === null} />
         <div className="fq-cd-stat">
           <small>예매</small>
-          <b className="fq-num">{!first ? "준비 중" : openNow ? "오픈" : msLeft(first.bookingOpensAt, now) > 0 ? countdown(first.bookingOpensAt, now) : "마감"}</b>
+          <b className="fq-num">{!first || !sale ? "준비 중" : sale === "ON_SALE" ? "오픈" : sale === "UPCOMING" && c?.bookingOpensAt ? countdown(c.bookingOpensAt, now) : "마감"}</b>
         </div>
       </section>
 

@@ -13,6 +13,7 @@ import { IntroGate } from "@/lib/intro";
 import { closeTossPayment, openTossPayment } from "@/lib/toss";
 import { countdown, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { dropSale } from "@/lib/schedule";
 import LoadError from "@/components/LoadError";
 import { checkoutHref, isPaymentDeadlineError } from "@/lib/orders";
 import type { DropDetail, DropReservationCreated, DropReservationDetail, OrderDetail, OrderPage, PreparedPayment, QueueView } from "@/lib/types";
@@ -147,7 +148,8 @@ function DropPurchaseView({ id }: { id: number }) {
     };
   }, []);
 
-  const open = d ? ["ON_SALE", "OPEN"].includes(d.saleStatus) && msLeft(d.closesAt, now) > 0 && msLeft(d.opensAt, now) <= 0 : false;
+  // 화면을 연 시점의 saleStatus가 UPCOMING이어도 오픈 시각이 지나면 새로고침 없이 결제하기를 연다
+  const open = d ? dropSale(d, now) === "ON_SALE" : false;
   const variant = d?.variants.find((v) => v.variantId === variantId);
   const hasDefault = !!(profile?.defaultRecipient || profile?.defaultPhone || profile?.defaultAddress);
 

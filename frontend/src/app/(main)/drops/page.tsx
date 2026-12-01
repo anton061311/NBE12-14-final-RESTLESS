@@ -13,22 +13,19 @@ import Poster, { PALETTES } from "@/components/Poster";
 import Tabs from "@/components/Tabs";
 import { api } from "@/lib/api";
 import { ramp, smooth } from "@/lib/chapters";
-import { countdown, dateOnly, dateTime, msLeft } from "@/lib/format";
+import { countdown, dateOnly, dateTime } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import { useScrollProgress } from "@/lib/scroll";
 import type { DropItem, DropPage } from "@/lib/types";
+import { dropSale } from "@/lib/schedule";
 import "./drops.css";
 
 type F = "ALL" | "ON_SALE" | "UPCOMING" | "ENDED";
 type State = Exclude<F, "ALL">;
 type Row = { d: DropItem; s: State };
 
-/** 서버 상태와 시각으로 지금 상태를 정한다. 기간이 지나면 서버 값보다 시각을 따른다 */
-function stateOf(d: DropItem, now: number): State {
-  if (["ENDED", "CLOSED", "SOLD_OUT"].includes(d.saleStatus) || msLeft(d.closesAt, now) <= 0) return "ENDED";
-  if (["UPCOMING", "SCHEDULED"].includes(d.saleStatus) || msLeft(d.opensAt, now) > 0) return "UPCOMING";
-  return "ON_SALE";
-}
+/** 서버 상태와 시각으로 지금 상태를 정한다. 화면을 연 시점의 UPCOMING이 오픈 뒤에도 남지 않게 시각을 따른다 */
+const stateOf = (d: DropItem, now: number): State => dropSale(d, now);
 /** 포스터에 크게 쓸 단어. 아티스트와 투어 이름을 빼고 상품 이름을 고른다 */
 function productWord(title: string) {
   const words = (title.split(">").pop() ?? title).trim().split(/\s+/).filter((w) => !["공식", "투어", "한정판", "세트"].includes(w));

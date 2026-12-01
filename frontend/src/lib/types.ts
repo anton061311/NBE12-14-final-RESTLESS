@@ -67,8 +67,15 @@ export type ConcertDetail = {
   concertId: number;
   venueId: number;
   title: string;
+  /** 저장된 공연 상태. 예매가 열려도 SCHEDULED로 남으니 판매 표시는 saleStatus를 쓴다 */
   status: string;
   createdAt: string;
+  /** 회차 예매 기간으로 서버가 계산한 판매 상태 */
+  saleStatus: "UPCOMING" | "ON_SALE" | "ENDED";
+  /** 아직 마감되지 않은 회차 중 가장 이른 예매 오픈. 모두 마감이면 null */
+  bookingOpensAt: string | null;
+  /** 가장 늦은 예매 마감 */
+  bookingClosesAt: string | null;
 };
 export type ConcertPage = {
   content: ConcertDetail[];

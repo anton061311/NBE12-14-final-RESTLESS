@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { burstFrom } from "@/lib/confetti";
 import { countdown, dateTime, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { useRefreshAt } from "@/lib/schedule";
 import type { FanMeetingDetail, MyApplication } from "@/lib/types";
 import "./fanmeeting.css";
 
@@ -20,7 +21,10 @@ export default function FanMeetingView({ id }: { id: number }) {
   const now = useNow();
   const toast = useToast();
   const { profile } = useAuth();
-  const { data: f, error, loading } = useLoad(() => api<FanMeetingDetail>(`/api/fan-meetings/${id}`), [id]);
+  const load = () => api<FanMeetingDetail>(`/api/fan-meetings/${id}`);
+  const { data: f, error, loading, setData } = useLoad(load, [id]);
+  // 응모 시작이나 마감 시각이 지나면 서버가 바꾼 상태를 다시 읽어 응모하기 버튼을 연다
+  useRefreshAt(f?.status === "SCHEDULED" ? f.entryOpensAt : f?.status === "OPEN" ? f.entryClosesAt : null, () => load().then(setData));
   const [realMine, setMine] = useState<MyApplication | null>(null);
 
   const mine = realMine;

@@ -9,7 +9,8 @@ import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { burstFrom } from "@/lib/confetti";
 import { dateTime, won } from "@/lib/format";
-import { useLoad } from "@/lib/hooks";
+import { useLoad, useNow } from "@/lib/hooks";
+import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { AuctionDetail, AuctionPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
 import { firstFieldError, iso, isoToLocal, local } from "../form-utils";
@@ -76,7 +77,11 @@ function check(f: AuForm): string | null {
 function Manage() {
   const toast = useToast();
   const { profile } = useAuth();
-  const list = useLoad(() => api<AuctionPage>("/api/auctions?status=SCHEDULED&size=100").then((r) => r.items));
+  const loadList = () => api<AuctionPage>("/api/auctions?status=SCHEDULED&size=100").then((r) => r.items);
+  const list = useLoad(loadList);
+  // 시작 시각이 지나 서버가 상태를 바꾸면 고칠 수 없으니 목록을 다시 읽어 뺀다
+  const now = useNow(5_000);
+  useRefreshAt(nextBoundary((list.data ?? []).map((x) => x.startsAt), now), () => loadList().then(list.setData));
   const [editing, setEditing] = useState<AuctionDetail | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
 

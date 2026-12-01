@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { countdown, dateTime, msLeft, won } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
+import { concertSale, dropSale, type SaleState } from "@/lib/schedule";
 import type { AuctionSummary, ConcertDetail, DropItem, FanMeetingSummary } from "@/lib/types";
 
 import Poster from "./Poster";
@@ -11,9 +12,9 @@ import "./Cards.css";
 export const firstWord = (t: string) => t.replace(/[‘’'"]/g, "").split(/\s+/)[0];
 
 export function DropStatusChip({ item, now }: { item: DropItem; now: number }) {
-  if ((item.saleStatus === "ON_SALE" || item.saleStatus === "OPEN") && msLeft(item.closesAt, now) > 0) return <span className="fq-chip is-live">판매 중</span>;
-  if (item.saleStatus === "UPCOMING" || item.saleStatus === "SCHEDULED" || msLeft(item.opensAt, now) > 0)
-    return <span className="fq-chip">오픈 {countdown(item.opensAt, now)}</span>;
+  const sale = dropSale(item, now);
+  if (sale === "ON_SALE") return <span className="fq-chip is-live">판매 중</span>;
+  if (sale === "UPCOMING") return <span className="fq-chip">오픈 {countdown(item.opensAt, now)}</span>;
   if (item.saleStatus === "SOLD_OUT") return <span className="fq-chip is-mute">품절</span>;
   return <span className="fq-chip is-mute">판매 종료</span>;
 }
@@ -57,12 +58,20 @@ export function AuctionCard({ a }: { a: AuctionSummary }) {
   );
 }
 
+export const CONCERT_SALE: Record<SaleState, { label: string; kicker: string; tone: string }> = {
+  ON_SALE: { label: "예매 중", kicker: "ON SALE", tone: " is-mint" },
+  UPCOMING: { label: "예매 예정", kicker: "COMING SOON", tone: "" },
+  ENDED: { label: "예매 종료", kicker: "CLOSED", tone: " is-mute" },
+};
+
 export function ConcertCard({ c }: { c: ConcertDetail }) {
+  const now = useNow();
+  const s = CONCERT_SALE[concertSale(c, now)];
   return (
     <Link href={`/concerts/detail?id=${c.concertId}`} className="fq-card fq-ccard">
-      <Poster seed={c.concertId} word={firstWord(c.title)} kicker={c.status === "ON_SALE" ? "ON SALE" : "COMING SOON"} />
+      <Poster seed={c.concertId} word={firstWord(c.title)} kicker={s.kicker} />
       <div className="fq-ccard-b">
-        <span className={`fq-chip${c.status === "ON_SALE" ? " is-mint" : ""}`}>{c.status === "ON_SALE" ? "예매 중" : "예매 예정"}</span>
+        <span className={`fq-chip${s.tone}`}>{s.label}</span>
         <h3>{c.title}</h3>
       </div>
     </Link>

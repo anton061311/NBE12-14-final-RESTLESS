@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { burstFrom } from "@/lib/confetti";
 import { countdown, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { useRefreshAt } from "@/lib/schedule";
 import LoadError from "@/components/LoadError";
 import type { AuctionDetail, AuctionResult, AuctionSnapshot, BidResult, HighestBid, WalletView } from "@/lib/types";
 import { connectSse } from "@/lib/sse";
@@ -35,6 +36,12 @@ export default function AuctionView({ id }: { id: number }) {
   const [serverOffset, setServerOffset] = useState(0);
   const aRef = useRef(a);
   aRef.current = a;
+  // 로그인하지 않으면 실시간 스트림이 없으므로, 시작이나 마감 시각이 지나면 상세를 다시 읽는다. 스트림이 더 새 값을 줬으면 덮지 않는다
+  useRefreshAt(a?.status === "SCHEDULED" ? a.startsAt : a?.status === "OPEN" ? a.endsAt : null, () =>
+    api<AuctionDetail>(`/api/auctions/${id}`).then((next) => {
+      if (!aRef.current || next.revision >= aRef.current.revision) setData(next);
+    }),
+  );
   const ctaRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {

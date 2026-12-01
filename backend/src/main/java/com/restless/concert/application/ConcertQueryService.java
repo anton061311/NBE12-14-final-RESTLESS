@@ -18,6 +18,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -40,6 +42,7 @@ public class ConcertQueryService {
     private final VenueRepository venueRepository;
     private final SeatQueryMetrics seatQueryMetrics;
     private final JdbcTemplate jdbc;
+    private final Clock clock;
 
     /** 페이지에 포함된 회차·물리 좌석만 일괄 조회한다. 다른 도메인에 Repository를 노출하지 않는다. */
     @Transactional(readOnly = true)
@@ -67,7 +70,13 @@ public class ConcertQueryService {
         var venueIds = concerts.stream().map(Concert::getVenueId).collect(Collectors.toSet());
         Map<Long, Venue> venues = venueRepository.findAllById(venueIds).stream()
                 .collect(Collectors.toMap(Venue::getId, venue -> venue));
-        return new ConcertPage(concerts.stream().map(concert -> toDetail(concert, venues.get(concert.getVenueId()))).toList(), concerts.getNumber(), concerts.getSize(),
+        var concertIds = concerts.stream().map(Concert::getId).toList();
+        Map<Long, List<Performance>> performances = concertIds.isEmpty() ? Map.of()
+                : performanceRepository.findAllByConcertIdInAndDeletedAtIsNull(concertIds).stream()
+                        .collect(Collectors.groupingBy(Performance::getConcertId));
+        Instant now = clock.instant();
+        return new ConcertPage(concerts.stream().map(concert -> toDetail(concert, venues.get(concert.getVenueId()),
+                        performances.getOrDefault(concert.getId(), List.of()), now)).toList(), concerts.getNumber(), concerts.getSize(),
                 concerts.getTotalElements(), concerts.getTotalPages());
     }
 
@@ -76,14 +85,32 @@ public class ConcertQueryService {
         Concert concert = getPublicConcert(concertId);
         Venue venue = venueRepository.findById(concert.getVenueId())
                 .orElseThrow(() -> new IllegalStateException("공연장이 없습니다."));
-        return toDetail(concert, venue);
+        return toDetail(concert, venue, performanceRepository.findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(concertId),
+                clock.instant());
     }
 
-    private ConcertDetail toDetail(Concert concert, Venue venue) {
+    private ConcertDetail toDetail(Concert concert, Venue venue, List<Performance> performances, Instant now) {
         if (venue == null) throw new IllegalStateException("공연장이 없습니다.");
+        List<Performance> active = concert.isCancelled() ? List.of()
+                : performances.stream().filter(performance -> !performance.isCancelled()).toList();
+        Instant opensAt = active.stream().filter(p -> now.isBefore(p.getBookingClosesAt()))
+                .map(Performance::getBookingOpensAt).min(Instant::compareTo).orElse(null);
+        Instant closesAt = active.stream().map(Performance::getBookingClosesAt).max(Instant::compareTo).orElse(null);
         return new ConcertDetail(concert.getId(), concert.getVenueId(), concert.getTitle(), concert.getStatus(),
                 concert.getCreatedAt(), venue.getName(), venue.getAddress(), concert.getDescription(),
-                concert.getPeriodStartDate(), concert.getPeriodEndDate(), concert.getDurationMinutes());
+                concert.getPeriodStartDate(), concert.getPeriodEndDate(), concert.getDurationMinutes(),
+                saleStatus(active, now), opensAt, closesAt);
+    }
+
+    /** 예매 기간 안의 회차가 하나라도 있으면 ON_SALE, 아직 열리지 않은 회차만 남았으면 UPCOMING, 그 밖은 ENDED. */
+    static String saleStatus(List<Performance> active, Instant now) {
+        boolean upcoming = false;
+        for (Performance p : active) {
+            if (!now.isBefore(p.getBookingClosesAt())) continue;
+            if (!now.isBefore(p.getBookingOpensAt())) return "ON_SALE";
+            upcoming = true;
+        }
+        return upcoming ? "UPCOMING" : "ENDED";
     }
 
     @Transactional(readOnly = true)

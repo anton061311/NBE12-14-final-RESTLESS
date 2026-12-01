@@ -7,7 +7,8 @@ import DomainBox from "@/components/finale/DomainBox";
 import LoadError from "@/components/LoadError";
 import Tabs from "@/components/Tabs";
 import { api } from "@/lib/api";
-import { useLoad } from "@/lib/hooks";
+import { useLoad, useNow } from "@/lib/hooks";
+import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { FanMeetingPage, FanMeetingStatus } from "@/lib/types";
 import LotteryShow from "@/components/lottery/LotteryShow";
 import { IntroGate } from "@/lib/intro";
@@ -19,7 +20,11 @@ const ORDER: Partial<Record<FanMeetingStatus, number>> = { OPEN: 0, SCHEDULED: 1
 
 export default function FanMeetingsPage() {
   const [f, setF] = useState<F>("ALL");
-  const { data, error } = useLoad(() => api<FanMeetingPage>("/api/fan-meetings?size=100").then((r) => r.items.filter((m) => m.status !== "CANCELLED")));
+  const load = () => api<FanMeetingPage>("/api/fan-meetings?size=100").then((r) => r.items.filter((m) => m.status !== "CANCELLED"));
+  const { data, error, setData } = useLoad(load);
+  // 응모 시작이나 마감 시각이 지나면 서버가 바꾼 상태를 다시 읽는다. 게릴라 오픈은 시각을 모르니 제외된다
+  const now = useNow(5_000);
+  useRefreshAt(nextBoundary((data ?? []).map((m) => (m.status === "SCHEDULED" ? m.entryOpensAt : m.status === "OPEN" ? m.entryClosesAt : null)), now), () => load().then(setData));
   const all = [...(data ?? [])].sort((a, b) => (ORDER[a.status] ?? 2) - (ORDER[b.status] ?? 2) || +new Date(a.meetingAt) - +new Date(b.meetingAt));
   const match = (x: F, s: FanMeetingStatus) => x === "ALL" || (x === "ENDED" ? ENDED.includes(s) : s === x);
   const list = all.filter((m) => match(f, m.status));

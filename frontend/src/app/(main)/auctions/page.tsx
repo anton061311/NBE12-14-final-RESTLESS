@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { countdown, dateTime, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { AuctionDetail, AuctionPage, AuctionStatus, AuctionSummary, MyBidPage } from "@/lib/types";
 import "./auctions.css";
 
@@ -25,7 +26,10 @@ export default function AuctionsPage() {
   const now = useNow();
   const [f, setF] = useState<F>("ALL");
   const { profile } = useAuth();
-  const { data, error } = useLoad(() => api<AuctionPage>("/api/auctions?size=40").then((r) => r.items));
+  const load = () => api<AuctionPage>("/api/auctions?size=40").then((r) => r.items);
+  const { data, error, setData } = useLoad(load);
+  // 시작이나 마감 시각이 지나면 서버가 바꾼 상태를 다시 읽는다. 화면을 연 시점의 예정이 남지 않게 한다
+  useRefreshAt(nextBoundary((data ?? []).map((a) => (a.status === "SCHEDULED" ? a.startsAt : a.status === "OPEN" ? a.endsAt : null)), now), () => load().then(setData));
   // 목록 API에는 현재가가 없어서, 진행 중인 경매만 상세를 읽어 현재가를 보여 준다
   const liveIds = (data ?? []).filter((a) => a.status === "OPEN").slice(0, 8).map((a) => a.auctionId);
   const liveDetails = useLoad(

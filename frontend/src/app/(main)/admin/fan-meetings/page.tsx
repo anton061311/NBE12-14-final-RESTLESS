@@ -8,7 +8,8 @@ import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dateTime, won } from "@/lib/format";
-import { useLoad } from "@/lib/hooks";
+import { useLoad, useNow } from "@/lib/hooks";
+import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { FanMeetingDetail, FanMeetingPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
 import { FanMeetingForm, type FmForm } from "../fanmeeting-form";
@@ -37,7 +38,11 @@ const toForm = (d: FanMeetingDetail): FmForm => ({
 function Manage() {
   const toast = useToast();
   const { profile } = useAuth();
-  const list = useLoad(() => api<FanMeetingPage>("/api/fan-meetings?status=SCHEDULED&size=100").then((r) => r.items));
+  const loadList = () => api<FanMeetingPage>("/api/fan-meetings?status=SCHEDULED&size=100").then((r) => r.items);
+  const list = useLoad(loadList);
+  // 시작 시각이 지나 서버가 상태를 바꾸면 고칠 수 없으니 목록을 다시 읽어 뺀다
+  const now = useNow(5_000);
+  useRefreshAt(nextBoundary((list.data ?? []).map((x) => x.entryOpensAt), now), () => loadList().then(list.setData));
   const [editing, setEditing] = useState<FanMeetingDetail | null>(null);
   const [lookup, setLookup] = useState("");
   const [busy, setBusy] = useState<number | null>(null);

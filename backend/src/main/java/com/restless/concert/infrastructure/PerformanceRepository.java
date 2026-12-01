@@ -16,6 +16,9 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long> 
 
     List<Performance> findAllByConcertIdAndDeletedAtIsNullOrderByStartsAtAsc(Long concertId);
 
+    /** 공연 목록의 판매 상태 계산용. 취소 회차는 호출자가 거른다. */
+    List<Performance> findAllByConcertIdInAndDeletedAtIsNull(Collection<Long> concertIds);
+
     /** 공개 공연의 회차일 때만 값이 있다. 존재·공개 확인과 값 조회를 쿼리 한 번으로 한다. */
     @Query("select p.layoutId from Performance p join Concert c on c.id = p.concertId "
             + "where p.id = :id and p.deletedAt is null and c.deletedAt is null and c.published = true")

@@ -158,7 +158,10 @@
       "description": "공연 소개",
       "periodStartDate": "2027-03-01",
       "periodEndDate": "2027-03-03",
-      "durationMinutes": 120
+      "durationMinutes": 120,
+      "saleStatus": "UPCOMING",
+      "bookingOpensAt": "2027-02-20T00:00:00Z",
+      "bookingClosesAt": "2027-03-03T09:00:00Z"
     }
   ],
   "page": 0,
@@ -173,6 +176,8 @@
 - 공연이 없거나 페이지 범위를 벗어나면 content는 빈 배열이다. 전체 개수, 페이지 수는 실제 전체 공연 수를 기준으로 반환한다.
 - 음수 page, 범위 밖 size, 정수로 변환할 수 없는 파라미터는 `400 INVALID_REQUEST`다.
 - 검색, 상태 필터는 이번 범위에 포함하지 않는다. 상세 조회와 동일하게 저장된 공연을 반환하며 공개 상태별 필터는 정책 확정 후 적용한다.
+- `status`는 저장된 공연 상태라 예매가 열려도 바뀌지 않는다. 예매 가능 여부는 `saleStatus`로 판단한다. 취소되지 않은 회차 중 예매 기간 안의 회차가 있으면 `ON_SALE`, 아직 열리지 않은 회차만 남았으면 `UPCOMING`, 그 밖은 `ENDED`다. 조회 시점 서버 시각 기준이다.
+- `bookingOpensAt`은 아직 예매가 마감되지 않은 회차 중 가장 이른 예매 오픈 시각이고 없으면 null이다. `bookingClosesAt`은 가장 늦은 예매 마감 시각이다. 화면은 이 두 값으로 조회 뒤 오픈과 마감을 반영한다. 상세 조회도 같은 필드를 준다.
 - ConcertPage는 서비스 조회 결과이므로 concert/application/dto에 둔다. content는 기존 ConcertDetail을 재사용하며 Spring Data Page나 엔티티를 HTTP 응답에 직접 노출하지 않는다.
 - 검증 테스트: `ConcertPerformanceMappingTest`
 

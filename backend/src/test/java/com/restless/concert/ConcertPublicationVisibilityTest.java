@@ -147,6 +147,30 @@ class ConcertPublicationVisibilityTest {
     }
 
     @Test
+    @DisplayName("공연 판매 상태는 저장된 status가 아니라 회차 예매 기간으로 목록과 상세에 나간다")
+    void saleStatusFollowsPerformanceBookingWindow() throws Exception {
+        String item = "$.content[?(@.concertId==" + concertId + ")]";
+        mockMvc.perform(get("/api/concerts?size=100")).andExpect(status().isOk())
+                .andExpect(jsonPath(item + ".status").value("SCHEDULED"))
+                .andExpect(jsonPath(item + ".saleStatus").value("ON_SALE"));
+        mockMvc.perform(get("/api/concerts/{id}", concertId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.saleStatus").value("ON_SALE"))
+                .andExpect(jsonPath("$.bookingOpensAt").isNotEmpty())
+                .andExpect(jsonPath("$.bookingClosesAt").isNotEmpty());
+
+        jdbc.update("UPDATE performances SET booking_opens_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 1 HOUR) WHERE id=?", performanceId);
+        entityManager.clear();
+        mockMvc.perform(get("/api/concerts?size=100")).andExpect(jsonPath(item + ".saleStatus").value("UPCOMING"));
+        mockMvc.perform(get("/api/concerts/{id}", concertId)).andExpect(jsonPath("$.saleStatus").value("UPCOMING"));
+
+        jdbc.update("UPDATE performances SET booking_opens_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 2 HOUR), "
+                + "booking_closes_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 HOUR) WHERE id=?", performanceId);
+        entityManager.clear();
+        mockMvc.perform(get("/api/concerts/{id}", concertId)).andExpect(jsonPath("$.saleStatus").value("ENDED"))
+                .andExpect(jsonPath("$.bookingOpensAt").isEmpty());
+    }
+
+    @Test
     @DisplayName("비공개 공연과 그 회차는 고객 조회·좌석 조회·선점에서 찾을 수 없다")
     void unpublishedConcertIsHiddenFromCustomers() throws Exception {
         var customer = jwt().jwt(token -> token.subject(customerId.toString())).authorities(new SimpleGrantedAuthority("ROLE_USER"));

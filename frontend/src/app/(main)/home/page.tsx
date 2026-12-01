@@ -4,19 +4,26 @@ import { useMemo } from "react";
 import { firstWord } from "@/components/Cards";
 import Orbit, { type OrbitCard } from "@/components/Orbit";
 import { api } from "@/lib/api";
-import { useLoad } from "@/lib/hooks";
+import { useLoad, useNow } from "@/lib/hooks";
+import { concertSale, dropSale, nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { AuctionPage, ConcertPage, DropPage } from "@/lib/types";
-
-const ON_SALE = ["ON_SALE", "OPEN"];
 
 export default function HomePage() {
   const concerts = useLoad(() => api<ConcertPage>("/api/concerts?size=8").then((r) => r.content));
   const drops = useLoad(() => api<DropPage>("/api/drops").then((r) => r.items));
-  const auctions = useLoad(() => api<AuctionPage>("/api/auctions?size=8").then((r) => r.items));
+  const loadAuctions = () => api<AuctionPage>("/api/auctions?size=8").then((r) => r.items);
+  const auctions = useLoad(loadAuctions);
+  // 화면을 연 뒤 판매가 열리거나 경매가 시작해도 바로 반영한다. 숫자만 보여 주므로 5초 간격이면 된다
+  const now = useNow(5_000);
+  useRefreshAt(
+    nextBoundary((auctions.data ?? []).map((a) => (a.status === "SCHEDULED" ? a.startsAt : a.status === "OPEN" ? a.endsAt : null)), now),
+    () => loadAuctions().then(auctions.setData),
+  );
 
   const live = auctions.data?.filter((a) => a.status === "OPEN") ?? [];
-  const onSale = (drops.data ?? []).filter((d) => ON_SALE.includes(d.saleStatus));
-  const openConcerts = (concerts.data ?? []).filter((c) => c.status === "ON_SALE");
+  const onSale = (drops.data ?? []).filter((d) => dropSale(d, now) === "ON_SALE");
+  const openConcerts = (concerts.data ?? []).filter((c) => concertSale(c, now) === "ON_SALE");
+  const saleKey = `${onSale.map((d) => d.dropId)}|${openConcerts.map((c) => c.concertId)}`;
 
   const orbit = useMemo<OrbitCard[]>(() => {
     const loaded = (v: unknown, n: number) => (v ? n : null);
@@ -80,7 +87,7 @@ export default function HomePage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [concerts.data, drops.data, auctions.data]);
+  }, [concerts.data, drops.data, auctions.data, saleKey]);
 
   return (
     <div className="fq-home">
