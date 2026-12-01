@@ -306,6 +306,37 @@ class AuctionCloseServiceTest {
         f.assertInvariants();
     }
 
+    @Test void 낙찰자_지갑을_기다리는_동안_뒤_순서인_판매자_지갑을_먼저_잠그지_않는다() throws Exception {
+        Long winner = f.user("USER");
+        Long laterSeller = f.user("ORGANIZER");
+        f.credit(winner, 100_000);
+        f.credit(laterSeller, 1_000);
+        Long winnerWallet = jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE user_id=?", Long.class, winner);
+        Long sellerWallet = jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE user_id=?", Long.class, laterSeller);
+        assertThat(winnerWallet).isLessThan(sellerWallet);
+        Long auction = f.openAuction(laterSeller);
+        bidService.place(winner, auction, 50_000, "wallet-order");
+        jdbc.update("UPDATE auction_bids SET accepted_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 30 SECOND) WHERE auction_id=?", auction);
+        jdbc.update("UPDATE auctions SET base_ends_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND), "
+                + "ends_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE auction_id=?", auction);
+        try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var closing = tx.execute(status -> {
+                jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE credit_wallet_id=? FOR UPDATE", Long.class, winnerWallet);
+                var task = pool.submit(() -> closeService.close(auction));
+                try {
+                    Thread.sleep(1_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                assertThat(task.isDone()).isFalse();
+                jdbc.queryForObject("SELECT credit_wallet_id FROM credit_wallets WHERE credit_wallet_id=? FOR UPDATE NOWAIT", Long.class, sellerWallet);
+                return task;
+            });
+            assertThat(closing.get(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+        f.assertInvariants();
+    }
+
     @Test void 판매자의_다른_경매_입찰과_종료가_판매자_지갑_ID_순서_양쪽에서_경합해도_완료된다() throws Exception {
         for (boolean sellerWalletFirst : List.of(true, false)) {
             Long targetSeller = f.user("ORGANIZER");

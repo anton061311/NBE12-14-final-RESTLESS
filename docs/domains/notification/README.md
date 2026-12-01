@@ -88,9 +88,9 @@
 |---|---|
 | 사건별 받는 사람·종류, 롤백, 누락 쿼리, 연결 풀 2개에서 동시 입찰 | `AuctionNotificationEventTest`, `CreditRefundNotificationEventTest` |
 | 저장이 실패해도 입찰·종료·환불은 성공 | `AuctionNotificationFailureTest`, `CreditRefundNotificationEventTest` |
-| 묶기, 순서 뒤바뀜, 같은 회원·여러 회원 동시 저장과 읽음, UTC, 메트릭 | `NotificationWriterConcurrencyTest` |
+| 묶기, 순서 뒤바뀜, 같은 회원·여러 회원 동시 저장과 읽음, 모두 읽음이 이웃 회원을 막지 않음, UTC, 메트릭 | `NotificationWriterConcurrencyTest` |
 | 대기열 초과 | `NotificationDispatcherTest` |
 | 권한, 정렬, 페이지 | `NotificationApiTest` |
 | 90일 경계와 묶음 삭제 | `NotificationCleanupTest` |
 
-버그 주입(2026-11-30) 11개 중 10개를 테스트가 잡았다: 회원 잠금 제거, 모두 읽음 격리 수준, 오래된 사건 덮어쓰기, 읽어도 묶음 유지, CallerRuns, 커밋 전 발행, 환불 거절 이벤트 누락, 다른 회원 알림 읽음, 추월 대상 오류, 모두 읽음이 다른 회원까지 처리. 저장의 격리 수준을 REPEATABLE READ로 되돌린 것은 잡지 못했다. 잠금 안에서 PK로만 바꾸므로 지금은 결과가 같은 방어 설정이다.
+버그 주입(2026-12-01) 12개 중 11개를 테스트가 잡았다: 회원 잠금 제거, 모두 읽음 격리 수준, 오래된 사건 덮어쓰기, 읽어도 묶음 유지, CallerRuns, 커밋 전 발행, 유찰을 낙찰로 알림, 환불 거절 이벤트 누락, 다른 회원 알림 읽음, 추월 대상 오류, 모두 읽음이 다른 회원까지 처리. 저장의 격리 수준을 REPEATABLE READ로 되돌린 것은 잡지 못했다. 잠금 안에서 PK로만 바꾸므로 지금은 결과가 같은 방어 설정이다.

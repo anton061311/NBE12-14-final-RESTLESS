@@ -24,7 +24,8 @@
 | 한정판 드롭 | 이태호 | `drops`, `drop_variants`, `drop_inventories`, `drop_inventory_buckets`, `drop_reservations`, `drop_purchase_slots`, `drop_queue_entries` |
 | 팬미팅 추첨 | 홍승연 | `fan_meeting_events`, `fan_meeting_draw_runs`, `fan_meeting_applications`, `fan_meeting_selections`, `fan_meeting_orders` |
 | 경매 | 천종원 | `auctions`, `auction_bids`, `auction_results`, `auction_images` |
-| 크레딧 | 천종원 (`com.restless.credit` 패키지로 분리, 지금은 경매만 사용) | `credit_wallets`, `credit_holds`, `credit_transactions` |
+| 크레딧 | 천종원 (`com.restless.credit` 패키지로 분리, 지금은 경매만 사용) | `credit_wallets`, `credit_holds`, `credit_transactions`, `credit_charges`, `credit_withdrawals` |
+| 알림 | 천종원 (`com.restless.notification`, 공통 모듈) | `notifications` |
 
 ## 2. 도메인 사이 연결
 
@@ -96,6 +97,16 @@ erDiagram
 - 묶음 UK: `auction_bids (auction_id, bid_sequence)`, `auction_images (auction_id, display_order)`
 - 현재가 캐시는 두지 않는다. 낙찰자와 금액은 `auction_results.winning_bid_id`로 계산한다.
 - 입찰 하나에 묶이는 크레딧은 최대 1건이다: `credit_holds.auction_bid_id` UNIQUE.
+- 아래는 그림에 아직 없다. 마이그레이션이 정본이다.
+  - `auction_results.seller_credited_amount`: 판매자에게 지급한 금액. 지급 기능(#622) 배포 전 결과와 유찰은 NULL (`V20261130_1400`)
+  - `credit_charges`: 충전 주문. 결제는 `payments.(payable_type, payable_id)`로 연결한다. 환불 상태와 `refund_attempt`는 `V20261130_1700`
+  - `credit_withdrawals`: 모의 출금. `UNIQUE(user_id, request_key)` (`V20261130_2000`)
+  - `credit_transactions.transaction_type`: `GRANT`, `HOLD`, `RELEASE`, `CAPTURE`, `CHARGE`, `SALE`, `REFUND`, `REFUND_REVERT`, `WITHDRAW`, `FORFEIT`
+
+### 알림
+
+- `notifications`는 그림에 아직 없다 (`V20261201_0900`). `users`만 FK로 가리킨다. 이동 대상은 `(target_type, target_id)` 논리 참조다.
+- `UNIQUE(user_id, event_key)`로 중복을, `UNIQUE(user_id, collapse_key)`로 안 읽은 추월 중복을 막는다 ([알림 정책](../domains/notification/README.md)).
 
 ## 4. 도메인 사이 확인할 것
 

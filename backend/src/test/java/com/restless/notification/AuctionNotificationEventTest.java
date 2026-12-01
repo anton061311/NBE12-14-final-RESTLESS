@@ -91,7 +91,8 @@ class AuctionNotificationEventTest extends NotificationTestSupport {
             bids.place(second, auction, 51_000, "rollback-second");
             tx.setRollbackOnly();
         });
-        Thread.sleep(150);
+        // 커밋 전에 발행하면 전용 스레드가 저장할 시간을 준다.
+        Thread.sleep(1_500);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auction_bids WHERE auction_id=?", Integer.class, auction))
                 .isEqualTo(1);
         assertThat(notificationCount(first)).isZero();

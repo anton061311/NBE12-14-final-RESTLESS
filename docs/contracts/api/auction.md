@@ -6,7 +6,7 @@
 >
 > 관련 코드: `backend/src/main/java/com/restless/auction/api/`, `backend/src/main/java/com/restless/credit/api/`, `backend/src/main/java/com/restless/common/error/ErrorCode.java`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 API 추가)
+> 마지막 확인: 2026-12-01 (#316 크레딧 충전, #623 구매 내역과 환불, #624 모의 출금)
 
 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 

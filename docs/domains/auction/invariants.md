@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/auction/domain/`, `backend/src/main/java/com/restless/credit/domain/`, `backend/src/main/resources/db/migration/V*__auction_*.sql`, `backend/src/test/resources/harness/auction-invariants.sql`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18 #622, INV-AU-19 #623, INV-AU-20 #624, INV-AU-21 #625)
+> 마지막 확인: 2026-11-21 (#316 크레딧 충전 INV-AU-16·17 추가), 2026-11-30 (INV-AU-18 #622, INV-AU-19 #623, INV-AU-20 #624, INV-AU-21 #625), 2026-12-01 (#627 전체 테스트 대조)
 
 동시 요청이나 재시도가 있어도 반드시 지켜야 하는 조건이다. 단위, 통합, 동시성 테스트의 기준이며, 테스트 이름이나 주석에 `INV-AU-xx`를 붙여 추적한다.
 
@@ -48,7 +48,7 @@ INV-AU-06, 14, 15는 새 내역(`SALE`, `REFUND`, `REFUND_REVERT`, `WITHDRAW`, `
 | INV-AU-16 | 같은 결제 승인 두 번·동시 확정·재확인 작업 확정에도 지급 1번, 지급 중 DB 오류면 지갑·충전 주문·결제가 함께 롤백 (`CreditChargeApiTest`, `CreditChargeHandlerTest`, `CreditChargeFailureTest`) |
 | INV-AU-17 | 결제 흐름 테스트에서 `assertPaidBy`로 결제 행과 대조. 처리기 직접 호출 테스트는 가짜 결제 ID를 쓰므로 SQL 블록에 넣지 않았다 |
 | INV-AU-18 | 지급 중 실패하면 차감·결과·종료가 함께 롤백 (`AuctionCloseFailureTest`), 중복·동시 종료에 지급 1번, 확보 금액 불일치 롤백, 판매자 지갑 ID가 앞일 때와 뒤일 때의 동시 종료·입찰 (`AuctionCloseServiceTest`), 컬럼 CHECK (`AuctionSchemaConstraintTest`) |
-| INV-AU-19 | 환불 성공·거절 뒤 재시도·결과 불명확·사용 가능액 경계·같은 충전과 두 충전의 동시 환불, 환불과 입찰·종료 경합 (`CreditChargeRefundTest`), 바깥 롤백 (`CreditWalletServiceTest`), 통지 중복·불일치 (`CreditChargeHandlerTest`) |
+| INV-AU-19 | 환불 성공·거절 뒤 재시도·결과 불명확·사용 가능액 경계·같은 충전과 두 충전의 동시 환불, 환불과 입찰·종료 경합 (`CreditChargeRefundTest`), 중간 DB 오류 복구·묶인 크레딧·판매 대금 (`CreditRefundRecoveryTest`), 바깥 롤백 (`CreditWalletServiceTest`), 통지 중복·불일치 (`CreditChargeHandlerTest`) |
 | INV-AU-20 | 같은 키 동시 요청, 다른 키 동시 요청, 여러 회원 동시 출금, 출금과 입찰 경합 (`CreditWithdrawalApiTest`), 내역 저장 실패 롤백 (`CreditWithdrawalFailureTest`) |
 | INV-AU-21 | 차단 조건별 탈퇴, 소멸 1건, Guard의 지갑 잠금, 탈퇴와 입찰 경합 (`CreditWithdrawalGuardTest`), 소멸 실패 시 탈퇴·토큰까지 롤백 (`CreditForfeitFailureTest`) |
 | INV-AU-13 | 차감 뒤 결과 저장에서 예외를 넣어 차감·결과·종료가 함께 롤백되고, 다시 종료하면 한 번만 차감되는지 확인 (`AuctionCloseFailureTest.차감_뒤_결과_저장에서_실패하면_차감까지_함께_롤백되고_다시_종료하면_한_번만_차감된다_INV_AU_13`). 정상 종료 뒤에는 `SOLD` 결과의 낙찰 입찰이 마지막 입찰이고 그 확보가 `CAPTURED`인지 `AuctionFixtures.assertInvariants`가 확인한다 |

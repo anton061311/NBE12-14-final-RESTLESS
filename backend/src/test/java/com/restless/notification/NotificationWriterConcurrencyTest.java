@@ -15,9 +15,11 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+@org.springframework.test.context.TestPropertySource(properties = "spring.datasource.hikari.maximum-pool-size=20")
 class NotificationWriterConcurrencyTest extends NotificationTestSupport {
     @Autowired NotificationWriter writer;
     @Autowired NotificationQueryService queries;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired io.micrometer.core.instrument.MeterRegistry meters;
 
     @Test
@@ -105,6 +107,46 @@ class NotificationWriterConcurrencyTest extends NotificationTestSupport {
             start.countDown();
             for (var job : jobs) job.get(60, TimeUnit.SECONDS);
         } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void 모두_읽음이_행을_기다리는_동안_이웃_회원의_저장을_막지_않는다() throws Exception {
+        Long neighbor = user();
+        Long owner = user();
+        Instant at = Instant.now();
+        for (int i = 0; i < 2; i++) {
+            writer.save(new NotificationRequest(owner, "AUCTION_WON", "제목", "내용", "AUCTION", 1L, "WON:" + i, null, at));
+        }
+        Long lastId = jdbc.queryForObject("SELECT MAX(notification_id) FROM notifications WHERE user_id=?", Long.class, owner);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        var pool = Executors.newFixedThreadPool(2);
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (var background = Executors.newSingleThreadExecutor()) {
+            var blocker = pool.submit(() -> tx.executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT notification_id FROM notifications WHERE notification_id=? FOR UPDATE", Long.class, lastId);
+                held.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            held.await();
+            var reading = pool.submit(() -> queries.readAll(owner));
+            Thread.sleep(1_000);
+            assertThat(reading.isDone()).isFalse();
+            try {
+                background.submit(() -> writer.save(outbid(neighbor, 1L, at, "neighbor"))).get(5, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+            blocker.get(10, TimeUnit.SECONDS);
+            reading.get(10, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
             pool.shutdownNow();
         }
     }

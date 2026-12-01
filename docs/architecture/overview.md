@@ -21,6 +21,7 @@
 | 다중 서버 | 단일 서버 병목 확인 후 | EXPERIMENTAL |
 | 요청 횟수 제한 | 앱 인터셉터와 서버 메모리 고정 창 카운터. 서버가 2대 이상이면 한도가 서버별로 나뉜다 ([ADR-0004](../decisions/0004-request-rate-limit.md)) | IMPLEMENTED |
 | 실시간 경매 | SSE (서버 → 클라이언트). 입찰은 일반 POST ([경매 정책 8절](../domains/auction/policy.md)) | IMPLEMENTED |
+| 알림 | 커밋 뒤 전용 스레드 저장, 화면은 60초마다 안 읽은 개수 조회 ([ADR-0013](../decisions/0013-notification.md)). 경매·크레딧만 연결 | IMPLEMENTED |
 | 팬 채팅 | MVP 제외 | DEFERRED |
 
 모듈러 모놀리스의 핵심은 배포 단위 하나 안에서 도메인 소유권과 의존성을 명확히 나누는 것이다.
@@ -30,7 +31,7 @@
 ```text
 backend/src/main/java/com/restless/
 ├── auth/ member/
-├── fanmeeting/ ticketing/ auction/ credit/
+├── fanmeeting/ ticketing/ auction/ credit/ notification/
 ├── concert/
 ├── drop/
 │   ├── api/            # Controller

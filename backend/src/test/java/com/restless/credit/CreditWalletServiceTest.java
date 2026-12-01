@@ -191,6 +191,19 @@ class CreditWalletServiceTest {
         assertLedgerConsistent();
     }
 
+    @Test void 바깥_트랜잭션이_롤백되면_withdraw도_롤백된다() {
+        credit(userA, 5_000);
+        tx.executeWithoutResult(status -> {
+            service.withdraw(userA, 123L, 2_000, Instant.now());
+            status.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT balance_amount FROM credit_wallets WHERE user_id = ?", Long.class, userA))
+                .isEqualTo(5_000);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM credit_transactions WHERE transaction_type = 'WITHDRAW'", Integer.class))
+                .isZero();
+        assertLedgerConsistent();
+    }
+
     @Test void 확보_해제_차감이_내역과_함께_반영된다() {
         credit(userA, 10_000);
         Long bid1 = bid(userA);

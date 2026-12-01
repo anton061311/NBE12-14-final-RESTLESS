@@ -53,6 +53,26 @@ flowchart LR
 | 4 | 모의 출금 (7.4) | 구현 (#624) |
 | 5 | 탈퇴 제한과 소멸 (7.5) | 구현 (#625) |
 | 6 | 알림 ([알림 정책](../notification/README.md)) | 구현 (#626) |
+| 7 | 전체 테스트와 문서 정리 | 완료 (#627) |
+
+### 2차 검증 (2026-12-01)
+
+| 항목 | 결과 |
+|---|---|
+| 백엔드 `./gradlew build` (dev `fa4aabf`, #627 추가 테스트 전) | 1,818건 통과, 실패 0, 건너뜀 0, 교착 0 |
+| 백엔드 `./gradlew build` (같은 커밋 + #627 추가 테스트) | 1,849건 중 1,848건 통과, 실패 1, 건너뜀 0, 교착 0. 실패는 `OrganizerConcertApiTest.deletionAndPerformanceCreationSerialize`이고 이번 변경과 무관하다. 공연 소프트 삭제(#648) 뒤 가능해진 "회차 생성 뒤 삭제 성공"(204/201)을 테스트가 허용하지 않아 실행 순서에 따라 실패한다 |
+| 프론트 `npm run build` (같은 커밋) | 통과 |
+| 환불 복구 테스트 (`CreditRefundRecoveryTest`, #627에서 추가) | 28건 통과 (거절 복구와 입찰 경합 20회 포함) |
+| 버그 주입 | [mutants.md](mutants.md), [알림 정책](../notification/README.md) 9절 |
+
+측정하지 않은 것: 낙찰 대금 지급, 환불, 알림을 넣은 뒤의 부하. 2026-11-27까지의 부하 결과는 이 기능들이 들어가기 전 값이다. 알림의 부하 값은 예측이다 ([알림 정책](../notification/README.md) 7절).
+
+남은 한계:
+
+- 탈퇴 확인과 커밋 사이에 시작된 경매 등록·충전·환불은 막지 못할 수 있다. 같은 회원의 모의 출금과 탈퇴가 동시에 오면 드물게 교착될 수 있다 ([transactions.md](transactions.md) TX-AU-9)
+- 소멸 동의는 화면에서만 받는다
+- 커밋 직후 서버가 종료되면 알림이 유실된다
+- 이 검증은 Fake PG로 했다. 토스 테스트 결제로 환불까지 확인한 기록은 없다
 
 아직 정하지 않은 것은 [policy.md](policy.md) 9절, 원본 대비 평가와 남은 일은 [phase1-review.md](phase1-review.md)에 있다.
 
@@ -66,6 +86,8 @@ flowchart LR
 | `credit_wallets` | 회원당 지갑 하나. 보유액, 묶인 금액 |
 | `credit_holds` | 입찰 하나에 묶인 크레딧 (`HELD` / `RELEASED` / `CAPTURED`) |
 | `credit_transactions` | 크레딧 변동 내역 |
+| `credit_charges` | 충전 주문과 환불 상태 |
+| `credit_withdrawals` | 모의 출금 |
 | `auction_images` | 1차에서 쓰지 않음 |
 
 컬럼은 [통합 ERD](../../architecture/erd.md)와 `V20261111_1030`, `V20261111_1040` 마이그레이션에 있고, 제약·인덱스 보강은 `V20261112_1045`에 있다 ([invariants.md](invariants.md) 마지막 절).
