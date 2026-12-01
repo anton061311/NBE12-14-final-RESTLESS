@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-[[ "${1:-}" == seed || "${1:-}" == verify ]] || { echo 'usage: ticketing.sh seed | verify PERFORMANCE_ID' >&2; exit 1; }
+[[ "${1:-}" == seed || "${1:-}" == verify || "${1:-}" == add ]] || { echo 'usage: ticketing.sh seed | add SEATS(1000|5000|10000) | verify PERFORMANCE_ID' >&2; exit 1; }
+if [[ "$1" == add ]]; then
+  [[ "${2:-}" == 1000 || "${2:-}" == 5000 || "${2:-}" == 10000 ]] || { echo 'SEATS must be 1000, 5000 or 10000' >&2; exit 1; }
+fi
 
 # 직접 DB 설정을 주지 않은 EC2에서는 기존 perf 설정을 읽는다. 파일은 셸 코드로 실행하지 않는다.
 if [[ -z "${DB_HOST:-}" && -z "${DB_NAME:-}" && -z "${DB_USERNAME:-}" && -z "${DB_PASSWORD:-}" && -z "${PERF_ALLOWED_DB_HOSTS:-}" ]]; then
@@ -44,6 +47,14 @@ if [[ "$1" == seed ]]; then
   IFS=$'\t' read -r meta users performances concerts <<< "$result"
   [[ "$meta" -gt 0 && "$users" == 1000 && "$performances" == 0 && "$concerts" == 1 ]] || { echo 'requires seeded DB with 1000 users, concert 1 and no performances' >&2; exit 1; }
   mysql_run < "$root/sql/40_ticketing.sql"
+elif [[ "$1" == add ]]; then
+  # 공통 시드가 끝난 DB에 회차 하나를 더한다. 기존 회차가 있어도 된다. 실행할 때마다 새 회차가 생긴다(README 티켓팅 데이터 위치).
+  [[ "${SPRING_PROFILES_ACTIVE:-}" == perf ]] || { echo 'SPRING_PROFILES_ACTIVE=perf required' >&2; exit 1; }
+  result="$(mysql_run --batch --skip-column-names -e "SELECT (SELECT COUNT(*) FROM perf_seed_meta), (SELECT COUNT(*) FROM concerts WHERE id=1), (SELECT COUNT(*) FROM venue_layouts WHERE layout_code='PERF-TICKET')")"
+  IFS=$'\t' read -r meta concerts base_layout <<< "$result"
+  [[ "$meta" -gt 0 && "$concerts" == 1 ]] || { echo 'requires seeded DB with concert 1' >&2; exit 1; }
+  [[ "$2" != 1000 || "$base_layout" == 1 ]] || { echo '1000 seats reuse the PERF-TICKET layout; run seed first' >&2; exit 1; }
+  { printf 'SET @seat_count = %s;\n' "$2"; cat "$root/ticketing-add-performance.sql"; } | mysql_run --batch
 else
   [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo 'positive PERFORMANCE_ID required' >&2; exit 1; }
   result="$( { printf 'SET @performance = %s;\n' "$2"; cat "$root/ticketing-verify.sql"; } | mysql_run --batch --skip-column-names)"

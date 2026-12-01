@@ -5,6 +5,8 @@ import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
 import com.restless.credit.application.CreditChargeService;
 import com.restless.credit.application.CreditChargeService.ChargeResult;
+import com.restless.credit.application.CreditChargeHistoryService;
+import com.restless.credit.application.CreditChargeHistoryService.ChargePage;
 import com.restless.credit.domain.CreditCharge;
 import com.restless.payment.domain.PayableType;
 import java.util.Map;
@@ -13,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +27,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CreditChargeController {
     private final CreditChargeService service;
+    private final CreditChargeHistoryService history;
+
+    @GetMapping
+    public ChargePage history(@LoginMember Long userId, @RequestParam(defaultValue = "0") int page,
+                              @RequestParam(defaultValue = "20") int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 0 이상, size는 1에서 100 사이여야 합니다.");
+        }
+        return history.history(userId, page, size);
+    }
 
     @PostMapping
     public ResponseEntity<ChargeResponse> create(@LoginMember Long userId,

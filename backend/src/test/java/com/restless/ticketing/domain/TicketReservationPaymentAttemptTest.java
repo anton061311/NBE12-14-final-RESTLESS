@@ -14,6 +14,21 @@ class TicketReservationPaymentAttemptTest {
     private static final Instant PAYMENT_DEADLINE = CHECKOUT_AT.plusSeconds(300);
 
     @Test
+    @DisplayName("주최 측 취소 표시를 반복해도 최초 시각과 진행 중 결제 문맥을 유지한다")
+    void organizerCancellationPreservesFirstTimeAndPaymentAttempt() {
+        TicketReservation reservation = checkoutReservation();
+        Instant attemptAt = CHECKOUT_AT.plusSeconds(10);
+        assertThat(reservation.startApproval(9001L, attemptAt, attemptAt)).isTrue();
+        Instant cancelledAt = attemptAt.plusSeconds(1);
+        reservation.markOrganizerCancelled(cancelledAt);
+        reservation.markOrganizerCancelled(cancelledAt.plusSeconds(10));
+        assertThat(reservation.getOrganizerCancelledAt()).isEqualTo(cancelledAt);
+        assertThat(reservation.matchesPaymentAttempt(9001L, attemptAt)).isTrue();
+        assertThat(reservation.isPaymentResultPending()).isTrue();
+        assertThat(reservation.getStatus()).isEqualTo(TicketReservationStatus.PAYMENT_PENDING);
+    }
+
+    @Test
     @DisplayName("수락한 시도 문맥을 보존하고 예약 상태·최초 결제 기한은 변경하지 않는다")
     void recordsAcceptedAttemptWithoutChangingCheckout() {
         TicketReservation reservation = checkoutReservation();

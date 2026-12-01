@@ -87,7 +87,7 @@ public class TicketCheckoutService {
         if (reservation.getOrderId() != null) {
             return existingCheckout(reservation);
         }
-        if (!reservation.canReleaseHold()) {
+        if (reservation.getOrganizerCancelledAt() != null || !reservation.canReleaseHold()) {
             throw new BusinessException(ErrorCode.RESERVATION_CANNOT_CHECKOUT);
         }
         List<SeatHold> originalHolds = holds.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservationId);

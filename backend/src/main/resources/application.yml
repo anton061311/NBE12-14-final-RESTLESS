@@ -20,6 +20,27 @@ spring:
         size: 4
 
 restless:
+  # ADR-0011: 도메인별 동시 처리 상한, 서버 한 대 기준. 기본은 꺼짐. 켜면 아래 값을 쓴다.
+  # 자리가 없으면 max-wait까지 기다리고, 기다리는 요청이 max-waiting을 넘거나 시간이 지나면 503 SERVER_BUSY.
+  concurrency:
+    enabled: false
+    limits:
+      auction:
+        max-concurrent: 4
+        max-waiting: 16
+        max-wait: 200ms
+      fanmeeting:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
+      ticketing:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
+      drop:
+        max-concurrent: 8
+        max-waiting: 32
+        max-wait: 500ms
   ratelimit:
     enabled: true
     maximum-size: 10000
@@ -39,6 +60,9 @@ restless:
     queue-status:
       limit: 5
       window: 1s
+    ticket-queue-entry:
+      limit: 5
+      window: 10s
   drop:
     inventory:
       # ADR-0005: stock buckets per new SKU, min(this, total). 1..16, read only at creation.
@@ -49,6 +73,14 @@ restless:
       # heartbeat-interval defaults to 10s (timeout / 4 for shorter timeouts).
       admission-ttl: 5m
       admit-per-run: 100
+      # 드롭 하나의 초당 입장 허가 상한, 모든 서버 합계 (#551). SKU마다 ceil(이 값 / 드롭의 SKU 수)씩 나눠 쓴다.
+      # 0이면 끈다. 꺼지면 남은 재고와 admit-per-run만 상한이다. 실제 판매 프로필(prod, perf)이 값을 켠다.
+      admit-rate-per-second: 0
+      # 2026-11-30 사용자 승인 (#660): SKU의 WAITING + 미사용 유효 ADMITTED가 재고(available) x 이 배수를 넘으면 새 진입을
+      # 409 DROP_SOLD_OUT으로 거절한다. 1을 넘는 몫은 허가 만료로 돌아온 재고를 받을 사람이다. 0이면 끈다. 0 또는 1 이상.
+      # 판단은 서버 메모리 표시로 하고, 표시는 sold-out-cache-ttl(기본 1초)마다 DB에서 다시 읽는다.
+      # admit-rate-per-second처럼 기본은 끄고 실제 판매 프로필(prod, perf)이 1.2로 켠다.
+      entry-demand-ratio: 0
       # 2026-11-24 사용자 위임 결정 (#390): 서버가 알려 주는 다음 조회 간격.
       # 순번이 up-to-position 이하인 첫 구간의 after-ms, 없으면 fallback-ms. 어떤 값도 max-ms를 넘지 않는다.
       # max-ms를 쓰지 않으면 min(10000, heartbeat-interval, heartbeat-timeout / 3)이다.
@@ -66,11 +98,28 @@ restless:
         entry-max: 8
         status-max: 30
         # 진입 Retry-After x 진입 요청 횟수 제한(10초당 5회)이 제한 창 이상이어야 한다. 어기면 기동이 실패한다.
-        entry-retry-after-seconds: 3
+        entry-retry-after-seconds: 5
         status-retry-after-seconds: 1
       scheduler:
         enabled: true
         fixed-delay-ms: 1000
+  ticketing:
+    queue:
+      # 예매 오픈 대기열 실험 (ADR-0010). 기본은 꺼짐이고 꺼져 있으면 좌석 조회·선점 동작이 지금과 같다.
+      # 번호표는 서버마다 메모리에서 준다. 새 인프라(Redis)와 DB를 쓰지 않는다.
+      enabled: false
+      # 대기표·입장권 서명 키(32바이트 이상). 켜면 필수다. 모든 서버가 같은 값을 써야 한다.
+      signing-key: ""
+      # 서버 한 대의 초당 입장 인원. 모든 서버 합계 R = 이 값 x 서버 수 (ADR-0010 Q3). 모든 서버가 같은 값을 써야 한다.
+      admit-rate-per-server: 50
+      # 앞서 나가기 여유분 B = admit-rate-per-server x burst-seconds 명(서버마다).
+      burst-seconds: 1
+      # 한 서버에서 사용자당 아직 차례가 안 온 번호 상한.
+      max-live-numbers: 2
+      # 입장권은 차례가 온 시각부터 이 시간 동안 유효하다.
+      pass-ttl: 15m
+      # 회차별 번호표·사용자 번호를 메모리에 남겨 둘 시간(마지막 진입 기준).
+      record-ttl: 2d
   payment:
     reconcile:
       enabled: ${PAYMENT_RECONCILE_ENABLED:true}
@@ -106,6 +155,17 @@ restless:
       flush-interval-ms: 200
       # SSE 연결 최대 유지 시간(ms). 지나면 서버가 닫고, 클라이언트는 상세를 다시 받은 뒤 재연결한다.
       timeout-ms: 1800000
+      # 서버 전체 SSE 연결 상한 (#244). 넘으면 새 연결만 503 AUCTION_STREAM_BUSY로 거절하고 기존 연결은 그대로 둔다.
+      # 근거: 연결당 힙 약 120KB(2026-11-18 측정), 힙 한도 약 1,200MB에서 입찰 몰림용 약 300MB를 남긴다 (policy.md 8절).
+      max-connections: ${AUCTION_STREAM_MAX_CONNECTIONS:6000}
+      # 거절 응답의 Retry-After(초). 클라이언트는 그동안 상세 API로 가격을 보여 준다.
+      retry-after-seconds: 5
+      # 모든 연결에 내용 없는 주석을 보내는 간격(ms) (#447). 서버는 써 봐야 떠난 클라이언트를 알 수 있으므로,
+      # 입찰이 없는 경매에서도 떠난 연결을 이 간격의 약 2배 안에 정리한다. 앞단 프록시의 무응답 끊김(보통 60초)도 막는다.
+      heartbeat-interval-ms: 15000
+      # 관전 중인 경매의 revision을 DB에서 확인하는 간격(ms) (ADR-0007). 서버가 여러 대일 때 다른 서버가 바꾼 경매를
+      # 이 서버의 관전자에게 보내고 조회 캐시를 버린다. 0이면 끈다 (서버 한 대). 서버당 이 간격마다 기본 키 조회 한 번이다.
+      revision-poll-interval-ms: ${AUCTION_STREAM_REVISION_POLL_INTERVAL_MS:500}
     query-cache:
       # 목록·상세 조회의 앱 메모리 캐시. 변경 이벤트로 상세를 즉시 갱신한다.
       enabled: true

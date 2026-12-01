@@ -78,6 +78,11 @@ public class Ticket {
         return new Ticket(reservationId, performanceId, performanceSeatId, priceAmount, status, now);
     }
 
+    /** 주최 측 취소는 환불 결과와 별개로 티켓을 먼저 취소 표시한다. */
+    public void cancelForOrganizer(Instant now) {
+        cancelForRefund(now);
+    }
+
     public void cancelForRefund(Instant now) {
         if (!"ISSUED".equals(status) || usedAt != null || cancelledAt != null) {
             throw new IllegalStateException("사용하지 않은 발급 티켓만 환불 취소할 수 있습니다.");

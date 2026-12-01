@@ -32,7 +32,13 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        # heapdump: SSE 연결 하나가 쓰는 힙을 나눠 보려고 연다 (#448). 관리 포트라 서비스 포트로는 받을 수 없다.
+        # 덤프에는 메모리에 있던 비밀값이 그대로 들어 있으므로 받은 파일은 공유하지 않고 분석 뒤 지운다.
+        include: health,info,prometheus,heapdump
+  endpoint:
+    heapdump:
+      # Spring Boot 기본값은 노출해도 호출할 수 없다(access none). 받기만 하므로 read-only로 연다.
+      access: read-only
   metrics:
     distribution:
       # p95, p99를 Prometheus에서 계산하려면 히스토그램 구간이 필요하다.
@@ -49,7 +55,22 @@ management:
 restless:
   ratelimit:
     enabled: false
+  drop:
+    queue:
+      # 드롭 하나의 초당 입장 허가 상한, 모든 서버 합계 (#551). prod와 같은 값이다. SKU 3개 드롭이면 SKU마다 초당 40이다.
+      # 측정 장비에 묶인 값이다: 앱 t3.small 4대 + DB 2코어, 구매 처리 용량 약 175건/초 x 0.7.
+      # 장비가 바뀌면 처리 용량을 다시 재고 이 값을 고친다. 용량 측정에서 끌 때는 RESTLESS_DROP_QUEUE_ADMIT_RATE_PER_SECOND=0을 넣는다.
+      admit-rate-per-second: 120
+      # #660: 대기 + 미사용 유효 허가가 재고 x 1.2를 넘으면 새 진입을 409로 거절한다. prod와 같은 값이다. 끌 때는
+      # RESTLESS_DROP_QUEUE_ENTRY_DEMAND_RATIO=0을 넣는다.
+      entry-demand-ratio: 1.2
   auth:
     withdrawn-block:
       # 쓰기마다 늘어나는 회원 조회를 이전 측정과 섞지 않는다. 전후 비교 때만 켠다.
       enabled: ${WITHDRAWN_BLOCK_ENABLED:false}
+  ticketing:
+    queue:
+      # 대기열 켬/끔 A/B는 같은 이미지에서 이 값만 바꿔 잰다 (ADR-0010).
+      enabled: ${TICKETING_QUEUE_ENABLED:false}
+      signing-key: ${TICKETING_QUEUE_SIGNING_KEY:}
+      admit-rate-per-server: ${TICKETING_QUEUE_ADMIT_RATE_PER_SERVER:50}

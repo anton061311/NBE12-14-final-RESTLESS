@@ -6,7 +6,7 @@
 >
 > 관련 코드: `backend/src/main/java/com/restless/auction/api/`, `backend/src/main/java/com/restless/credit/api/`, `backend/src/main/java/com/restless/common/error/ErrorCode.java`
 >
-> 마지막 확인: 2026-11-21 (#316 크레딧 충전 API 추가)
+> 마지막 확인: 2026-12-01 (#316 크레딧 충전, #623 구매 내역과 환불, #624 모의 출금)
 
 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 
@@ -34,29 +34,15 @@
 | POST | `/api/auctions/{auctionId}/bids` | 입찰. `Idempotency-Key` 헤더 필수 | 구현 |
 | GET | `/api/me/bids?status=&page=&size=` | 내가 참여한 경매별 마지막 입찰, 입찰 상태(`HIGHEST`, `OUTBID`, `WON`), 경매 상태 | 구현 |
 | GET | `/api/me/wallet` | 보유, 묶인, 사용 가능 크레딧 | 구현 |
-| POST | `/api/me/wallet/grants` | 테스트용 10,000 지급. 운영(prod)에서는 없음 | 구현 |
 | POST | `/api/me/credit-charges` | 크레딧 충전 주문 생성. 결제는 공통 결제 API로 한다. `Idempotency-Key` 헤더 필수 | 구현 |
+| GET | `/api/me/credit-charges?page=&size=` | 구매 내역 (충전과 환불) | 구현 |
+| POST | `/api/me/credit-withdrawals` | 모의 출금. ORGANIZER, ADMIN. `Idempotency-Key` 헤더 필수 | 구현 |
 
 종료된 경매(`CLOSED`)에서 낙찰되지 못한 입찰은 `OUTBID`다. 화면은 이를 "낙찰 실패"로 표시한다.
 
-### 테스트용 크레딧 지급
-
-```http
-POST /api/me/wallet/grants
-```
-
-- 본문 없음. 누를 때마다 10,000을 지급한다. 횟수 제한과 중복 방지는 없다.
-- 응답 200 (`GET /api/me/wallet`과 같은 형식):
-
-```json
-{ "balanceAmount": 20000, "reservedAmount": 5000, "availableAmount": 15000 }
-```
-
-- 운영(prod) 프로필에서는 API를 등록하지 않으므로 404 `NOT_FOUND`.
-
 ### 크레딧 충전
 
-PG 결제로 크레딧을 충전한다 (1원 = 1크레딧, 환불 불가). 정책은 [policy.md](../../domains/auction/policy.md) 7.1절.
+PG 결제로 크레딧을 충전한다 (1원 = 1크레딧). 정책은 [policy.md](../../domains/auction/policy.md) 7.1절.
 
 ```http
 POST /api/me/credit-charges
@@ -105,7 +91,77 @@ GET  /api/me/wallet         지급 확인
 | 409 `PAYMENT_NOT_PAYABLE` | 이미 충전된 주문이거나 없는 주문 |
 | 404 `PAYMENT_TARGET_NOT_FOUND` | 다른 회원의 충전 주문 |
 | 409 `PAYMENT_UNDER_REVIEW` | 같은 충전 주문의 앞 결제 결과를 아직 모름 |
-| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = REFUND_NOT_SUPPORTED`) | 충전 결제의 손님 환불 요청 |
+
+### 구매 내역과 환불
+
+```http
+GET /api/me/credit-charges?page=0&size=20
+```
+
+`PAID`, `REFUND_PENDING`, `REFUNDED`만 최근 결제 순으로 준다. `READY`는 주지 않는다.
+
+```json
+{
+  "items": [
+    {
+      "chargeId": 7,
+      "paymentId": 31,
+      "amount": 50000,
+      "status": "PAID",
+      "paidAt": "2026-11-30T08:30:00Z",
+      "refundable": false,
+      "notRefundableReason": "CREDIT_ALREADY_USED"
+    }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+- `notRefundableReason`: `CREDIT_ALREADY_USED`(사용 가능 크레딧이 충전 금액보다 적음), `REFUND_IN_PROGRESS`, `ALREADY_REFUNDED`. 환불할 수 있으면 null이다.
+- `refundable`은 조회 시점의 안내다. 최종 판단은 환불 요청이 한다.
+
+환불은 공통 API를 쓴다 ([payment.md 손님 전액 환불](payment.md#손님-전액-환불)).
+
+```http
+POST /api/payments/{paymentId}/refunds
+Idempotency-Key: ...
+
+{ "reason": "사용자 요청" }
+```
+
+| 응답 | 경우 |
+|---|---|
+| 200 | 환불 완료 |
+| 202 | 처리 중이거나 결과를 모름. 크레딧은 차감된 상태다 |
+| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = CREDIT_ALREADY_USED`) | 사용 가능 크레딧이 부족함 |
+| 409 `PAYMENT_NOT_REFUNDABLE` (`details.reason = CHARGE_NOT_REFUNDABLE`) | 환불할 수 있는 충전 주문이 아님 |
+| 409 `PAYMENT_REFUND_REJECTED` | PG 최종 거절. 크레딧은 복구됐다. 다시 요청할 때는 새 `Idempotency-Key`를 쓴다 |
+
+### 모의 출금
+
+실제 송금은 없다. 사용 가능 크레딧만 차감한다.
+
+```http
+POST /api/me/credit-withdrawals
+Idempotency-Key: ...
+
+{ "amount": 30000 }
+```
+
+- `amount`: 필수 정수, 1,000 이상. 새로 만들면 201, 같은 키·같은 금액이면 200.
+
+```json
+{ "withdrawalId": 3, "amount": 30000, "createdAt": "2026-11-30T09:00:00Z", "availableAmount": 20000 }
+```
+
+| 경우 | 응답 |
+|---|---|
+| 금액 누락, 정수 아님, 1,000 미만, 키 누락 | 400 `INVALID_REQUEST` |
+| 사용 가능 크레딧 부족 | 409 `CREDIT_INSUFFICIENT` |
+| 같은 키, 다른 금액 | 409 `IDEMPOTENCY_KEY_CONFLICT` |
+| 일반 회원 | 403 `FORBIDDEN` |
+
+`availableAmount`는 응답 시점의 사용 가능 크레딧이다. 재요청에서는 처음과 다를 수 있다.
 
 ## 주최자 (ORGANIZER, ADMIN)
 
@@ -282,7 +338,7 @@ Authorization: Bearer <accessToken>
 
 브라우저 기본 `EventSource`는 헤더를 붙일 수 없으므로, 프론트는 fetch 기반 SSE 클라이언트(예: `@microsoft/fetch-event-source`)를 쓴다. 토큰을 쿼리 문자열에 넣지 않는다.
 
-서버는 연결 직후 현재 상태를 한 번 보내고, 이후 경매별로 변경을 모아 0.2초마다 최신 상태를 보낸다.
+서버는 연결 직후 현재 상태를 한 번 보내고, 이후 경매별로 변경을 모아 0.2초마다 최신 상태를 보낸다. 서버가 여러 대이면 다른 서버에서 처리된 변경은 최대 약 0.5초 더 늦게 온다 ([ADR-0007](../../decisions/0007-auction-stream-cross-server.md)). 메시지 형식과 순서 규칙(`revision`)은 같다.
 
 ```text
 event: auction
@@ -298,6 +354,8 @@ data: {"auctionId":12,"status":"OPEN","revision":15,
 - 시작 전 경매가 수정되면 바뀐 상태를 보내고, 삭제되면 메시지 없이 연결을 닫는다.
 - 연결이 끊기면 상세 API로 최신 상태를 받은 뒤 다시 연결한다. 서버는 연결을 최대 30분 유지한 뒤 닫는다.
 - 연결할 때 경매가 없으면 404 `AUCTION_NOT_FOUND`(JSON), 토큰이 없으면 401이다.
+- 서버 전체 연결 수가 상한(기본 6,000)에 닿으면 새 연결은 503 `AUCTION_STREAM_BUSY`(JSON)와 `Retry-After`(초, 기본 5)를 받는다. 이미 열린 연결은 그대로 받는다. 클라이언트는 그동안 상세 API로 가격을 보여 주고, `Retry-After` 뒤에 다시 연결한다.
+- 서버는 15초마다 내용 없는 주석 줄(`:heartbeat`)을 보낸다. 떠난 연결을 정리하고 프록시가 조용한 연결을 끊지 않게 하려는 것이다. SSE 클라이언트는 주석을 메시지로 전달하지 않으므로 따로 처리할 것이 없다.
 - 토큰은 연결할 때만 검사한다. 연결 중에 Access Token이 만료돼도 열린 연결은 유지되고, 다시 연결할 때는 유효한 토큰이 필요하다.
 
 ## 오류 코드
@@ -314,5 +372,6 @@ data: {"auctionId":12,"status":"OPEN","revision":15,
 | `BID_BY_SELLER` | 409 | 판매자 본인 입찰 |
 | `BID_ALREADY_HIGHEST` | 409 | 이미 현재 최고 입찰자 |
 | `CREDIT_INSUFFICIENT` | 409 | 사용 가능 크레딧 부족 |
+| `AUCTION_STREAM_BUSY` | 503 | 실시간 연결 수 상한 초과. `Retry-After` 초 뒤 다시 연결 |
 | `IDEMPOTENCY_KEY_CONFLICT` | 409 | 같은 키로 다른 경매나 금액을 요청 |
 | `INVALID_REQUEST` | 400 | 입력 검증 실패 (일정, 연장 시간 범위, 금액 등). 공통 코드 |

@@ -1,0 +1,29 @@
+.notification-list-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notification-list-item:hover,
+.notification-list-item:focus-visible {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ux-accent) 8%, transparent);
+}
+.notification-list-item.is-read {
+  opacity: 0.68;
+}
+.notification-list-copy {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.notification-list-copy small {
+  overflow-wrap: anywhere;
+}

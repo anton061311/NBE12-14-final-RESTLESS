@@ -87,6 +87,38 @@ public class CreditWallet {
         touch(now);
     }
 
+    /** 사용 가능 크레딧을 충전 환불로 차감한다. */
+    public boolean refund(long amount, Instant now) {
+        requirePositive(amount);
+        if (availableAmount() < amount) return false;
+        balanceAmount -= amount;
+        touch(now);
+        return true;
+    }
+
+    /** 사용 가능 크레딧을 모의 출금한다. */
+    public void withdraw(long amount, Instant now) {
+        requirePositive(amount);
+        if (availableAmount() < amount) {
+            throw new BusinessException(ErrorCode.CREDIT_INSUFFICIENT);
+        }
+        balanceAmount -= amount;
+        touch(now);
+    }
+
+    /** 탈퇴 시 묶인 크레딧이 없는 지갑의 남은 보유액을 소멸한다. */
+    public long forfeit(Instant now) {
+        if (reservedAmount != 0) {
+            throw new BusinessException(ErrorCode.MEMBER_HAS_ACTIVE_PARTICIPATION);
+        }
+        long forfeited = balanceAmount;
+        if (forfeited > 0) {
+            balanceAmount = 0;
+            touch(now);
+        }
+        return forfeited;
+    }
+
     private void touch(Instant now) {
         updatedAt = Objects.requireNonNull(now);
     }

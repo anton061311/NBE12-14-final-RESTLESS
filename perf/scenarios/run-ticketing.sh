@@ -6,24 +6,32 @@ usage() {
 Usage: perf/scenarios/run-ticketing.sh SCENARIO USERS
 
 SCENARIO:
-  spread, simultaneous       좌석 조회 1회 (분산/동시 진입)
-  burst                      정해진 시각에 좌석 조회 1회
-  page                       페이지 진입: 좌석·구매 가능 정보 조회
-  hot, overlap               인기 좌석 또는 겹치는 좌석 선점 경쟁
-  distributed, replay        서로 다른 좌석 선점 또는 멱등성 재요청
-  mixed, mixed-distributed   조회 80% + 선점 20% (인기 좌석 또는 분산)
+  simultaneous               좌석 조회 1회 (동시 진입)
+  page                       좌석 화면 진입: 좌석·구매 가능 정보 병렬 조회 (POLL_ENTRY로 분산/동시)
+  hot, overlap               인기 좌석 또는 겹치는 좌석 선점 경쟁 (동시 진입)
+  distributed, replay        서로 다른 좌석 선점 또는 멱등성 재요청 (동시 진입)
+  mixed, mixed-distributed   화면 진입 80% + 선점 20% (인기 좌석 또는 분산)
+  checkout                   서로 다른 좌석 선점 → checkout → 결제 준비 (승인 없음, 동시 진입)
+  queue                      대기열 진입 → 순번 조회 → 입장권으로 좌석 화면 → 선점(HOLD_ATTEMPTS) → checkout·결제 준비(QUEUE_CHECKOUT=1)
+                             서버에서 restless.ticketing.queue.enabled=true여야 한다
 
-USERS는 전체 테스트 사용자 수다. 예: run-ticketing.sh spread 100
+USERS는 전체 테스트 사용자 수다. 예: run-ticketing.sh page 100
 필수 환경변수: BASE_URL, PERFORMANCE_ID, MANAGEMENT_URL, PERF_ALLOWED_APP_HOSTS
 인증: USERS_CSV 또는 SETUP=self (시드 계정 로그인)
-선택 환경변수: MAX_DURATION, REFRESH_COUNT, REFRESH_INTERVAL_SECONDS, HOT_SEATS, HOLD_DELAY_SECONDS,
-              POLL_ENTRY (page/mixed), BURST_DELAY_SECONDS, SEAT_ENCODING, MANAGEMENT_URL, K6_BIN
+선택 환경변수: MAX_DURATION, REFRESH_COUNT, REFRESH_INTERVAL_SECONDS, HOT_SEATS,
+              POLL_ENTRY (page/mixed), START_DELAY_SECONDS (simultaneous/page/mixed), CHECKOUT_PAGE_ENTRY (checkout),
+              ARRIVAL_RATE·ARRIVAL_SECONDS (simultaneous/page/mixed/checkout/queue 도착률, USERS = 둘의 곱),
+              HOLD_ATTEMPTS·QUEUE_CHECKOUT·QUEUE_MAX_WAIT_SECONDS (queue),
+              PERFORMANCE_IDS (checkout, 쉼표 목록. 사용자를 여러 회차에 번갈아 나눈다. PERFORMANCE_ID 포함),
+              BASE_URLS (쉼표 목록. 사용자를 여러 앱 서버에 번갈아 보낸다. BASE_URL 포함, 준비 요청은 BASE_URL),
+              SEAT_CHECK=full|light (light: 좌석 본문 파싱 생략),
+              RELOAD_COUNT·RELOAD_INTERVAL_SECONDS (page 다시 진입(F5) 반복), SEAT_ENCODING, MANAGEMENT_URL, K6_BIN
 HELP
 }
 if [[ "${1:-}" == '-h' || "${1:-}" == '--help' ]]; then usage; exit 0; fi
 [[ $# == 2 ]] || { usage >&2; exit 2; }
 scenario="$1"
-case "$scenario" in spread|simultaneous|burst|page|hot|overlap|distributed|replay|mixed|mixed-distributed) ;; *) echo "알 수 없는 시나리오: $scenario" >&2; usage >&2; exit 2;; esac
+case "$scenario" in simultaneous|page|hot|overlap|distributed|replay|mixed|mixed-distributed|checkout|queue) ;; *) echo "알 수 없는 시나리오: $scenario" >&2; usage >&2; exit 2;; esac
 [[ "$2" =~ ^[1-9][0-9]{0,5}$ ]] || { echo 'USERS는 1~999999 사이의 양의 정수여야 합니다.' >&2; exit 2; }
 users="$2"
 for name in BASE_URL PERFORMANCE_ID MANAGEMENT_URL PERF_ALLOWED_APP_HOSTS; do
@@ -42,12 +50,11 @@ if [[ "${SETUP:-csv}" != self ]]; then
 fi
 export PARTICIPANTS="$users" VUS="$users"
 export HOT_SEATS="${HOT_SEATS:-1}" MAX_DURATION="${MAX_DURATION:-5m}"
-export HOLD_DELAY_SECONDS="${HOLD_DELAY_SECONDS:-3}" MIXED_HOLD=hot
+export MIXED_HOLD=hot
 case "$scenario" in
-  spread|simultaneous) export MODE=poll POLL_ENTRY="$scenario" ;;
-  burst) export MODE=burst POLL_ENTRY=simultaneous ;;
+  simultaneous) export MODE=poll ;;
   page) export MODE=page POLL_ENTRY="${POLL_ENTRY:-spread}" ;;
-  hot|overlap|distributed|replay) export MODE="$scenario" POLL_ENTRY=spread ;;
+  hot|overlap|distributed|replay|checkout|queue) export MODE="$scenario" ;;
   mixed|mixed-distributed)
     readers=$(( users * 4 / 5 )); holders=$(( users - readers ))
     (( readers > 0 && holders > 0 )) || { echo '혼합 시나리오는 최소 2명이 필요합니다.' >&2; exit 2; }
@@ -74,7 +81,7 @@ export K6_WEB_DASHBOARD_PORT="${K6_WEB_DASHBOARD_PORT:-5665}"
 export K6_WEB_DASHBOARD_EXPORT="${K6_WEB_DASHBOARD_EXPORT:-$run_dir/report-$timestamp.html}"
 printf '시나리오: %s | 사용자: %s | 실행 ID: %s\n' "$scenario" "$users" "$RUN_ID"
 if [[ "$MODE" == mixed ]]; then printf '조회: %s명 | 선점: %s명\n' "$PARTICIPANTS" "$HOLD_PARTICIPANTS"; fi
-if [[ "$MODE" != poll && "$MODE" != page && "$MODE" != burst ]]; then printf '선점 요청으로 테스트 데이터가 변경됩니다. 실험 간 초기 상태를 확인하세요.\n'; fi
+if [[ "$MODE" != poll && "$MODE" != page ]]; then printf '선점 요청으로 테스트 데이터가 변경됩니다. 실험 간 초기 상태를 확인하세요.\n'; fi
 printf '요약 JSON: %s\nHTML 보고서: %s\nk6 로그: %s\n실행 중 대시보드: http://localhost:%s\n' "$SUMMARY_PATH" "$K6_WEB_DASHBOARD_EXPORT" "$k6_log" "$K6_WEB_DASHBOARD_PORT"
 command -v python3 >/dev/null || { echo 'python3를 찾을 수 없습니다.' >&2; exit 2; }
 if [[ -n "${TICKETING_K6_CONFIG:-}" && ! -r "$TICKETING_K6_CONFIG" ]]; then

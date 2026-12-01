@@ -2,13 +2,27 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/drop/application/`
 >
-> 마지막 확인: 2026-11-24 (#390 D4 상태 조회와 진입에 동시 처리 상한과 `pollAfterMs` 추가, 트랜잭션 경계는 그대로. #388 만료 ADMITTED를 입장 허가 작업이 EXPIRED로 닫음. INV-16 계산은 그대로. #330 재고 버킷 분할: TX1 5번, 계측 표, 정산 대상 버킷, 입장 허가 작업의 재고 합 읽기. 2026-11-21 #325 완료 단계 타이머 추가. #322 TX1 순서 변경: 재고 UPDATE를 마지막으로. 2026-11-20 #285 TX3 롤백 뒤 상태를 `DropApprovalRollbackRecoveryIntegrationTest`, 장애 처리 문서와 대조. 용어 정리. 2026-11-19 #254 SKU별 입장 제어 구현. TX1의 재고 계측 구간은 유지한다. TX2~TX5는 결제 핸들러, 정산, 생명주기, 만료 작업 코드와 대조해 보완했다)
+> 마지막 확인: 2026-11-30 (#660 진입 마감 표시 추가. 진입 트랜잭션의 쓰기 전 판단이고 경계는 그대로). 이전: 2026-11-28 (#551 입장 허가 작업에 드롭 단위 초당 입장 상한 추가. 같은 게이트 행 락 안에서 읽고 쓰며 트랜잭션 경계는 그대로). 이전: 2026-11-27 (#519 품절 종료 묶음을 상태별 인덱스 순서 잠금으로 바꿈, 트랜잭션 경계는 그대로). 이전: 2026-11-26 (#481 진입 품절 표시 추가, 경계 그대로. #477 대기열 동시 처리 상한을 인터셉터에서 Security 앞 필터로 옮김, 트랜잭션 경계는 그대로). 이전: 2026-11-25 (#446 구매 흐름과 트랜잭션 대응 표 추가, 결제 준비를 TX2와 나눠 적음. `DropReservationTransactions`, `DropPaymentResultHandler`, `PaymentTransactions.begin`과 대조, 경계는 그대로. #435 TX5-c 삭제 기준 시각 추가. #430 TX2 삭제 거절과 TX5-c 새벽 환불 추가. #429 주최자 등록과 게시 추가. 관리자 등록과 같은 트랜잭션 하나이고, 게시는 드롭 행 잠금 뒤 소유자를 확인한다. 이전: 2026-11-24 (#390 D4 상태 조회와 진입에 동시 처리 상한과 `pollAfterMs` 추가, 트랜잭션 경계는 그대로. #388 만료 ADMITTED를 입장 허가 작업이 EXPIRED로 닫음. INV-16 계산은 그대로. #330 재고 버킷 분할: TX1 5번, 계측 표, 정산 대상 버킷, 입장 허가 작업의 재고 합 읽기. 2026-11-21 #325 완료 단계 타이머 추가. #322 TX1 순서 변경: 재고 UPDATE를 마지막으로. 2026-11-20 #285 TX3 롤백 뒤 상태를 `DropApprovalRollbackRecoveryIntegrationTest`, 장애 처리 문서와 대조. 용어 정리. 2026-11-19 #254 SKU별 입장 제어 구현. TX1의 재고 계측 구간은 유지한다. TX2~TX5는 결제 핸들러, 정산, 생명주기, 만료 작업 코드와 대조해 보완했다)
 
 PG 호출 중에는 DB 트랜잭션을 열어 두지 않는다.
 
 재고 수량의 증감(`reserved -1, sold +1` 같은 표기)은 모두 재고 점유가 기록한 버킷(`drop_reservations.bucket_no`) 한 행에 적용한다. 바뀐 행이 정확히 1이 아니면 예외로 전체를 롤백한다 (INV-03, INV-11, #330).
 
 TX2~TX5의 드롭 쪽 단계는 결제 모듈이 같은 트랜잭션에서 호출하는 `PaymentResultHandler` 드롭 구현 안에서 수행한다 ([ADR-0003](../../decisions/0003-payment-module-boundary.md)).
+
+## 구매 흐름과 트랜잭션
+
+[policy.md 4절](policy.md#4-구매-흐름-decided)의 단계가 어느 요청과 트랜잭션에 해당하는지 정리한다.
+
+| 단계 | 요청 | 트랜잭션 | 재고 |
+|---|---|---|---|
+| `결제하기` = 입장 신청 | `POST /api/drops/{dropId}/queue/entries` | D4 진입 트랜잭션 | 바뀌지 않는다 |
+| 대기 상태 조회 | `GET /api/drops/{dropId}/queue/me` | 읽기. 마지막 기록에서 `restless.drop.queue.heartbeat-interval`(기본 10초)을 넘긴 WAITING만 heartbeat UPDATE | 바뀌지 않는다 |
+| 입장 허가 | 요청 없음. Spring Scheduler의 `dropQueueAdmissionJob` | D4 입장과 종료 트랜잭션 | 바뀌지 않는다 |
+| 재고 점유 + 주문 생성 (화면이 자동 요청) | `POST /api/drops/{dropId}/reservations` | TX1 | available -1, reserved +1 |
+| 결제 준비 | `POST /api/payments` | 결제 모듈 트랜잭션, 드롭은 `load`만 | 바뀌지 않는다 |
+| 토스 결제창 인증 | 브라우저와 토스 사이. 서버 요청 없음 | 없음 | 바뀌지 않는다 |
+| 승인 요청 | `POST /api/payments/confirm` | TX2 커밋 → 트랜잭션 밖 PG 승인 → 결과 트랜잭션(TX3, TX2-b, TX4-a 중 하나) | TX3면 reserved -1, sold +1 |
 
 ## TX1. 재고 점유 + 주문 생성
 
@@ -53,20 +67,27 @@ Notion 원본은 재고 예약이 1번이다. #322 전에는 슬롯 확인 직�
 
 `lock.held`에서 `lock.completion`을 빼면 락을 얻은 뒤 커밋 전까지의 시간이다. 5-3 왕복이 들어가므로 #330 전 값과 구간이 다르다. 전후 비교는 같은 날 K=1 실행과 한다. `drop.inventory.lock.held`는 앱에서 잰다. DB가 잠금을 쥔 시간에 응답과 커밋 왕복이 더해진다. 품절은 버킷 락을 얻지 않아 이 타이머에 들어가지 않는다.
 
+## 결제 준비 (TX2 전)
+
+TX1 뒤 화면이 `POST /api/payments`로 결제를 준비한다. 결제 모듈 트랜잭션에서 드롭 `load`가 예약 행을 잠그고, RESERVED일 때만 결제 대상(금액, 주문명, 기한)을 돌려준다. 결제 모듈은 결제 시도를 `READY`로 만든다.
+
+- 예약, 주문, 재고, 구매 슬롯은 바뀌지 않는다. 승인 시작이 아니다.
+- PG를 부르지 않는다. 토스 결제창은 그다음 브라우저가 연다.
+- 결제 시도의 기한(`expiresAt`)은 예약 결제 기한(`expires_at`)이다.
+
 ## TX2. PG 승인 시작
 
-짧은 MySQL 트랜잭션에서:
+토스 결제창 인증 뒤 화면이 `POST /api/payments/confirm`을 보내면 결제 모듈이 연다. 짧은 MySQL 트랜잭션에서:
 
-1. 예약 상태와 만료 검증 (예약 행을 잠근 뒤 읽은 현재 시각으로 판정)
+0. 결제 모듈이 결제 행을 잠그고 `READY`와 금액을 확인한다. 결제 행을 먼저, 예약 행을 나중에 잠근다 ([ADR-0003](../../decisions/0003-payment-module-boundary.md))
+1. 예약 상태와 만료 검증 (예약 행을 잠근 뒤 읽은 현재 시각으로 판정). 드롭이 삭제(`CANCELLED`)됐으면 거절한다 (#430)
 2. RESERVED → CONFIRMING, 예약에 이 시도의 `paymentId` 기록 (`current_payment_id`)
 3. Order → PAYMENT_CONFIRMING
 4. Payment 승인 시도 상태 기록 (READY → PROCESSING, `approval_started_at`)
-5. 예약이 RESERVED가 아니거나 기한이 지났으면 아무것도 바꾸지 않고 `DROP_NOT_PAYABLE`로 거절한다
+5. 예약이 RESERVED가 아니거나 기한이 지났으면(기한과 같은 시각 포함) 예약과 주문을 바꾸지 않고 `DROP_NOT_PAYABLE`로 거절한다. 결제 모듈은 시도를 `FAILED`(`APPROVAL_REJECTED`)로 닫고 PG를 부르지 않는다. 응답은 409 `PAYMENT_NOT_PAYABLE`이다. 결제 모듈 자체의 기한 검사는 기한 뒤만 거절하므로 정확히 같은 시각은 여기서 걸린다 (`DropPaymentLifecycleIntegrationTest.approvalAtExactDeadlineIsRejectedEvenIfAttemptTimestampIsEarlier`)
 6. Commit
 
-그다음 트랜잭션 밖에서 PG 승인 API를 호출한다.
-
-결제 준비 단계의 `load`도 예약 행을 잠그고, RESERVED일 때만 결제 대상(금액, 주문명, 기한)을 돌려준다.
+그다음 트랜잭션 밖에서 PG 승인 API를 호출한다. 결과는 새 트랜잭션에서 TX3, TX2-b, TX4-a 중 하나로 반영한다.
 
 재결제도 같은 흐름이다. 새 `payments` 행이 생기고 `current_payment_id`가 새 시도로 바뀐다.
 
@@ -91,9 +112,9 @@ PG 승인이 확인된 뒤 하나의 트랜잭션에서:
 4. 예약이 CONFIRMING 또는 RECONCILING이 아니면 `DROP_INVALID_STATE`로 거절한다
 5. 승인 금액이 서버 주문 금액과 다르면 예약을 COMPENSATING으로 바꾸고 `DROP_AMOUNT_MISMATCH`로 거절한다 (결제 모듈이 보상 취소, INV-08)
 6. 예약 CONFIRMED
-7. reserved -1, sold +1
-8. 주문 PAID
-9. 구매 슬롯 해제 (같은 사용자가 다시 구매할 수 있게). 슬롯의 `active_reservation_id`가 이 예약일 때만 비운다
+7. 주문 PAID
+8. 구매 슬롯 해제 (같은 사용자가 다시 구매할 수 있게). 슬롯의 `active_reservation_id`가 이 예약일 때만 비운다
+9. reserved -1, sold +1. 버킷 행은 그 버킷의 모든 구매자가 같이 쓰는 행이라 마지막에 바꾸고 커밋까지만 잠근다 (#504, TX1과 같은 순서). 바뀐 행이 1개가 아니면 7, 8번도 함께 롤백한다
 10. Commit
 
 승인 시각(`approvedAt`)이 예약 기한 뒤여도 확정한다. 기한은 TX2에서 판정했다.
@@ -165,6 +186,19 @@ PG 취소가 확인된 뒤 하나의 트랜잭션에서:
 
 PG 취소 결과가 불명확하면 재고를 복원하지 않는다.
 
+### TX5-c. 삭제된 드롭의 새벽 환불 (#430)
+
+`DropCancelRefundJob`이 매일 00:30(KST)에 돈다. 트랜잭션을 열지 않는다.
+
+1. 그날 00:30(KST) 전에 삭제된 드롭의 `CONFIRMED` 점유를 `id` 순으로 100개씩 읽는다. 그 뒤에 삭제된 드롭은 다음 날로 넘긴다. 기준 시각이 고정이라 서버가 여러 대여도 같다 (#435).
+2. 점유마다 `PaymentRefundService.refund`를 회원 ID, 현재 결제 ID, 고정 키 `drop-cancel-{reservationId}`로 부른다. 이후는 TX5-a, TX5-b와 같다. PG 호출 중에는 트랜잭션이 없다.
+3. 마감은 없다. 대상이 없을 때까지 돈다 (#435).
+
+- 키가 고정이라 재실행이나 서버 두 대 동시 실행에도 환불 요청은 결제당 하나다 (`payment_refunds`의 `(payment_id, kind, client_key)` UNIQUE).
+- 환불되면 점유가 `RESTORED`가 되어 다음 대상에서 빠진다. PG 최종 거절(`REFUND_REVIEW`)은 같은 키의 재요청이 거절을 재현하므로 PG를 다시 부르지 않는다. 운영 확인 대상이다.
+- 결과 불명확은 실패로 보지 않는다. 미완료 결제 재확인 작업이 마무리한다.
+- 메트릭 `drop.cancel_refund.processed{result}`: `completed`, `unknown`, `rejected`, `in_progress`, `not_refundable`, `skipped`, `failed`.
+
 ## 공통 규칙 (TX2~TX5)
 
 - 재고, 주문, 구매 슬롯 갱신은 `DropReservationSettlement` 한 곳에서 수행한다 (confirm, release, restore). 이 서비스는 호출자 트랜잭션 안에서만 실행된다 (MANDATORY). 재고 UPDATE가 정확히 1행을 바꾸지 않으면 예외로 전체를 롤백한다.
@@ -179,10 +213,10 @@ PG 취소 결과가 불명확하면 재고를 복원하지 않는다.
 
 정책은 [policy.md 7-1절](policy.md#7-1-sku별-구매-입장-제어-decided-2026-11-19-253)이다. 구매 입장 제어, 입장 허가 (ADMITTED), DB row lock 대기는 서로 다르다. 종료 상태(`UNAVAILABLE`)와 오류 코드는 확정이다. 동시성은 `drop_queue_gates`의 SKU별 행으로 직렬화한다. 게이트만 `FOR UPDATE SKIP LOCKED`로 읽고, 이미 사용 중인 SKU는 건너뛴다.
 
-- 진입: SKU(`variantId`)를 받아 그 SKU가 그 드롭 소속인지, 판매 중인지, `available > 0`인지 확인한다. `available = 0`이면 행을 만들지 않고 409 `DROP_SOLD_OUT`(현재 구매 불가)을 돌려준다. 이 확인은 SKU 버킷 `available` 합을 잠그지 않고 한 문장으로 읽는다. 구매 슬롯으로 같은 회원의 진입을 직렬화하고 최신 대기 행에 락 획득을 한다.
+- 진입: SKU(`variantId`)를 받아 그 SKU가 그 드롭 소속인지, 판매 중인지, `available > 0`인지 확인한다. `available = 0`이면 행을 만들지 않고 409 `DROP_SOLD_OUT`(현재 구매 불가)을 돌려준다. 이 확인은 SKU 버킷 `available` 합을 잠그지 않고 한 문장으로 읽는다. 구매 슬롯으로 같은 회원의 진입을 직렬화하고 최신 대기 행에 락 획득을 한다. 최신 행 id는 잠그지 않고 읽은 뒤 기본 키로 그 행만 잠근다 (#516). 회원 범위를 잠그며 읽으면 이 회원의 행이 없을 때 이웃 회원의 커밋 전 행까지 기다렸다. TX1의 입장 허가 확인도 같은 방법으로 잠근다.
   - 같은 회원의 살아 있는 대기가 같은 SKU면 그대로 돌려준다. 다른 SKU면 새 SKU의 `available`과 소속을 먼저 확인한 뒤(거절이면 기존 대기를 건드리지 않는다), 기존 행(`WAITING`이든 `ADMITTED`든)을 `CLOSED`로 바꾸고 flush한 뒤 새 `WAITING` 행을 만든다. 모두 한 트랜잭션이다.
   - 페이지를 나가면 상태 조회가 끊긴다. 저장된 heartbeat가 40초보다 오래되면 조회는 404를 반환하고 입장 허가 작업이 정리한다. 별도 해제 요청은 없다.
-- 대기열 진입과 상태 조회는 컨트롤러 앞의 인터셉터에서 서버별 동시 처리 상한을 먼저 확인한다 (2026-11-24 사용자 위임 결정, #390). 상한을 넘으면 트랜잭션과 커넥션을 쓰기 전에 503 `DROP_QUEUE_BUSY`로 끝낸다. 허용치는 요청이 정상으로 끝나든 예외로 끝나든 돌려준다. TX1, 결제, 결제 확정 경로에는 걸지 않는다. WAITING 응답에는 순번으로 정한 `pollAfterMs`를 싣는다. 순번 계산과 heartbeat 기록은 바꾸지 않았다.
+- 대기열 진입과 상태 조회는 Spring Security 앞의 서블릿 필터에서 서버별 동시 처리 상한을 먼저 확인한다 (2026-11-24 사용자 위임 결정 #390, 2026-11-26 필터로 이동 #477). 진입은 그보다 먼저 드롭 단위 품절 표시를 본다 (#481). 대기와 허가가 재고 x 배수를 넘은 SKU의 진입 마감 표시(#660)도 같은 자리와 컨트롤러에서 메모리로만 본다. 표시가 오래됐으면 진입 트랜잭션이 재고 합을 읽은 뒤, 쓰기 전에 드롭의 SKU별 재고 합, 대기 수, 유효 허가 수를 잠그지 않는 한 문장으로 다시 읽는다. 서버마다 유효 시간(1초)에 한 번이다. 마감이면 행을 만들지 않고 409로 롤백한다. 입장 허가 작업과 TX1은 이 표시를 보지 않는다. 표시는 잠그지 않는 한 문장 읽기(판매 중 SKU 재고 합)로만 켜고 끄며, 트랜잭션 경계와 TX1은 바뀌지 않는다. 상한을 넘으면 트랜잭션과 커넥션을 쓰기 전에 503 `DROP_QUEUE_BUSY`로 끝낸다. 허용치는 요청이 정상으로 끝나든 예외로 끝나든 돌려준다. TX1, 결제, 결제 확정 경로에는 걸지 않는다. WAITING 응답에는 순번으로 정한 `pollAfterMs`를 싣는다. 순번 계산과 heartbeat 기록은 바꾸지 않았다.
 - 상태 조회는 최신 대기와 판매를 transaction 없이 함께 읽는다. 이탈과 판매 종료 WAITING은 404, 기한이 된 ADMITTED는 EXPIRED로 응답한다. 이 판정은 행을 바꾸지 않는다.
 - 저장 시각에서 10초를 넘긴 WAITING만 별도 transaction의 조건부 UPDATE로 heartbeat를 기록한다. UPDATE는 같은 id의 WAITING, 저장 시각 기준 40초 이내와 기록 간격을 다시 확인한다. 0행이면 최신 행을 다시 읽어 답한다.
 - 2026-11-24 run4와 run5에서 commit당 SQL이 약 11.7문장이었다. P1과 P4 결정으로 읽기 경로의 격리 수준 변경과 COMMIT을 없앴다. 기한이 지난 ADMITTED는 상태 조회가 아니라 입장 허가 작업이 EXPIRED로 닫고, expired 메트릭도 여기서 센다 (#388). 재진입은 이미 EXPIRED인 행을 다시 세지 않는다.
@@ -195,10 +229,14 @@ PG 취소 결과가 불명확하면 재고를 복원하지 않는다.
 2. 미사용 유효 ADMITTED 수 `c`를 센다 (`status = 'ADMITTED' AND now < admitted_until`).
 3. 그다음 SKU 버킷 `available_quantity` 합을 한 문장으로 읽는다. `reserved_quantity`는 보지 않는다 (#330).
 4. 분기:
-   - `available = 0`: 이 SKU의 `WAITING`과 미사용 `ADMITTED`를 종료 상태로 바꾼다. 행을 잠근 뒤 아직 그 상태인 행만 바꾸는 조건부 UPDATE다. 대기 행 락은 짧게 끝나므로(TX1, 조건부 heartbeat 쓰기) 다른 트랜잭션이 쥔 대기 행은 `SKIP LOCKED`로 건너뛰지 않고 락을 기다린다. 건너뛰면 살아 있는 행이 남아 INV-17을 어긴다. 기다리지 않고 건너뛰는 것은 SKU 게이트 락뿐이다. 기한(`admitted_until`)이 이미 지난 `ADMITTED`는 `UNAVAILABLE`이 아니라 `EXPIRED`로 닫고 `drop.queue.closed`의 `reason=expired`로 센다. `CONSUMED`인 행과 그 점유는 건드리지 않는다. 한 트랜잭션이 너무 커지지 않도록 일정 개수씩 나눠 처리하고, 나눈 묶음마다 `available`을 다시 읽어 0이 아니면 거기서 멈춘다.
+   - `available = 0`: 이 SKU의 `WAITING`과 미사용 `ADMITTED`를 종료 상태로 바꾼다. 묶음은 `WAITING`을 먼저, 남은 자리만큼 `ADMITTED`를 id 순으로 잠근다. 상태마다 인덱스 순서로 읽어 묶음 밖 행은 잠그지 않는다 (#519). 행을 잠근 뒤 아직 그 상태인 행만 바꾸는 조건부 UPDATE다. 대기 행 락은 짧게 끝나므로(TX1, 조건부 heartbeat 쓰기) 다른 트랜잭션이 쥔 대기 행은 `SKIP LOCKED`로 건너뛰지 않고 락을 기다린다. 건너뛰면 살아 있는 행이 남아 INV-17을 어긴다. 기다리지 않고 건너뛰는 것은 SKU 게이트 락뿐이다. 기한(`admitted_until`)이 이미 지난 `ADMITTED`는 `UNAVAILABLE`이 아니라 `EXPIRED`로 닫고 `drop.queue.closed`의 `reason=expired`로 센다. `CONSUMED`인 행과 그 점유는 건드리지 않는다. 한 트랜잭션이 너무 커지지 않도록 일정 개수씩 나눠 처리하고, 나눈 묶음마다 `available`을 다시 읽어 0이 아니면 거기서 멈춘다.
    - `available > 0`이면 아래 분기 전에 기한이 지난 `ADMITTED`를 100행씩 `EXPIRED`로 닫는다 (`SKIP LOCKED`). 100행이면 commit 뒤 이어서 처리한다. 이 행은 `c`에 들어 있지 않아 INV-16에 영향이 없다. TX1이 쥔 행은 건너뛰고 다음 실행이 처리한다. 상태를 `ADMITTED`와 기한으로 다시 확인한 뒤에만 바꾸므로 `CONSUMED` 행은 그대로다. 판매 뒤에도 이 정리와 위 `available = 0` 종료로 live 목록에서 빠진다.
    - `available - c <= 0`: 남은 재고가 이미 입장 허가로 덮였다. 입장시키지 않고 끝낸다. 대기는 유지하되 heartbeat 이탈과 판매 종료 WAITING은 100행씩 별도 정리한다. 허가 여유가 없어도 이 정리는 생략하지 않는다.
    - 그 밖: `n = min(available - c, admit-per-run)`. 같은 SKU의 `WAITING`을 `id` 오름차순으로 `n`명까지 `ADMITTED`로 바꾼다. 이탈자는 CLOSED로 닫고 건너뛴다.
+   - 초당 입장 상한(`admit-rate-per-second`, 0이면 끔)을 켜면 1번의 게이트 락 SELECT가 같은 행의 `rate_window_second`, `rate_window_admits`도 읽는다. SKU 몫은 `ceil(상한 / 드롭의 SKU 수)`이고 `n = min(n, 몫 - 이번 초에 이미 낸 수)`다. 허가를 하나 이상 냈으면 같은 트랜잭션에서 게이트 행에 이번 초와 누계를 쓴다. 게이트 행 락을 쥔 동안에만 읽고 쓰므로 서버 여러 대가 SKU마다 창 하나를 나눠 쓴다 (#551).
+     - 창은 고정된 달력 초다. 초 경계 양쪽으로 최대 2배까지 몰릴 수 있다.
+     - 저장된 초가 이 서버 시계보다 앞서면 그 초의 누계를 이어서 센다. 시계가 조금 늦은 서버가 꽉 찬 창을 되돌리지 못한다. 2초보다 더 앞서면 시계가 크게 앞선 서버가 쓴 값으로 보고 무시한다. 서버 한 대의 시계 때문에 모든 서버의 입장이 멈추지 않게 한다.
+     - 상한은 `n`을 줄이기만 한다. 위의 품절 종료, 만료 정리, 이탈 정리는 창이 꽉 차도 그대로 실행한다. 상한으로 이번 초에 더 낼 수 없으면 `DONE`이라 같은 실행 안에서 반복하지 않고 다음 주기에 다시 본다.
 5. Commit
 
 동시성 요구 (INV-16, INV-17):
@@ -212,7 +250,7 @@ PG 취소 결과가 불명확하면 재고를 복원하지 않는다.
 게이트 행이 없을 때의 복구:
 
 - 게이트 락 결과는 LOCKED, BUSY, MISSING이다. SKIP LOCKED 결과가 비면 잠그지 않는 존재 조회로 BUSY와 MISSING을 구분한다.
-- MISSING이면 batch transaction을 끝낸 뒤 ERROR 로그와 태그 없는 `drop.queue.gate.missing`을 남긴다. 별도 REQUIRES_NEW transaction에서 INSERT IGNORE로 게이트를 만들고 batch를 한 번 재시도한다. 재시도도 비면 건너뛴다.
+- MISSING이면 batch transaction을 끝낸 뒤 복구 시도 WARN 로그와 태그 없는 `drop.queue.gate.missing`을 남긴다. 별도 REQUIRES_NEW transaction에서 INSERT IGNORE로 게이트를 만들고 batch를 한 번 재시도한다. 재시도 뒤에도 gate가 없으면 같은 variantId로 ERROR를 기록하고 건너뛴다.
 - 정상 LOCKED와 BUSY 경로에는 INSERT가 없다. TX1은 이 복구 경로를 쓰지 않는다.
 - 동시 복구의 INSERT는 PK 충돌 처리 때문에 짧게 기다릴 수 있다. 그래도 admission transaction을 쥔 채 기다리지 않는다.
 

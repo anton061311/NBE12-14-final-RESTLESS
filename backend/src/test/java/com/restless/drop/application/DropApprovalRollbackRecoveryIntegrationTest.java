@@ -2,6 +2,7 @@ package com.restless.drop.application;
 
 import com.restless.drop.acceptance.DropStock;
 import com.restless.TestcontainersConfiguration;
+import com.restless.support.RecordedLogs;
 import com.restless.drop.application.DropPaymentTestClockConfig.MutableClock;
 import com.restless.common.error.BusinessException;
 import com.restless.drop.application.dto.CreateDropRequest;
@@ -84,11 +85,17 @@ class DropApprovalRollbackRecoveryIntegrationTest {
         pg.willDelay(prepared.pgOrderId(), Duration.ZERO);
         double failures = meters.counter("payment.result.apply.failure").count();
         DropReservationSettlement target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(settlement);
-        doThrow(new IllegalStateException("Injected TX3 rollback"))
+        doThrow(new IllegalStateException("Injected TX3 rollback",
+                new IllegalArgumentException("private-pg-cause")))
                 .doCallRealMethod().when(target).confirm(any());
-        var result = payments.confirm(new ConfirmPaymentCommand(user,
-                "test-key-" + UUID.randomUUID(), prepared.pgOrderId(), prepared.amount()));
-        assertThat(result.status()).isEqualTo(PaymentStatus.PROCESSING);
+        try (var logs = new RecordedLogs(PaymentService.class)) {
+            var result = payments.confirm(new ConfirmPaymentCommand(user,
+                    "test-key-" + UUID.randomUUID(), prepared.pgOrderId(), prepared.amount()));
+            assertThat(result.status()).isEqualTo(PaymentStatus.PROCESSING);
+            assertThat(logs.payloads()).singleElement().asString()
+                    .contains("ERROR Payment result transaction rolled back paymentId=" + prepared.paymentId())
+                    .doesNotContain("test-key-", "Injected TX3 rollback", "private-pg-cause");
+        }
         assertThat(pg.query(prepared.pgOrderId())).isInstanceOf(PgQueryResult.Approved.class);
         pending(prepared.paymentId());
         assertThat(meters.counter("payment.result.apply.failure").count()).isEqualTo(failures + 1);
@@ -105,13 +112,43 @@ class DropApprovalRollbackRecoveryIntegrationTest {
         pending(prepared.paymentId());
 
         clock.now = clock.instant().plusSeconds(31);
-        reconciler.runOnce();
-        confirmed(prepared.paymentId());
-        verify(target, times(2)).confirm(any());
-        reconciler.runOnce();
-        confirmed(prepared.paymentId());
-        verify(target, times(2)).confirm(any());
+        try (var logs = new RecordedLogs(PaymentTransactions.class)) {
+            reconciler.runOnce();
+            confirmed(prepared.paymentId());
+            verify(target, times(2)).confirm(any());
+            reconciler.runOnce();
+            confirmed(prepared.paymentId());
+            verify(target, times(2)).confirm(any());
+            assertThat(logs.entries()).containsExactly(
+                    "INFO event=drop.payment.approval_transition paymentId=" + prepared.paymentId()
+                            + " from=PROCESSING to=APPROVED");
+        }
         assertThat(meters.counter("payment.result.apply.failure").count()).isEqualTo(failures + 1);
+    }
+
+    // INV-01, INV-02, INV-09, INV-10. TX3 updates the bucket last (#504); a bucket miss there must still roll back
+    // the order and slot changes made earlier in the same transaction.
+    @Test
+    void inv01BucketMissAfterOrderAndSlotChangesRollsBackWholeTx3() {
+        var prepared = payments.prepare(new PreparePaymentCommand(
+                user, PayableType.DROP, reservation, UUID.randomUUID().toString()));
+        pg.willApprove(prepared.pgOrderId());
+        pg.willDelay(prepared.pgOrderId(), Duration.ZERO);
+        jdbc.update("UPDATE drop_inventory_buckets SET total_quantity = 0, reserved_quantity = 0 WHERE variant_id = ?", variant);
+
+        var result = payments.confirm(new ConfirmPaymentCommand(user,
+                "test-key-" + UUID.randomUUID(), prepared.pgOrderId(), prepared.amount()));
+
+        assertThat(result.status()).isEqualTo(PaymentStatus.PROCESSING);
+        assertThat(status()).isEqualTo("CONFIRMING");
+        assertThat(orderStatus()).isEqualTo("PAYMENT_CONFIRMING");
+        assertThat(slot()).isEqualTo(reservation);
+        assertThat(DropStock.totals(jdbc, variant)).containsEntry("total", 0).containsEntry("sold", 0);
+
+        jdbc.update("UPDATE drop_inventory_buckets SET total_quantity = 1, reserved_quantity = 1 WHERE variant_id = ?", variant);
+        clock.now = clock.instant().plusSeconds(31);
+        reconciler.runOnce();
+        confirmed(prepared.paymentId());
     }
 
     private void pending(Long payment) {

@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,8 +37,6 @@ public class TicketReservationService {
 
     private static final int MAX_ATTEMPTS = 3;
     private static final long HOLD_SECONDS = 300;
-    private static final Set<TicketReservationStatus> ACTIVE_STATUSES = Set.of(
-            TicketReservationStatus.HELD, TicketReservationStatus.PAYMENT_PENDING, TicketReservationStatus.RECONCILING);
 
     private final TicketSeatRepository ticketSeatRepository;
     private final TicketReservationRepository ticketReservationRepository;
@@ -67,6 +66,10 @@ public class TicketReservationService {
     public TicketReservationInfo reserve(Long userId, String requestKey, Long performanceId, List<Long> seatIds) {
         List<Long> orderedIds = validateAndSort(userId, requestKey, performanceId, seatIds);
         byte[] hash = requestHash(performanceId, orderedIds);
+        // 인기 좌석 몰림에서 실패할 요청이 DB 커넥션을 잡고 트랜잭션 쿼리를 거치지 않게 먼저 거른다(#572).
+        if (certainlyUnavailableBeforeTransaction(userId, requestKey, performanceId, orderedIds)) {
+            throw new BusinessException(ErrorCode.SEAT_UNAVAILABLE);
+        }
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             try {
@@ -100,7 +103,7 @@ public class TicketReservationService {
             return replay(original, performanceId, orderedIds, hash);
         }
 
-        BookingPerformance performance = concertQueryService.getBookingPerformance(performanceId);
+        BookingPerformance performance = concertQueryService.getBookingPerformanceForReservation(performanceId);
         TicketPurchaseLimit limit = ticketPurchaseLimitRepository.findByUserIdAndPerformanceId(userId, performanceId)
                 .orElseGet(() -> ticketPurchaseLimitRepository.saveAndFlush(TicketPurchaseLimit.create(userId, performanceId)));
 
@@ -109,8 +112,7 @@ public class TicketReservationService {
             return replay(existing, performanceId, orderedIds, hash);
         }
 
-        List<TicketReservation> active = ticketReservationRepository.findByUserIdAndPerformanceIdAndStatusIn(
-                userId, performanceId, ACTIVE_STATUSES);
+        List<TicketReservation> active = ticketReservationRepository.findActiveForUpdate(userId, performanceId);
         Instant checkedAt = databaseNow();
         Set<Long> expired = active.stream().filter(reservation -> reservation.isHoldExpired(checkedAt))
                 .map(TicketReservation::getId).collect(Collectors.toSet());
@@ -126,13 +128,19 @@ public class TicketReservationService {
             throw new BusinessException(ErrorCode.TICKET_LIMIT_EXCEEDED);
         }
 
+        // 인기 좌석 경쟁에서 실패할 요청이 좌석 잠금을 차례로 기다리지 않도록, 잠그기 전에 확실히 사용 중인 좌석만 거절한다.
+        if (anySeatCertainlyTaken(orderedIds)) {
+            throw new BusinessException(ErrorCode.SEAT_UNAVAILABLE);
+        }
         List<TicketSeat> lockedSeats = lockSeats(orderedIds);
+        Set<Long> sellableVenueSeatIds = concertQueryService.sellableVenueSeatIds(performance.layoutId(),
+                lockedSeats.stream().map(TicketSeat::getVenueSeatId).toList());
         Set<Long> expiredOwners = new HashSet<>();
 
         for (TicketSeat seat : lockedSeats) {
             if (!performanceId.equals(seat.getPerformanceId())
                     || !performance.layoutId().equals(seat.getLayoutId())
-                    || !performance.sellableSeatIds().contains(seat.getVenueSeatId())) {
+                    || !sellableVenueSeatIds.contains(seat.getVenueSeatId())) {
                 throw new BusinessException(ErrorCode.SEAT_UNAVAILABLE);
             }
 
@@ -286,6 +294,66 @@ public class TicketReservationService {
             hold.release(now);
         }
         limit.release(originalHolds.size());
+    }
+
+    /**
+     * 잠그지 않은 일반 조회로 판매됐거나 유효하게 선점된 좌석이 있는지 본다. 조회 시점에 사용 중이었으므로 거절해도 소유권은 바뀌지 않는다.
+     * 기한이 지난 HELD 예약의 좌석, 선점 이력이 없는 포인터처럼 애매한 경우는 거절하지 않고 잠금 경로의 재검증과 만료 정리에 맡긴다.
+     * 만료 판단은 {@link TicketReservation#isHoldExpired}와 같이 DB UTC 시각 기준이다.
+     */
+    private boolean anySeatCertainlyTaken(List<Long> orderedIds) {
+        Boolean taken = jdbc.queryForObject("SELECT " + takenSeatsCondition(orderedIds.size()), Boolean.class,
+                orderedIds.toArray());
+        return Boolean.TRUE.equals(taken);
+    }
+
+    /** 판매됐거나 기한 전 HELD·결제 진행 예약이 선점한 좌석이 하나라도 있으면 참인 SQL 조건. 애매한 좌석은 제외한다. */
+    private static String takenSeatsCondition(int seatCount) {
+        String placeholders = String.join(",", Collections.nCopies(seatCount, "?"));
+        return """
+                EXISTS (
+                    SELECT 1 FROM performance_seats s
+                    LEFT JOIN seat_holds h ON h.id = s.current_hold_id
+                    LEFT JOIN ticket_reservations r ON r.id = h.reservation_id
+                    WHERE s.id IN (%s)
+                      AND (s.status = 'SOLD'
+                           OR (s.status = 'HELD' AND r.id IS NOT NULL
+                               AND (r.status <> 'HELD' OR r.hold_expires_at > UTC_TIMESTAMP(6)))))
+                """.formatted(placeholders);
+    }
+
+    /**
+     * 트랜잭션을 열기 전, 이 요청이 선점 트랜잭션에서 결국 SEAT_UNAVAILABLE로 끝날 것이 확실한지 본다(#572).
+     * 트랜잭션의 앞선 검사가 모두 통과하는 경우만 참이다: 공개 회차, 같은 요청 키 없음(재요청이 아님),
+     * 이 회차의 진행 중 예약 없음(만료 정리 대상 포함), 예매 기간 안, 구매 한도 안, 그리고 고른 좌석 중 확실히 사용 중인 좌석.
+     * 하나라도 아니면 거짓을 돌려 기존 트랜잭션 경로가 원래 오류나 결과를 낸다. 읽기만 하고 아무것도 쓰지 않는다.
+     * 성공할 요청이 트랜잭션 전 쿼리를 하나만 거치도록 좌석 사용 중 확인을 먼저 하고, 사용 중일 때만 회차와 나머지 조건을 읽는다(#576).
+     */
+    private boolean certainlyUnavailableBeforeTransaction(Long userId, String requestKey, Long performanceId,
+                                                          List<Long> orderedIds) {
+        if (!anySeatCertainlyTaken(orderedIds)) {
+            return false;
+        }
+        BookingPerformance performance = concertQueryService.findPublishedBookingPerformance(performanceId).orElse(null);
+        if (performance == null) {
+            return false;
+        }
+        List<Object> args = new ArrayList<>(List.of(
+                LocalDateTime.ofInstant(performance.bookingOpensAt(), ZoneOffset.UTC),
+                LocalDateTime.ofInstant(performance.bookingClosesAt(), ZoneOffset.UTC),
+                userId, requestKey,
+                userId, performanceId,
+                userId, performanceId, orderedIds.size(), performance.maxTicketsPerUser()));
+        args.addAll(orderedIds);
+        Boolean rejected = jdbc.queryForObject("""
+                SELECT UTC_TIMESTAMP(6) >= ? AND UTC_TIMESTAMP(6) < ?
+                  AND NOT EXISTS (SELECT 1 FROM ticket_reservations WHERE user_id = ? AND request_key = ?)
+                  AND NOT EXISTS (SELECT 1 FROM ticket_reservations WHERE user_id = ? AND performance_id = ?
+                                  AND status IN ('HELD', 'PAYMENT_PENDING', 'RECONCILING'))
+                  AND COALESCE((SELECT l.confirmed_count + l.reserved_count FROM ticket_purchase_limits l
+                                WHERE l.user_id = ? AND l.performance_id = ?), 0) + ? <= ?
+                  AND""" + " " + takenSeatsCondition(orderedIds.size()), Boolean.class, args.toArray());
+        return Boolean.TRUE.equals(rejected);
     }
 
     private List<TicketSeat> lockSeats(List<Long> orderedIds) {

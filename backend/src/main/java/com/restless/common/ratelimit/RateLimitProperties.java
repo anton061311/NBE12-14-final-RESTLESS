@@ -6,16 +6,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("restless.ratelimit")
 public record RateLimitProperties(boolean enabled, long maximumSize, Duration expireAfterAccess,
-                                  Rule login, Rule signup, Rule refresh, Rule queueEntry, Rule queueStatus) {
+                                  Rule login, Rule signup, Rule refresh, Rule queueEntry, Rule queueStatus, Rule ticketQueueEntry) {
     public RateLimitProperties {
         if (maximumSize <= 0 || expireAfterAccess == null || expireAfterAccess.isNegative()
                 || expireAfterAccess.isZero()) {
             throw new IllegalArgumentException("restless.ratelimit cache size and expiration must be positive");
         }
-        if (login == null || signup == null || refresh == null || queueEntry == null || queueStatus == null) {
-            throw new IllegalArgumentException("restless.ratelimit requires all five rules");
+        if (login == null || signup == null || refresh == null || queueEntry == null || queueStatus == null || ticketQueueEntry == null) {
+            throw new IllegalArgumentException("restless.ratelimit requires all six rules");
         }
-        for (Rule rule : List.of(login, signup, refresh, queueEntry, queueStatus)) {
+        for (Rule rule : List.of(login, signup, refresh, queueEntry, queueStatus, ticketQueueEntry)) {
             if (expireAfterAccess.compareTo(rule.window()) < 0) {
                 throw new IllegalArgumentException("restless.ratelimit expiration must cover every window");
             }

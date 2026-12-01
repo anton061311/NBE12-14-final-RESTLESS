@@ -66,7 +66,7 @@
 - 모든 기기의 Refresh Token을 폐기한다. 다시 로그인할 수 없고, 같은 이메일로 다시 가입할 수도 없다(`uk_users_email`).
 - Access Token은 만료(최대 1시간)까지 남는다. 그 토큰으로 보낸 쓰기 요청(POST, PUT, PATCH, DELETE)은 모든 도메인에서 404 `MEMBER_NOT_FOUND`(`탈퇴한 회원입니다.`)로 막는다. 가입, 로그인, 갱신, 로그아웃은 막지 않는다. 역할이 모자라면 403이 먼저다 (`WithdrawnMemberFilter`). `restless.auth.withdrawn-block.enabled=false`면 끈다. 기본은 켜짐이고 perf 프로필에서만 끈다(`WITHDRAWN_BLOCK_ENABLED=true`로 켤 수 있다).
 - 조회 요청은 막지 않는다. 회원 API는 404를 주지만 다른 도메인 조회는 통과할 수 있다. 탈퇴 확인 직후 탈퇴하는 동시 요청도 통과할 수 있으니, 결제처럼 중요한 처리는 서비스에서 `memberService.getActive(userId)`로 한 번 더 확인한다.
-- **진행 중인 거래가 있으면 막는다 (`WithdrawalGuard`).** 도메인은 `member.application.WithdrawalGuard`를 구현한 `@Component`를 자기 패키지에 두면 된다. 하나라도 `true`를 돌려주면 409 `MEMBER_HAS_ACTIVE_PARTICIPATION`. 지금 등록된 Guard는 팬미팅(`FanMeetingWithdrawalGuard`)과 드롭(`DropWithdrawalGuard`)이다.
+- **진행 중인 거래가 있으면 막는다 (`WithdrawalGuard`).** 도메인은 `member.application.WithdrawalGuard`를 구현한 `@Component`를 자기 패키지에 두면 된다. 하나라도 `true`를 돌려주면 409 `MEMBER_HAS_ACTIVE_PARTICIPATION`. 지금 등록된 Guard는 팬미팅(`FanMeetingWithdrawalGuard`)과 드롭(`DropWithdrawalGuard`)이다. 경매(`AuctionWithdrawalGuard`)와 크레딧(`CreditWithdrawalGuard`)도 있다 ([경매 정책](../../domains/auction/policy.md) 7.5절, #625).
 
 ```java
 @Component
@@ -78,7 +78,7 @@ class FanMeetingWithdrawalGuard implements WithdrawalGuard {
 }
 ```
 
-- 탈퇴가 끝나면 `MemberWithdrawnEvent(userId)`가 같은 트랜잭션에서 발행된다. 인증은 이 이벤트로 Refresh Token을 폐기한다.
+- 탈퇴가 끝나면 `MemberWithdrawnEvent(userId)`가 같은 트랜잭션에서 발행된다. 인증은 이 이벤트로 Refresh Token을 폐기하고, 크레딧은 남은 크레딧을 소멸한다 (#625).
 
 ## 인증 규칙
 
@@ -94,3 +94,9 @@ class FanMeetingWithdrawalGuard implements WithdrawalGuard {
 - **주최자**: `/api/organizer/**`는 `role = ORGANIZER` 또는 `ADMIN`만. 아니면 403 `FORBIDDEN`. 주최자 기능은 이 경로 아래로 만든다. 보안 설정은 역할만 보므로, 본인 것인지(예: 자기 행사)는 각 도메인 서비스가 확인한다. ORGANIZER도 DB에서 지정한다.
 - **로그인 회원 ID**: 컨트롤러 파라미터에 `@LoginMember Long userId`를 쓴다. 요청 본문으로 회원 ID를 받지 않는다.
 - **현재 시각**: `Instant.now()` 대신 `Clock`을 주입받아 `clock.instant()`로 읽는다(`common/config/ClockConfig`). 테스트에서 시각을 바꿀 수 있다.
+
+## 주최자·관리자 권한 관계 정책 (DECIDED, 2026-11-24)
+
+ADMIN은 주최자 기능을 수행할 수 있다. 티켓팅 MVP에서 ORGANIZER는 본인 공연·회차, ADMIN은 모든 공연·회차를 관리하되 동일한 공개 후 수정·삭제 제한과 사업 규칙을 준수한다. 티켓팅 주최자 서비스는 이 권한을 구현했다.
+
+공개 이력이 생긴 뒤에는 제목·소개 수정, 예매 오픈 전 예매 오픈 시각 변경, 회차 추가, 비공개 전환·재공개, 주최 측 취소와 환불 완료 뒤 삭제만 할 수 있다(2026-11-26 개정). 관리자 예외 수정·삭제는 없고 운영 정지·재개는 정책에서 뺐다. 다른 도메인의 기존 권한 정책은 이번 티켓팅 범위 축소로 변경하지 않는다. 정본은 [티켓팅 주최자 정책](../../domains/ticketing/organizer-policy.md)이다.

@@ -3,7 +3,7 @@
 import http from 'k6/http';
 import { Counter, Trend } from 'k6/metrics';
 import {
-  BASE_URL, DROP_ID, HTTP_TIMEOUT, authHeaders, durationMs, observe, transportKind, retrying, isRetryable,
+  BASE_URL, DROP_ID, HTTP_TIMEOUT, authHeaders, durationMs, observe, transportKind, retrying, isRetryable, recordServerBusy,
 } from './drop-reservation.js';
 
 // 결제 승인은 가짜 PG 지연(기본 300ms)을 포함하므로 재고·대기열보다 길게 둔다.
@@ -33,11 +33,19 @@ function json(res) {
   try { return res.json() || {}; } catch (e) { return {}; }
 }
 
-// 503 DROP_QUEUE_BUSY는 서버가 일부러 일찍 거절한 정상 응답이다. Retry-After(초)를 밀리초로 돌려준다 (기본 1초).
+// 503 DROP_QUEUE_BUSY(대기열 상한)와 503 SERVER_BUSY(공통 동시 처리 상한, ADR-0011)는 서버가 일부러 일찍 거절한 정상 응답이다.
+// Retry-After(초)를 밀리초로 돌려준다 (기본 1초).
 function busyRetryMs(res, body) {
-  if (res.status !== 503 || body.code !== 'DROP_QUEUE_BUSY') return null;
+  if (res.status !== 503 || (body.code !== 'DROP_QUEUE_BUSY' && body.code !== 'SERVER_BUSY')) return null;
   const seconds = Number(res.headers['Retry-After']);
   return seconds > 0 ? seconds * 1000 : 1000;
+}
+
+// 혼잡 거절을 코드별로 센다. 혼잡 거절 기준은 DROP_QUEUE_BUSY만 세므로 SERVER_BUSY는 drop_server_busy로 보낸다.
+function recordBusy(res, body, api, tags) {
+  if (body.code === 'SERVER_BUSY') return recordServerBusy(res, api, tags);
+  queueBusy.add(1, { api, ...tags });
+  queueBusyLatency.add(res.timings.duration, { api, ...tags });
 }
 
 // 다음 요청까지 기다릴 초. BUSY면 Retry-After에 최대 50% 지터를 더해 재시도가 한꺼번에 몰리지 않게 한다.
@@ -49,7 +57,7 @@ export function nextWaitSeconds(result, fallbackS) {
 }
 
 // POST /queue/entries {variantId}. 진입한 SKU의 재고 점유에만 입장 허가가 쓰인다.
-// status: WAITING, ADMITTED, SOLD_OUT(그 SKU의 available = 0), NOT_ON_SALE, BUSY(503 DROP_QUEUE_BUSY), ERROR.
+// status: WAITING, ADMITTED, SOLD_OUT(그 SKU의 available = 0), NOT_ON_SALE, BUSY(503 DROP_QUEUE_BUSY 또는 SERVER_BUSY), ERROR.
 export function enterQueue(user, variantId, tags = {}, dropId = DROP_ID) {
   const res = http.post(`${BASE_URL}/api/drops/${dropId}/queue/entries`, JSON.stringify({ variantId }), {
     headers: authHeaders(user),
@@ -77,14 +85,11 @@ export function enterQueue(user, variantId, tags = {}, dropId = DROP_ID) {
   else if (status === 'SOLD_OUT') result = 'sold_out';
   else if (status === 'ERROR' || status === 'NOT_ON_SALE') result = `http_${res.status}`;
   queueEnter.add(1, { result, ...tags });
-  if (status === 'BUSY') {
-    queueBusy.add(1, { api: 'enter', ...tags });
-    queueBusyLatency.add(res.timings.duration, { api: 'enter', ...tags });
-  }
+  if (status === 'BUSY') recordBusy(res, body, 'enter', tags);
   return { status, position: body.position, pollAfterMs: body.pollAfterMs, retryAfterMs, res };
 }
 
-// GET /queue/me. status: WAITING, ADMITTED, EXPIRED, CONSUMED, UNAVAILABLE, CLOSED(404), BUSY(503 DROP_QUEUE_BUSY), ERROR.
+// GET /queue/me. status: WAITING, ADMITTED, EXPIRED, CONSUMED, UNAVAILABLE, CLOSED(404), BUSY(503 DROP_QUEUE_BUSY 또는 SERVER_BUSY), ERROR.
 // pollAfterMs는 서버가 WAITING 응답에 싣는 다음 조회 간격이다.
 // UNAVAILABLE은 그 SKU가 현재 구매 불가가 되어 대기나 미사용 입장 허가가 끝났다는 뜻이다.
 export function pollQueue(user, variantId, tags = {}, dropId = DROP_ID) {
@@ -111,10 +116,7 @@ export function pollQueue(user, variantId, tags = {}, dropId = DROP_ID) {
   else if (status === 'ERROR') result = `http_${res.status}`;
   else if (mismatch) result = 'variant_mismatch';
   queuePoll.add(1, { result, ...tags });
-  if (status === 'BUSY') {
-    queueBusy.add(1, { api: 'poll', ...tags });
-    queueBusyLatency.add(res.timings.duration, { api: 'poll', ...tags });
-  }
+  if (status === 'BUSY') recordBusy(res, body, 'poll', tags);
   return { status, pollAfterMs, retryAfterMs };
 }
 

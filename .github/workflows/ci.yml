@@ -159,7 +159,20 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # Next.js 빌드 캐시. 소스가 같으면 다시 쓰고, 바뀌면 lock 파일이 같은 가장 최근 캐시에서 이어 받는다.
+      - uses: actions/cache@v4
+        if: steps.changes.outputs.run == 'true'
+        with:
+          path: frontend/.next/cache
+          key: nextjs-${{ hashFiles('frontend/package-lock.json') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/next.config.ts', 'frontend/tsconfig.json') }}
+          restore-keys: nextjs-${{ hashFiles('frontend/package-lock.json') }}-
       - run: npm ci
         if: steps.changes.outputs.run == 'true'
+      # 화면 로직 검사(드롭 구매 복구, 환불, 좌석 상태). 파일 하나라도 실패하면 멈춘다.
+      - name: Frontend tests
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          set -e
+          for t in tests/*.cjs; do echo "::group::$t"; node "$t"; echo "::endgroup::"; done
       - run: npm run build
         if: steps.changes.outputs.run == 'true'

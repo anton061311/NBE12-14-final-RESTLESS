@@ -17,6 +17,7 @@
 | [drop.md](drop.md) | 드롭 등록·조회, 입장 제어, 재고 점유 | 이태호 |
 | [fanmeeting.md](fanmeeting.md) | 팬미팅 생성, 응모, 추첨 결과, 팬미팅 주문 | 홍승연 |
 | [auction.md](auction.md) | 경매, 입찰, 실시간 스트림, 크레딧 | 천종원 |
+| [notification.md](notification.md) | 알림함, 안 읽은 개수, 읽음 처리 | 천종원 |
 | [common.md](common.md) | (나뉨) 예전 링크 안내용. `auth.md`, `payment.md`, 이 문서의 공통 규칙으로 옮김 | - |
 
 ## 공통 규칙
@@ -53,6 +54,7 @@
    | 지원하지 않는 Content-Type | 415 | `UNSUPPORTED_MEDIA_TYPE` | |
    | 요청 횟수 한도 초과 ([한도](#요청-횟수-제한), `Retry-After` 초) | 429 | `TOO_MANY_REQUESTS` | |
    | 드롭 대기열 동시 처리 상한 초과 ([drop.md](drop.md#대기열-동시-처리-상한), `Retry-After` 초) | 503 | `DROP_QUEUE_BUSY` | |
+   | 경매 실시간 연결 수 상한 초과 ([auction.md](auction.md#실시간-스트림-sse), `Retry-After` 초) | 503 | `AUCTION_STREAM_BUSY` | |
    | 그 밖의 예외 | 500 | `INTERNAL_ERROR` | (로그에 스택과 traceId) |
 
 4. 오류 코드는 `도메인_상황` 대문자 스네이크 케이스로 쓴다. 정상 거절(품절, 이미 받음)은 409 또는 422, 서버 오류는 5xx로 구분한다.
@@ -76,12 +78,25 @@
 | POST | `/api/auth/refresh` | IP | 1분에 30회 |
 | POST | `/api/drops/{dropId}/queue/entries` | 로그인 사용자 ID | 10초에 5회 |
 | GET, HEAD | `/api/drops/{dropId}/queue/me` | 로그인 사용자 ID | 1초에 5회 |
+| POST | `/api/performances/{performanceId}/queue` | 로그인 사용자 ID + 회차 ID | 10초에 5회 |
 
 Spring MVC가 같은 상태 조회 handler에 연결하는 HEAD는 GET과 동일한 사용자 counter를 소모한다.
-첫 요청부터 고정 길이의 창을 센다. 규칙별로 분리하며 사용자 한도는 dropId와 무관하게 합산한다.
+첫 요청부터 고정 길이의 창을 센다. 드롭 진입과 티켓팅 진입은 독립 카운터다. 드롭 한도는 dropId와 무관하게 사용자별로 합산하고, 티켓팅 진입은 사용자와 회차별로 센다.
 IP는 `request.getRemoteAddr()` 기준이며 `X-Forwarded-For`를 사용하지 않는다.
-429로 거절된 상태 조회는 heartbeat를 갱신하지 않는다. 위 5개 외의 경로는 제한하지 않는다.
+429로 거절된 상태 조회는 heartbeat를 갱신하지 않는다. 위 경로 외에는 제한하지 않는다.
 `restless.ratelimit.enabled=false`면 제한을 끈다. perf 프로필과 일반 테스트에서는 끈다.
+
+### 도메인별 동시 처리 상한
+
+[ADR-0011](../../decisions/0011-domain-concurrency-limit.md). 기본은 꺼짐이며 `restless.concurrency.enabled=true`로 켠다.
+
+| 상황 | 상태 | code | details |
+|---|---|---|---|
+| 도메인 동시 처리 상한 초과 | 503 | `SERVER_BUSY` | |
+
+503 응답의 `Retry-After`는 1초다. 거절된 요청은 컨트롤러에 닿지 않아 아무 상태도 바꾸지 않는다.
+대상은 `/api/drops`, `/api/fan-meetings`, `/api/performances`, `/api/ticket-reservations`, `/api/tickets`, `/api/auctions`로 시작하는 경로다.
+`/api/auctions/{auctionId}/stream`은 대상이 아니다.
 
 ## 전체 엔드포인트
 
@@ -150,7 +165,12 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 | 경매 | GET | `/api/auctions/{auctionId}/stream` | 로그인 | 구현 | [auction.md](auction.md) |
 | 경매 | GET | `/api/me/bids` | 로그인 | 구현 | [auction.md](auction.md) |
 | 크레딧 | GET | `/api/me/wallet` | 로그인 | 구현 | [auction.md](auction.md) |
-| 크레딧 | POST | `/api/me/wallet/grants` | 로그인 | 구현 (prod 제외) | [auction.md](auction.md) |
+| 크레딧 | GET | `/api/me/credit-charges` | 로그인 | 구현 | [auction.md](auction.md#구매-내역과-환불) |
+| 크레딧 | POST | `/api/me/credit-withdrawals` | ORGANIZER, ADMIN | 구현 | [auction.md](auction.md#모의-출금) |
+| 알림 | GET | `/api/me/notifications` | 로그인 | 구현 | [notification.md](notification.md) |
+| 알림 | GET | `/api/me/notifications/unread-count` | 로그인 | 구현 | [notification.md](notification.md) |
+| 알림 | POST | `/api/me/notifications/{notificationId}/read` | 로그인 | 구현 | [notification.md](notification.md) |
+| 알림 | POST | `/api/me/notifications/read-all` | 로그인 | 구현 | [notification.md](notification.md) |
 | 티켓팅 | POST | `/api/ticket-reservations/{reservationId}/cancellations` | 로그인 | 미구현 | [ticketing.md](ticketing.md) |
 | 티켓팅 | GET | `/api/ticket-reservations/{reservationId}/cancellations` | 로그인 | 미구현 | [ticketing.md](ticketing.md) |
 | 드롭 | GET | `/api/admin/drops` | ADMIN | 미구현 (v1 범위 밖) | [drop.md](drop.md) |

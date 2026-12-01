@@ -41,6 +41,7 @@ const subMetrics = [
   'drop_eval_latency{api:enter}', 'drop_unexpected_error{api:enter}',
   'drop_queue_busy{api:enter}', 'drop_queue_busy{api:poll,phase:measure}',
   'drop_queue_busy_latency{api:enter}', 'drop_queue_busy_latency{api:poll}',
+  'drop_server_busy{api:enter}', 'drop_server_busy{api:poll,phase:measure}',
   ...PHASES.flatMap((p) => [`drop_eval_latency{api:poll,phase:${p}}`, `drop_unexpected_error{api:poll,phase:${p}}`,
     `drop_queue_poll{phase:${p}}`]),
   'drop_queue_poll{result:waiting,phase:measure}', 'drop_queue_poll{result:timeout,phase:measure}',
@@ -97,7 +98,7 @@ export default function () {
     // 대기자는 계정 순서대로 핫 SKU에 나뉜다. 입장 순번은 SKU마다 따로 센다.
     const variantId = variantFor(n);
     let entered = enterQueue(user, variantId, { phase: phaseAt(scenarioStart) });
-    // 503 DROP_QUEUE_BUSY는 오류가 아니라 Retry-After 뒤 다시 진입한다.
+    // 503 DROP_QUEUE_BUSY와 SERVER_BUSY는 오류가 아니라 Retry-After 뒤 다시 진입한다.
     while (entered.status === 'BUSY') {
       const wait = nextWaitSeconds(entered, POLL_S);
       if (Date.now() + wait * 1000 > end) break;
@@ -153,6 +154,8 @@ export function handleSummary(data) {
       + `poll in measure ${m('drop_queue_busy{api:poll,phase:measure}').count || 0}`,
     latencyLine('busy enter (503 only)', m('drop_queue_busy_latency{api:enter}')),
     latencyLine('busy poll (503 only)', m('drop_queue_busy_latency{api:poll}')),
+    `  server busy (503 SERVER_BUSY from the concurrency limit, retried after Retry-After): enter ${m('drop_server_busy{api:enter}').count || 0}, `
+      + `poll in measure ${m('drop_server_busy{api:poll,phase:measure}').count || 0}`,
   ];
   const out = summarize(data, {
     headline: `drop ${DROP_ID} queue polling, waiters ${WAITERS}, poll every ${POLL_S}s unless the server sends pollAfterMs`,

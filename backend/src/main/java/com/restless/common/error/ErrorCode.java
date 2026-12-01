@@ -20,6 +20,8 @@ public enum ErrorCode {
     FILE_SIZE_EXCEEDED(HttpStatus.CONTENT_TOO_LARGE, "파일 크기가 너무 큽니다."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다."),
+    // ADR-0011 도메인별 동시 처리 상한
+    SERVER_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // 인증, 회원
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
@@ -28,6 +30,7 @@ public enum ErrorCode {
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     MEMBER_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "비밀번호가 올바르지 않습니다."),
     MEMBER_HAS_ACTIVE_PARTICIPATION(HttpStatus.CONFLICT, "진행 중인 주문이나 참여가 있어 탈퇴할 수 없습니다."),
+    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
 
     // 티켓팅
     SEAT_UNAVAILABLE(HttpStatus.CONFLICT, "선점할 수 없는 좌석이 포함되어 있습니다."),
@@ -39,6 +42,8 @@ public enum ErrorCode {
     RESERVATION_CANNOT_CHECKOUT(HttpStatus.CONFLICT, "결제를 시작할 수 없는 예약입니다."),
     RESERVATION_CANNOT_CANCEL(HttpStatus.CONFLICT, "결제 전 선점 예약만 취소할 수 있습니다."),
     SEAT_LOCK_TIMEOUT(HttpStatus.CONFLICT, "좌석 처리 경합이 발생했습니다. 같은 요청 키로 재시도해 주세요."),
+    TICKET_SCHEDULE_CHANGE_CLOSED(HttpStatus.CONFLICT, "예매가 시작되었거나 선점 이력이 있어 일정을 변경할 수 없습니다."),
+    CONCERT_DELETE_CONFLICT(HttpStatus.CONFLICT, "연결된 데이터가 있어 삭제할 수 없습니다."),
 
     // 경매, 크레딧
     AUCTION_NOT_FOUND(HttpStatus.NOT_FOUND, "경매를 찾을 수 없습니다."),
@@ -52,6 +57,7 @@ public enum ErrorCode {
     BID_AMOUNT_TOO_LOW(HttpStatus.CONFLICT, "최소 입찰 가능 금액보다 낮습니다."),
     IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 요청 키로 다른 요청을 보냈습니다."),
     CREDIT_INSUFFICIENT(HttpStatus.CONFLICT, "사용 가능한 크레딧이 부족합니다."),
+    AUCTION_STREAM_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "실시간 연결이 몰려 연결하지 못했습니다. 잠시 후 다시 연결해 주세요."),
 
     // 결제
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
@@ -89,7 +95,13 @@ public enum ErrorCode {
     FAN_MEETING_NOT_EDITABLE(HttpStatus.CONFLICT, "오픈 전 행사만 수정하거나 취소할 수 있습니다."),
 
     // 드롭 대기열 과부하 (#390)
-    DROP_QUEUE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "대기열 요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    DROP_QUEUE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "대기열 요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+
+    // 티켓팅 예매 오픈 대기열 (ADR-0010 실험). restless.ticketing.queue.enabled=true일 때만 나온다.
+    TICKET_QUEUE_ADMISSION_REQUIRED(HttpStatus.FORBIDDEN, "입장권이 필요합니다. 대기열에 들어와 주세요."),
+    TICKET_QUEUE_TOO_MANY_WAITING(HttpStatus.CONFLICT, "다른 창에서 이미 대기 중입니다. 기존 대기 화면을 이용해 주세요."),
+    TICKET_QUEUE_TICKET_INVALID(HttpStatus.BAD_REQUEST, "대기표가 올바르지 않습니다. 대기열에 다시 들어와 주세요."),
+    TICKET_QUEUE_REENTRY_REQUIRED(HttpStatus.CONFLICT, "입장 가능 시간이 지났습니다. 대기열에 다시 들어와 주세요.");
 
     private final HttpStatus httpStatus;
     private final String message;

@@ -48,6 +48,34 @@
 | A-07 | SSE 연결 끊김, 전송 실패 | 입찰·확보는 그대로, 로그와 `auction.stream.failure{stage}`. 테스트: `AuctionStreamTest.연결이_끊겨도_입찰과_확보는_그대로다_INV_AU_09` |
 | A-08 | 입찰·종료 커밋 후 서버 종료로 실시간 전송 유실 | 클라이언트가 재접속할 때 상세 API로 최신 상태를 받는다. 보정 작업 없음 |
 
+## 대상 장애 (Credit)
+
+충전과 환불은 공통 결제를 쓴다. 낙찰 대금, 출금, 소멸은 PG를 부르지 않는다. 상세는 [transactions.md](../domains/auction/transactions.md) TX-AU-4, 6~9.
+
+| ID | 장애 | 상태 |
+|---|---|---|
+| C-01 | 충전 승인 뒤 지급 실패 | 결제가 확정되지 않고 재확인 작업이 한 번만 지급. 테스트: `CreditChargeFailureTest` |
+| C-02 | 환불 차감 내역 저장 실패 | 환불이 시작되지 않고 PG도 부르지 않는다. 테스트: `CreditRefundRecoveryTest.차감_내역_저장이_실패하면_환불이_시작되지_않고_PG도_부르지_않는다` |
+| C-03 | 환불 PG 결과 불명확 | 차감한 채 두고 재확인 작업이 완료나 거절로 확정. 테스트: `CreditChargeRefundTest.PG_응답_불명확이면_차감과_PENDING을_유지하고_재확인_거절은_복구한다`, `CreditRefundRecoveryTest.결과를_모르던_환불을_재확인_작업이_완료로_확정한다` |
+| C-04 | PG 취소 성공 뒤 완료 반영 실패 | 202, 차감 유지. 재확인 작업이 완료한다. 테스트: `CreditRefundRecoveryTest.PG_취소_뒤_완료_반영이_실패하면_차감을_유지하고_재확인_작업이_완료한다` |
+| C-05 | PG 거절 뒤 복구 내역 저장 실패 | 거절 반영이 함께 롤백되고 재확인 작업이 한 번만 복구. 테스트: `CreditRefundRecoveryTest.거절_반영에서_복구_내역_저장이_실패하면_함께_롤백되고_재확인_작업이_한_번만_복구한다` |
+| C-06 | 환불 상태 불일치 (대상 없음, 다른 상태) | 로그 `CREDIT_CHARGE_REFUND_STATE_MISMATCH`와 `payment.result.handler.failure{stage=credit_charge}`. 운영 확인 대상 |
+| C-07 | 판매자 지급 실패 | 낙찰과 함께 롤백, 다음 주기에 다시 종료 (A-05와 같음) |
+| C-08 | 모의 출금 내역 저장 실패, 같은 키 재전송 | 함께 롤백. 같은 키는 한 번만 차감. 테스트: `CreditWithdrawalFailureTest`, `CreditWithdrawalApiTest` |
+| C-09 | 탈퇴 소멸 실패 | 탈퇴와 토큰 폐기까지 롤백. 테스트: `CreditForfeitFailureTest` |
+| C-10 | 탈퇴 확인과 커밋 사이에 시작된 충전이 탈퇴 뒤 승인 | 지급되지만 회원이 쓸 수 없다. 자동 처리 없음, 운영 확인 대상 |
+
+## 대상 장애 (Notification)
+
+알림 실패는 입찰, 낙찰, 환불을 되돌리지 않는다. 자동 재시도는 없다 ([ADR-0013](../decisions/0013-notification.md)).
+
+| ID | 장애 | 상태 |
+|---|---|---|
+| N-01 | 저장 실패 | 로그(알림 키)와 `notification.failure{stage=save}`. 테스트: `AuctionNotificationFailureTest`, `CreditRefundNotificationEventTest` |
+| N-02 | 대기열 초과 | 버리고 로그와 `notification.failure{stage=rejected}`. 테스트: `NotificationDispatcherTest` |
+| N-03 | 커밋 직후 서버 종료 | 유실. 정상 종료는 최대 10초 기다린다. 낙찰·판매·유찰·환불은 누락 확인 쿼리로 찾는다. 추월은 찾을 수 없다 |
+| N-04 | 정리 작업 실패 | `notification.failure{stage=cleanup}`. 다음 날 다시 실행 |
+
 ## 미완료 결제 재확인 작업 (#46)
 
 결제 모듈이 미완료 결제를 조회하고 [ADR-0003](../decisions/0003-payment-module-boundary.md)의 동기 Handler로 도메인을 함께 확정한다.
@@ -161,6 +189,13 @@ TX2가 PG 호출 전에 커밋한 승인 시작 기록이 있어서, 미완료 �
 티켓팅의 [불명확 5분 운영 확인](../domains/ticketing/transactions.md#9-불명확-결과의-운영-확인-전환-decided-2026-11-12)을 위해
 UNKNOWN 나이를 제공한다. **운영 확인 등록 여부 저장, 중복 없는 알림 및 실제 알림 채널은 이번 구현에 포함하지 않는다.**
 운영 확인이 필요해도 결제와 자원을 시간만으로 해제하지 않으며 재확인을 계속한다.
+
+### 드롭 복구 로그
+
+- 입장 gate가 누락되면 복구 시도를 WARN `event=drop.queue.gate.repair_started`로 기록한다. 재시도 뒤에도 누락이면 ERROR `event=drop.queue.gate.repair_unresolved`를 남긴다. 같은 `variantId`의 판매 상태, 유효 입장 수와 대기 인원을 확인한다.
+- 드롭 승인 결과가 처음 UNKNOWN으로 바뀌면 WARN `event=drop.payment.approval_transition`을 남긴다. UNKNOWN 해소와 오래된 PROCESSING 재확인 결과는 commit된 상태 변경을 INFO로 기록한다. `paymentId`, `from`, `to`로 조회한다. CANCEL_PENDING은 보상 취소 대기 상태다. 이후의 취소 결과는 같은 paymentId로 조회하며, PG 취소 거절은 ERROR `Payment cancellation rejected`에 기록된다.
+- 최초 승인 반영 rollback은 `Payment result transaction rolled back`, 재확인 반영 실패는 `Payment reconciliation failed stage=apply`로 조회한다. 동일 상태 재조회에는 전이 로그가 없다. 만료 worker 실패는 `Drop expiry failed`와 `reservationId`로 추적한다.
+- 로그 회귀 검증은 backend에서 `./gradlew test --tests '*DropQueueAdmissionJobTest' --tests '*DropReservationExpiryJobTest' --tests '*DropApprovalRollbackRecoveryIntegrationTest' --tests '*PaymentReconciliationTest'`로 실행한다.
 
 ## PG 설정
 

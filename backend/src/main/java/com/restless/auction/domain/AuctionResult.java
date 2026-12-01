@@ -34,14 +34,21 @@ public class AuctionResult implements Persistable<Long> {
 
     private Long winningBidId;
 
+    private Long sellerCreditedAmount;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     private Instant finalizedAt;
 
     @Transient
     private boolean isNew;
 
-    public static AuctionResult sold(Long auctionId, Long winningBidId, Instant now) {
-        return create(auctionId, AuctionResultType.SOLD, Objects.requireNonNull(winningBidId), now);
+    public static AuctionResult sold(Long auctionId, Long winningBidId, long sellerCreditedAmount, Instant now) {
+        if (sellerCreditedAmount <= 0) {
+            throw new IllegalArgumentException("sellerCreditedAmount must be positive");
+        }
+        AuctionResult result = create(auctionId, AuctionResultType.SOLD, Objects.requireNonNull(winningBidId), now);
+        result.sellerCreditedAmount = sellerCreditedAmount;
+        return result;
     }
 
     public static AuctionResult unsold(Long auctionId, Instant now) {

@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/drop/api/`, `backend/src/main/java/com/restless/drop/application/dto/`, `backend/src/test/java/com/restless/drop/acceptance/`
 >
-> 마지막 확인: 2026-11-24 (#390 대기열 응답의 선택 필드 `pollAfterMs`, 동시 처리 상한 초과 503 `DROP_QUEUE_BUSY`. 기존 필드와 오류 코드는 그대로다. 이전: 2026-11-22 (#330 재고 버킷 분할. D1 등록과 D2 트랜잭션 문장, D2 품절 판정의 뜻을 고쳤다. 요청, 응답, 오류 코드는 그대로다. 2026-11-20 #285 상태 표기 갱신, 대기열 경로의 429를 #278 `application.yml`, `QueueRateLimitIntegrationTest`와 대조. 2026-11-19 #253 SKU별 입장 제어 정책의 계약 반영. D4는 #254 SKU별 입장 제어 구현과 대조했다. 나머지는 2026-11-14 기준: #92 등록 검증과 판매 상태, #41 탈퇴 제한, #97 탈퇴 동의, #105 검색과 정렬, #109 주문 상세 결제 대상)
+> 마지막 확인: 2026-11-30 (#660 대기와 입장 허가가 재고 x 배수(prod, perf 1.2)를 넘은 SKU의 새 진입을 409 `DROP_SOLD_OUT`으로 거절. 오류 코드와 본문 형식은 그대로다). 이전: 2026-11-28 (#551 입장 허가 작업에 드롭 단위 초당 입장 상한 추가. 입장 허가 수만 줄고 요청, 응답, 오류 코드는 그대로다). 이전: 2026-11-26 (#481 판매 중 SKU가 모두 품절인 드롭의 진입은 필터가 바로 409 `DROP_SOLD_OUT`. 오류 코드와 본문 형식은 그대로다. #477 동시 처리 상한 503을 인증과 사용자별 요청 횟수 제한보다 먼저 판정. 오류 코드와 본문 형식은 그대로다). 이전: 2026-11-25 (#446 호출 순서에 경로와 결제 준비, 승인 요청 구분 추가. 입장 허가 기한과 예약 결제 기한 구분. D2 트랜잭션 문장을 TX1 코드 순서와 맞춤. 요청, 응답, 오류 코드는 그대로다. #438 주최자 오픈 시각 제한. #423 진입 503의 `Retry-After` 기본값 3초에서 5초. 필드와 오류 코드는 그대로다). 이전: 2026-11-24 (#390 대기열 응답의 선택 필드 `pollAfterMs`, 동시 처리 상한 초과 503 `DROP_QUEUE_BUSY`. 기존 필드와 오류 코드는 그대로다. 이전: 2026-11-22 (#330 재고 버킷 분할. D1 등록과 D2 트랜잭션 문장, D2 품절 판정의 뜻을 고쳤다. 요청, 응답, 오류 코드는 그대로다. 2026-11-20 #285 상태 표기 갱신, 대기열 경로의 429를 #278 `application.yml`, `QueueRateLimitIntegrationTest`와 대조. 2026-11-19 #253 SKU별 입장 제어 정책의 계약 반영. D4는 #254 SKU별 입장 제어 구현과 대조했다. 나머지는 2026-11-14 기준: #92 등록 검증과 판매 상태, #41 탈퇴 제한, #97 탈퇴 동의, #105 검색과 정렬, #109 주문 상세 결제 대상)
 
 - 상태: v1 IMPLEMENTED (2026-11-13 합의). 수용 테스트(`backend/src/test/java/com/restless/drop/acceptance/`)가 이 계약을 기준으로 판정한다.
 - Base URL: `/api` ([ADR-0002](../../decisions/0002-common-conventions.md)). 오류는 공통 형식 `{code, message, details, traceId, timestamp}` ([common.md](common.md)).
@@ -13,13 +13,17 @@
 
 | 단계 | API |
 |---|---|
-| D1 상품 등록·조회 | 운영자 등록·게시, 사용자 목록·상세 |
+| D1 상품 등록·조회 | 운영자 등록·게시, 주최자 등록·게시·목록 (#429), 사용자 목록·상세 |
 | D2 재고 점유 + 주문 생성 | 재고 점유 생성·조회 |
 | D3 결제 연결 | 재고 점유 취소, 결제는 공통 결제 API(`payableType = DROP`, `payableId = reservationId`) |
 | D4 입장 제어 | SKU별 입장 신청, 내 입장 상태 |
 | 탈퇴 제한 (#41) | 회원 탈퇴(`POST /api/me/withdraw`)를 막는 드롭 조건 |
 
-호출 순서: 상품 상세 → (배송, 결제 페이지) → **결제하기 = 선택한 SKU의 입장 신청** → 대기 상태 반복 조회 → 입장 허가 → 재고 점유 + 주문 생성 → `POST /api/payments` → 토스 결제창 → `POST /api/payments/confirm` → 결과 조회
+호출 순서: 상품 상세(SKU, 배송지 확인) → **결제하기 = 선택한 SKU의 입장 신청** (`POST .../queue/entries`) → 대기 상태 반복 조회 (`GET .../queue/me`) → 입장 허가 (서버 작업) → 재고 점유 + 주문 생성 (`POST .../reservations`, 화면이 자동 요청) → 결제 준비 (`POST /api/payments`, 화면이 이어서 요청) → 상세 화면의 토스 결제창에서 결제수단 선택과 인증 → 승인 요청 (`POST /api/payments/confirm`, 승인 시작 커밋 뒤 PG 승인) → 결과 조회
+
+- 사용자가 누르는 버튼은 `결제하기` 하나다. 배송지와 재고 점유의 `Idempotency-Key`는 입장 신청 전에 화면이 만들어 보관하고, 입장 허가 뒤 그대로 보낸다.
+- 결제 준비는 결제 시도(`READY`)만 만든다. 예약, 주문, 재고는 승인 요청의 승인 시작부터 바뀐다 ([transactions.md](../../domains/drop/transactions.md) 구매 흐름과 트랜잭션).
+- 기한은 둘이다. 입장 허가 기한 `admittedUntil`(D4)은 재고 점유 요청까지, 예약 결제 기한 `expiresAt`(D2)은 승인 시작까지의 기한이다. 서로 더해지지 않는다.
 
 ## D1. 상품 등록·조회
 
@@ -43,11 +47,37 @@
 - `opensAt`이 과거여도 등록할 수 있다 (게시하면 바로 판매 시작). 등록 직후 상태는 항상 `DRAFT`다.
 - 각 SKU의 재고는 `total = available = totalQuantity`, `reserved = 0`, `sold = 0`으로 시작한다. 서버는 이 재고를 `min(설정 K, totalQuantity)`개의 재고 버킷으로 나눠 저장한다. SKU 수량은 버킷 합이다 ([ADR-0005](../../decisions/0005-drop-inventory-buckets.md)).
 - 검증 400 `INVALID_REQUEST`: 필수값, `opensAt < closesAt`, `closesAt > 서버 시각`(이미 끝난 판매 기간 금지. 시작 시각은 지나도 됨), SKU 1개 이상, `skuCode` 중복 없음, `priceAmount >= 1`(0원 주문은 결제 준비가 `FREE_ORDER`로 거절하므로 등록에서 막는다, #92), `totalQuantity >= 1`.
-- 없는 `concertId` 404 `NOT_FOUND`. 로그인 안 함 401, ADMIN 아님 403.
+- 없는 `concertId`이거나 비공개(공개 전) 공연이면 404 `NOT_FOUND`. 드롭은 공개된 공연에만 연결한다([주최자 정책](../../domains/ticketing/organizer-policy.md)). 로그인 안 함 401, ADMIN 아님 403.
 
 ### `POST /api/admin/drops/{dropId}/publish` (ADMIN)
 
 - DRAFT → SCHEDULED. 200 `{ "dropId": 1, "status": "SCHEDULED" }`. DRAFT가 아니면 409 `DROP_INVALID_STATE`.
+
+### 주최자 드롭 API (ORGANIZER, ADMIN, #429)
+
+| Method | Endpoint | 기능 |
+|---|---|---|
+| POST | `/api/organizer/drops` | 드롭 등록. 요청, 응답, 검증은 `POST /api/admin/drops`와 같다 |
+| POST | `/api/organizer/drops/{dropId}/publish` | 게시. 응답과 상태 규칙은 관리자 게시와 같다 |
+| GET | `/api/organizer/drops` | 관리할 수 있는 드롭 목록 |
+| DELETE | `/api/organizer/drops/{dropId}` | 드롭 삭제 (#430) |
+
+- 주최자 등록의 `opensAt`은 KST 정각이고 08:00부터 22:00까지만 된다 (#438). 분, 초, 그보다 작은 단위가 0이 아니거나 범위를 벗어나면 400 `INVALID_REQUEST`다. 관리자 등록에는 적용하지 않는다.
+- 주최자는 본인 공연에만 드롭을 등록한다. 관리자는 모든 공연에 등록한다. 드롭의 주최자는 등록 요청자가 아니라 공연의 주최자다.
+- 다른 주최자의 공연과 없는 공연은 모두 404 `NOT_FOUND`다. 다른 주최자의 드롭 게시도 404다. 다른 주최자의 상품이 있는지 알려 주지 않는다.
+- `POST /api/admin/drops`로 등록한 드롭은 주최자가 없다. 관리자만 관리하고 주최자 목록에도 나오지 않는다.
+- 목록: 주최자는 본인 드롭, 관리자는 전체 드롭을 등록 최신순(`createdAt`, `dropId` 내림차순)으로 받는다. 게시 전 드롭도 포함한다. 페이지는 없다.
+- 200 `{ "items": [ { "dropId", "concertId", "organizerId", "title", "status", "opensAt", "closesAt", "createdAt" } ] }`. 주최자가 없는 드롭의 `organizerId`는 `null`이다.
+- 로그인 안 함 401, ORGANIZER나 ADMIN이 아니면 403, 탈퇴한 회원은 404 `MEMBER_NOT_FOUND`.
+
+#### 삭제 (#430)
+
+- 200 `{ "dropId": 1, "status": "CANCELLED" }`. 판매 중이어도 삭제할 수 있다. 이미 삭제한 드롭은 409 `DROP_INVALID_STATE`, 다른 주최자의 드롭은 404다.
+- 삭제하면 목록, 상세, 새 재고 점유에서 빠진다. 삭제 뒤 결제 승인을 시작하는 요청은 거절되어 돈이 나가지 않는다.
+- 결제를 마친 구매는 삭제 즉시 환불하지 않는다. 매일 00:30(KST) 배치가 손님 환불과 같은 경로로 전액 환불한다. 마감은 없고 대상이 없을 때까지 돈다.
+- 배치는 그날 00:30(KST) 전에 삭제된 드롭만 처리한다. 그 뒤에 삭제한 드롭은 다음 날 00:30에 처리한다 (#435).
+- 회원이 직접 요청한 환불은 이 배치와 상관없이 즉시 처리한다. 결제는 시간 제한 없이 언제든 할 수 있다.
+- 삭제 직전에 승인이 이미 시작된 결제는 승인될 수 있다. 그 구매도 다음 배치에서 환불한다. 결과가 불명확한 결제는 확정된 뒤 환불한다.
 
 ### `GET /api/drops` (공개)
 
@@ -82,7 +112,7 @@
 
 - 수량 필드는 없다. 주문 하나 = SKU 한 종류, 수량 1 (INV-04).
 - 판매 가능 = 게시됨(`SCHEDULED` 또는 `OPEN`)이고 `opensAt <= 서버 시각 < closesAt`. `OPEN` 전환은 판정에 영향이 없다. `CLOSED`·`CANCELLED`는 시각과 관계없이 판매하지 않는다 (#92).
-- 하나의 트랜잭션: 판매 기간과 상태 확인 → 구매 슬롯 점유(INV-05) → 공통 주문(PENDING_PAYMENT, 금액 = 서버 가격, 배송지 스냅샷) 생성 → 재고 점유(RESERVED, 기한 = 지금 + TTL) 저장 → 그 SKU의 재고 버킷 하나에서 조건부 차감(`available - 1`, `reserved + 1`). 재고 점유가 주문을 NOT NULL FK로 가리켜서 주문을 먼저 만든다. 재고 차감은 재고 락을 짧게 쥐려고 마지막에 하고, 재고가 없거나 락 대기 중 판매가 끝나면 앞의 쓰기가 모두 롤백된다 (#322). 서버는 잠기지 않은 버킷을 고르고, 점유가 가져간 버킷을 기록한다 (#330).
+- 하나의 트랜잭션: 같은 키의 기존 결과 확인(INV-07) → 판매 기간과 상태 확인 → 구매 슬롯 잠금과 활성 거래 확인(INV-05) → 입장 제어 사용 시 그 SKU의 유효한 입장 허가 확인(INV-06) → 공통 주문(PENDING_PAYMENT, 금액 = 서버 가격, 배송지 스냅샷) 생성 → 재고 점유(RESERVED, 기한 = 지금 + TTL) 저장 → 입장 허가 소비(CONSUMED)와 구매 슬롯 점유 → 그 SKU의 재고 버킷 하나에서 조건부 차감(`available - 1`, `reserved + 1`). 재고 점유가 주문을 NOT NULL FK로 가리켜서 주문을 먼저 만든다. 재고 차감은 재고 락을 짧게 쥐려고 마지막에 하고, 재고가 없거나 락 대기 중 판매가 끝나면 앞의 쓰기가 모두 롤백된다 (#322). 서버는 잠기지 않은 버킷을 고르고, 점유가 가져간 버킷을 기록한다 (#330).
 - 201
 ```json
 { "reservationId": 5, "orderId": 7, "status": "RESERVED", "amount": 39000, "expiresAt": "..." }
@@ -95,7 +125,7 @@
   - 409 `DROP_ACTIVE_PURCHASE_EXISTS`: 같은 회원이 같은 드롭에서 진행 중인 거래가 있음 (INV-05)
   - 403 `DROP_ADMISSION_REQUIRED`: 입장 제어 사용 시 유효한 입장 허가 없음 (D4, INV-06). 종료된 입장 허가, 요청 `variantId`와 다른 SKU의 입장 허가도 같은 오류로 거절한다 (2026-11-19 결정. 정상 화면에서는 생기지 않는 요청을 막는 방어 검사다)
   - 400 `INVALID_REQUEST`: 키·배송지 검증
-- TTL 설정 `restless.drop.reservation.ttl` (기본 5분).
+- TTL 설정 `restless.drop.reservation.ttl` (기본 5분). 응답의 `expiresAt`이 예약 결제 기한이다. 승인 시작 트랜잭션이 예약 행을 잠근 뒤 읽은 서버 시각이 이 시각 전이어야 하고, 지나면 만료 작업이 재고를 반환한다. 입장 허가 기한(`admittedUntil`)과는 별개다.
 - 입장 제어 사용 여부 설정 `restless.drop.queue.required` (기본 `true`). `false`면 입장 허가 없이 재고 점유한다. 트래픽 실험 EXP-02(입장 제어 켬/끔 비교)와 D2 수용 테스트가 쓴다.
 
 ### `GET /api/drops/{dropId}/reservations/{reservationId}` (본인)
@@ -104,7 +134,8 @@
 
 ## D3. 결제 연결
 
-- 결제 준비: `POST /api/payments` `{ "payableType": "DROP", "payableId": <reservationId> }` ([common.md](common.md)).
+- 결제 준비: `POST /api/payments` `{ "payableType": "DROP", "payableId": <reservationId> }` ([payment.md](payment.md#결제-준비)). 재고 점유가 RESERVED일 때만 된다. 결제 시도 `READY`를 만들 뿐 재고 점유, 주문, 재고를 바꾸지 않고 PG를 부르지 않는다.
+- 승인 요청: 토스 인증 뒤 `POST /api/payments/confirm` ([payment.md](payment.md#결제-승인)). 승인 시작(재고 점유 CONFIRMING, 주문 PAYMENT_CONFIRMING, 결제 PROCESSING)을 먼저 커밋하고 트랜잭션 밖에서 토스 승인 API를 부른다. 서버 시각이 재고 점유의 `expiresAt`과 같거나 지났으면 승인 시작을 거절한다. 기한 뒤면 결제 모듈이 `PAYMENT_WINDOW_EXPIRED`로, 정확히 같은 시각이면 드롭이 409 `PAYMENT_NOT_PAYABLE`(`details.reason = "DROP_NOT_PAYABLE"`)로 거절한다. 두 경우 모두 PG를 부르지 않고 결제 시도는 FAILED, 재고 점유는 RESERVED로 남아 만료 작업이 반환한다. 화면은 둘을 같은 결제 기한 경과로 안내한다.
 - 주문 상세 `GET /api/orders/{orderId}`의 `payable`과 `payableExpiresAt`은 드롭이 알려 준다. 결제 대상은 그 주문의 재고 점유이고, 기한은 점유 만료 시각이다 (`DropOrderPayableResolver`, #109).
 - 드롭 `PaymentResultHandler`는 [transactions.md](../../domains/drop/transactions.md) TX2~TX5와 [policy.md](../../domains/drop/policy.md) 8·10절을 따른다 (재결제 허용, 환불 종류별 재고 처리). 환불 요청은 받아들인다(전액 환불 지원).
 - 결제창에 보이는 주문명은 드롭 제목이다. 100자를 넘으면 100자로 자른다. 금액은 주문 스냅샷 금액이다.
@@ -121,7 +152,7 @@
 
 ### 현재 구매 불가
 
-SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`와 무관). 신규 진입을 거절하고 입장 허가로 전이하지 않으며 기존 `WAITING`과 미사용 `ADMITTED`를 종료한다. 재고가 반환되면 판매 기간 안에서 새 진입을 다시 받는다. 종료된 입장 순번과 입장 허가는 복구하지 않는다. 화면은 "현재 구매 불가"로 안내하고 최종 매진이라고 단정하지 않는다. 드롭 상세의 `soldOut`도 같은 뜻이다.
+SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`와 무관). 신규 진입을 거절하고 입장 허가로 전이하지 않으며 기존 `WAITING`과 미사용 `ADMITTED`를 종료한다. `available > 0`이어도 그 SKU의 `WAITING + 미사용 유효 ADMITTED`가 `available x 배수`를 넘으면 신규 진입만 같은 409로 거절한다([대기 수요 진입 마감](#대기-수요-진입-마감), #660). 기존 대기와 입장 허가는 그대로다. 재고가 반환되면 판매 기간 안에서 새 진입을 다시 받는다. 종료된 입장 순번과 입장 허가는 복구하지 않는다. 화면은 "현재 구매 불가"로 안내하고 최종 매진이라고 단정하지 않는다. 드롭 상세의 `soldOut`도 같은 뜻이다.
 
 ### `POST /api/drops/{dropId}/queue/entries` (회원)
 
@@ -135,10 +166,11 @@ SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`�
 - 오류:
   - 400 `INVALID_REQUEST`: `variantId` 없음
   - 404 `NOT_FOUND`: 그 드롭 소속이 아닌 SKU, 없는 SKU
-  - 409 `DROP_SOLD_OUT`: 그 SKU의 `available = 0`(현재 구매 불가). 기존 코드를 재사용하고 메시지는 "현재 구매 불가"다. 행을 만들지 않는다.
+  - 409 `DROP_SOLD_OUT`: 그 SKU의 `available = 0`(현재 구매 불가). 기존 코드를 재사용하고 메시지는 "현재 구매 불가"다. 행을 만들지 않는다. 판매 중 SKU가 모두 품절인 드롭은 필터가 먼저 409로 끝낸다 ([품절 드롭 즉시 거절](#품절-드롭-즉시-거절)).
+  - 409 `DROP_SOLD_OUT`: 그 SKU의 대기와 입장 허가가 이미 재고 x 배수를 넘음 (#660). 같은 코드와 메시지다. 행을 만들지 않는다. 판매 중 SKU가 모두 품절이거나 이 상태인 드롭은 필터가 먼저 409로 끝낸다 ([대기 수요 진입 마감](#대기-수요-진입-마감)).
   - 429 `TOO_MANY_REQUESTS`: 같은 회원이 10초에 5회를 넘겨 진입 요청 ([요청 횟수 제한](common.md#요청-횟수-제한))
-  - 503 `DROP_QUEUE_BUSY`: 이 서버가 동시에 처리하는 진입 요청이 상한을 넘음 ([동시 처리 상한](#대기열-동시-처리-상한)). 행을 만들지 않는다. 같은 요청을 `Retry-After` 뒤 다시 보내도 안전하다.
-- 같은 회원이 같은 드롭에서 다른 SKU로 진입하면 201과 함께 새 SKU의 새 `WAITING`(새 입장 순번)을 만들고 기존 SKU의 대기를 뺀다. 기존 대기가 `ADMITTED`여도 같다. 새 SKU가 `available = 0`이면 409 `DROP_SOLD_OUT`이고 기존 대기는 그대로다. 같은 SKU로 다시 진입하면 기존 대기를 돌려준다.
+  - 503 `DROP_QUEUE_BUSY`: 이 서버가 동시에 처리하는 진입 요청이 상한을 넘음 ([동시 처리 상한](#대기열-동시-처리-상한)). 401, 429보다 먼저 판정한다. 행을 만들지 않는다. 같은 요청을 `Retry-After` 뒤 다시 보내도 안전하다.
+- 같은 회원이 같은 드롭에서 다른 SKU로 진입하면 201과 함께 새 SKU의 새 `WAITING`(새 입장 순번)을 만들고 기존 SKU의 대기를 뺀다. 기존 대기가 `ADMITTED`여도 같다. 새 SKU가 `available = 0`이거나 진입 마감이면 409 `DROP_SOLD_OUT`이고 기존 대기는 그대로다. 같은 SKU로 다시 진입하면 기존 대기를 돌려준다. 단 그 SKU가 진입 마감이면 이미 대기 중인 회원의 재진입도 409다. 대기 행은 그대로이고 상태 조회가 계속 `WAITING`을 돌려준다.
 - 페이지를 나가면 마지막 유효 조회 후 30~40초 사이에 이탈로 본다. 별도 해제 API는 없다.
 
 ### `GET /api/drops/{dropId}/queue/me` (회원)
@@ -151,7 +183,7 @@ SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`�
 - 대기 기록이 없거나 최신 기록이 CLOSED(이탈, 판매 종료)면 404. EXPIRED, CONSUMED, UNAVAILABLE은 200으로 그대로 보여 준다.
 - 이 요청은 어떤 경우에도 즉시 응답한다. 입장이 재개될 때까지 요청을 붙잡지 않는다.
 - 같은 회원이 1초에 5회를 넘겨 조회하면 429 `TOO_MANY_REQUESTS`다. 429로 거절된 조회는 heartbeat를 갱신하지 않는다 ([요청 횟수 제한](common.md#요청-횟수-제한)).
-- 이 서버가 동시에 처리하는 상태 조회가 상한을 넘으면 503 `DROP_QUEUE_BUSY`다. 503으로 거절된 조회도 heartbeat를 갱신하지 않는다 ([동시 처리 상한](#대기열-동시-처리-상한)).
+- 이 서버가 동시에 처리하는 상태 조회가 상한을 넘으면 503 `DROP_QUEUE_BUSY`다. 401, 429보다 먼저 판정한다. 503으로 거절된 조회도 heartbeat를 갱신하지 않는다 ([동시 처리 상한](#대기열-동시-처리-상한)).
 - `available = 0`이 되어도 `WAITING`이 곧바로 `UNAVAILABLE`로 바뀌는 것은 아니다. 입장 허가 작업이 관찰한 뒤 바뀐다. 그 사이는 입장 허가 작업 한 번의 주기 안이며, 그동안에도 입장 허가 없이는 점유할 수 없다.
 
 ### 조회 간격 (`pollAfterMs`)
@@ -175,9 +207,38 @@ SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`�
 2026-11-24 사용자 위임 결정이다 (#390). 서버 한 대가 동시에 처리하는 대기열 진입과 상태 조회의 수에 상한을 둔다. 넘으면 기다리지 않고 바로 503을 준다. 클라이언트가 이미 포기한 요청에 스레드와 DB 커넥션을 쓰지 않게 하려는 것이다.
 
 - 응답: 503 `DROP_QUEUE_BUSY`와 `Retry-After`(초) 헤더. 오류 본문은 공통 형식이다.
-- 대상은 `POST .../queue/entries`와 `GET`, `HEAD .../queue/me`뿐이다. 재고 점유(TX1), 결제 준비와 승인, 결제 확정은 거절하지 않는다. 사용자별 요청 횟수 제한(429)은 그대로이고 먼저 적용한다.
+- 대상은 `POST .../queue/entries`와 `GET`, `HEAD .../queue/me`뿐이다. 재고 점유(TX1), 결제 준비와 승인, 결제 확정은 거절하지 않는다.
+- 판정 순서 (2026-11-26 사용자 결정, #477): 동시 처리 상한이 인증(401)과 사용자별 요청 횟수 제한(429)보다 먼저다. 상한 판정은 Spring Security 앞 서블릿 필터에서 한다. 거절 한 건이 인증, MVC, 공통 예외 처리를 지나며 쓰던 CPU를 없애려는 것이다. 판매 첫 20초에 진입 거절이 앱 CPU의 35~43%를 썼다 (#466). 그래서 토큰이 없거나 사용자 한도를 넘긴 요청도 허용치가 없으면 503이다. 503으로 거절된 요청은 사용자 한도 횟수에 들어가지 않는다. 허용치를 얻은 요청에는 401과 429가 전처럼 적용되고, 어떻게 끝나든 허용치를 돌려준다.
+- 이전 순서(#390)는 429가 먼저였다. 계약대로 `Retry-After`를 지키는 클라이언트는 어느 순서에서도 429를 받지 않는다.
+
+### 대기 수요 진입 마감
+
+2026-11-30 사용자 승인이다 (#660). 재고를 받을 수 없는 사람이 대기 행을 만들고 나중에 `UNAVAILABLE`로 닫히는 일을 줄인다. 통합 부하 c13에서 대기 행을 만든 2,600명 중 1,600명이 그렇게 닫혔다.
+
+- 조건: 판매 중 SKU의 `WAITING`(이탈 기준 안) + 미사용 유효 `ADMITTED` 수가 `available x 배수`를 넘으면 그 SKU의 새 진입은 409 `DROP_SOLD_OUT`이다. 배수는 `restless.drop.queue.entry-demand-ratio`이고 prod와 perf 프로필에서 1.2다. 설정 기본값은 0(끔)이라 다른 프로필과 테스트는 이전 동작이다. 1을 넘는 몫은 허가 만료나 결제 실패로 돌아온 재고를 받을 사람이다. 0이면 끈다. 0 또는 1 이상만 받는다.
+- 판단은 서버마다 메모리 표시로 한다. 표시는 유효 시간(`sold-out-cache-ttl`, 기본 1초)마다 진입이나 필터 요청 한 건이 드롭의 SKU별 재고 합, 대기 수, 유효 허가 수를 한 문장으로 다시 읽어 만든다. 그 사이 이 서버가 만든 대기는 더해 센다. 다른 서버의 진입은 다음 재확인 때 보이므로 유효 시간 동안 배수보다 조금 더 들어올 수 있다.
+- 거절 위치: 판매 중 SKU가 모두 마감이거나 품절인 드롭은 [품절 드롭 즉시 거절](#품절-드롭-즉시-거절)과 같은 필터에서, 같은 판정 순서로 409를 준다. SKU 하나만 마감이면 컨트롤러가 트랜잭션 전에 메모리만 보고 409를 주고, 표시가 오래됐으면 진입 트랜잭션이 재고를 읽은 뒤 판단한다. 어느 경우든 행을 만들지 않는다.
+- 다시 열림: 허가 만료, 결제 실패, 취소, 이탈로 수요가 줄거나 재고가 늘면 다음 재확인부터 진입을 받는다. 최대 지연은 유효 시간과 재확인 시간이다.
+- 재확인이 실패하면 표시를 지우고 진입을 기존 경로로 보낸다 (`drop.queue.demand.recheck.failed`). 표시가 없는 동안(서버 재시작 직후, 재확인 실패 뒤)은 표시가 생길 때까지 진입마다 다시 읽는다. 그 수는 서버당 동시 진입 상한(`entry-max`, 8)이 묶는다.
+- 이미 대기 중인 회원이 같은 SKU로 다시 진입해도 409다. 필터와 컨트롤러가 회원을 보지 않기 때문이다. 그 회원의 대기 행과 상태 조회는 바뀌지 않는다. 화면은 이 SKU로 진입을 보낸 적이 있거나 상태 조회에서 이 SKU의 대기를 본 적이 있을 때만, 409 뒤 상태 조회로 기존 `WAITING`이나 `ADMITTED`를 확인해 그 대기로 이어 간다. 처음 누른 회원은 조회하지 않는다. 판매 중 품절 회원 모두가 조회를 더 부르지 않게 하려는 것이다. 조회가 404면 품절로, 그 밖의 실패면 다시 누르라고 안내한다.
+- 입장 허가 작업, 대기 종료, 재고 점유는 이 표시를 보지 않는다. INV-06, INV-16, INV-17은 그대로다.
+- 메트릭: `drop.queue.demand.rejected`(마감으로 거절), `drop.queue.demand.recheck`, `drop.queue.demand.recheck.failed`. 태그는 없다.
+
+### 품절 드롭 즉시 거절
+
+2026-11-26 사용자 결정이다 (#481). 판매 중 SKU가 모두 `available = 0`인 드롭의 `POST .../queue/entries`는 동시 처리 상한과 같은 필터에서 409 `DROP_SOLD_OUT`으로 끝낸다. 판매 첫 20초에 품절 409가 앱 CPU의 약 27%를 썼다 (E+JFR 측정, 공통 비용 배분 추정).
+
+- 판정 순서: 품절 409, 동시 처리 503, 401, 429, 컨트롤러. 품절 드롭에서는 토큰 없는 요청, 다른 드롭의 SKU, `variantId` 없는 요청도 401, 404, 400 대신 409다. 품절 여부는 상품 상세에서 이미 공개된 정보다.
+- 단위는 드롭이다. SKU 하나만 품절이면 기존처럼 컨트롤러가 그 SKU의 409를 준다. 필터가 요청 본문을 읽지 않게 하려는 것이다.
+- 표시는 서버마다 메모리에 둔다. 진입이 SKU 품절 409를 낼 때 드롭의 판매 중 SKU 재고 합을 DB에서 읽어 0이면 켠다. 유효 시간은 1초(`restless.drop.queue.sold-out-cache-ttl`, 0이면 끔)다. 지나면 요청 한 건만 DB를 다시 읽고, 그동안 나머지는 409를 받는다. 재고가 있으면 표시를 끄고 그 요청은 기존 경로로 간다. 다시 읽다가 실패해도 표시를 끄고 기존 경로로 보낸다.
+- 재고가 돌아온 뒤 새 진입이 409를 받는 시간은 최대 1초와 재확인 시간을 더한 값이다. 이미 대기 중인 회원의 입장은 입장 허가 작업이 정하므로 영향이 없다.
+- 판매 중인 드롭만 표시한다. 판매 종료 시각이 지나면 그 순간부터 필터가 거절하지 않아 기존 경로가 409 `DROP_NOT_ON_SALE`을 준다. 취소와 판매 종료 시각 변경은 재확인 때 반영되므로, 그 뒤 최대 1초와 재확인 시간 동안은 409 `DROP_SOLD_OUT`이 나갈 수 있다.
+- 표시를 켜는 DB 읽기가 실패해도 그 요청은 기존 409를 받는다 (`drop.queue.soldout.mark.failed`).
+- 거절만 한다. 행을 만들지 않고, 허용치를 쓰지 않고, `Retry-After`를 주지 않는다. 재고 점유와 입장 허가는 이 표시를 보지 않는다.
+- 상태 조회(`GET`, `HEAD .../queue/me`)에는 쓰지 않는다.
+- 메트릭: `drop.queue.soldout.fast`(필터 409), `drop.queue.soldout.recheck`(재확인), `drop.queue.soldout.recheck.failed`. 거절도 `http.server.requests`에 진입 경로 패턴으로 남는다.
 - 진입과 조회는 서로 다른 상한을 쓴다. 기본값은 `restless.drop.queue.concurrency.entry-max` 8, `status-max` 30이다. Hikari 풀 20과 Tomcat 스레드 200을 근거로 했고, 풀을 줄이면 같이 줄인다. 상한 값은 재측정으로 다시 정한다.
-- `Retry-After`는 진입 3초(`entry-retry-after-seconds`), 조회 1초(`status-retry-after-seconds`)가 기본이다. 진입은 사용자별 제한이 10초에 5회라서, 계약대로 3초 뒤 재시도하는 클라이언트가 429를 받지 않게 3초로 했다. 재시도 간격 x 제한 횟수가 제한 창보다 짧으면 기동이 실패한다.
+- `Retry-After`는 진입 5초(`entry-retry-after-seconds`), 조회 1초(`status-retry-after-seconds`)가 기본이다. 진입은 2026-11-25에 3초에서 5초로 늘렸다 (#423). 같은 조건 부하 측정에서 진입 오류가 1,694건에서 13건으로 줄었다. 진입은 사용자별 제한이 10초에 5회이고, 5초 x 5회는 25초라 계약대로 재시도하는 클라이언트가 429를 받지 않는다. 재시도 간격 x 제한 횟수가 제한 창보다 짧으면 기동이 실패한다.
 - 503은 서버 상태를 바꾸지 않는다. 진입은 행을 만들지 않고 조회는 heartbeat를 갱신하지 않는다. 같은 요청을 다시 보내도 안전하다.
 - 클라이언트는 `Retry-After` 뒤에 다시 보낸다. 한꺼번에 몰리지 않게 지터를 더한다. 이 응답은 대기를 잃는 오류가 아니다. 이탈 판정 시간 안에 조회가 한 번도 닿지 않으면 대기가 닫힐 수 있다.
 - 메트릭 `drop.queue.busy`(태그 `kind`는 entry, status)가 거절 수를 센다.
@@ -186,10 +247,11 @@ SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`�
 
 - 작업 빈 이름 `dropQueueAdmissionJob`, 메서드 `runOnce()`. 설정 `restless.drop.queue.scheduler.enabled=false`는 주기 실행만 멈추고 빈은 남는다. 한 번 실행에 살아 있는 대기가 있는 SKU마다 `restless.drop.queue.admit-per-run`명까지 대략적인 진입 순서로 ADMITTED로 바꾼다. 정확한 선착순은 보장하지 않는다(처리 속도 우선).
   - SKU마다 `min(max(0, available - 미사용 유효 ADMITTED 수), admit-per-run)`명을 같은 SKU의 입장 순번(`id`)대로 입장시킨다. 같은 SKU를 여러 작업이 동시에 처리해도 입장 허가가 `available`을 넘기지 않는다 (INV-16).
+  - 초당 입장 상한 `restless.drop.queue.admit-rate-per-second`(드롭 하나의 모든 서버 합계, 기본 0은 끔)를 켜면 SKU마다 1초에 `ceil(상한 / 드롭의 SKU 수)`명까지만 입장시킨다 (#551). 대기자는 그만큼 더 오래 `WAITING`으로 남는다. 응답 필드와 오류 코드는 바뀌지 않는다.
   - SKU의 `available = 0`이면 그 SKU는 입장시키지 않고 `WAITING`과 미사용 `ADMITTED`를 종료한다 (INV-17). `reserved` 수량은 보지 않는다. 다른 SKU는 영향이 없다.
   - 재고가 반환돼 `available > 0`이 되면 새로 진입한 사용자부터 같은 SKU의 입장 순번대로 입장시킨다. 종료된 입장 순번과 입장 허가는 복구하지 않는다.
 - 기본값: `heartbeat-timeout` 40초, `admit-per-run` 100명, 입장 허가 작업 주기 1초(`restless.drop.queue.scheduler.fixed-delay-ms`).
-- 입장 허가 유효 시간 `restless.drop.queue.admission-ttl` (기본 5분). 재고 점유에 성공하면 CONSUMED.
+- 입장 허가 유효 시간 `restless.drop.queue.admission-ttl` (기본 5분, 입장 허가 시각부터). 응답의 `admittedUntil`이다. 재고 점유 트랜잭션이 커밋 직전에 읽은 서버 시각이 이 시각 전이어야 하고, 성공하면 CONSUMED. 결제 기한은 재고 점유의 `expiresAt`이 따로 정한다.
 - 입장은 재고를 보장하지 않는다. 입장 후에도 품절이면 409 `DROP_SOLD_OUT`. TX1 조건부 재고 UPDATE가 재고 확보의 최종 검증이다.
 - 입장 허가는 해당 SKU의 재고 점유에만 쓴다. 종료된 입장 허가로는 점유할 수 없다 (403 `DROP_ADMISSION_REQUIRED`).
 - 대기 종료는 이미 성공한 점유를 취소하지 않는다. 결제, 기한, 재결제, 복구는 D3와 policy.md 8절을 그대로 따른다.

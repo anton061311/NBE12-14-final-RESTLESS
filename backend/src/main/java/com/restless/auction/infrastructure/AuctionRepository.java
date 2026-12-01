@@ -21,7 +21,32 @@ public interface AuctionRepository extends JpaRepository<Auction, Long> {
     @Query("select a from Auction a where a.id = :id")
     Optional<Auction> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * 경매 행을 잠그되, 다른 트랜잭션(다른 서버의 스케줄러, 입찰)이 잡고 있으면 기다리지 않고 비어서 돌아온다.
+     * 스케줄러의 시작·종료가 쓴다. 건너뛴 경매는 다음 주기에 다시 본다.
+     */
+    @Query(value = "SELECT * FROM auctions WHERE auction_id = :id FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    Optional<Auction> findByIdForUpdateSkipLocked(@Param("id") Long id);
+
     Page<Auction> findByStatus(AuctionStatus status, Pageable pageable);
+
+    boolean existsBySellerUserIdAndStatusIn(Long sellerUserId, Collection<AuctionStatus> statuses);
+
+    @Query("select a.title from Auction a where a.id = :auctionId")
+    Optional<String> findTitleById(@Param("auctionId") Long auctionId);
+
+    /**
+     * 경매별 revision. 서버가 여러 대일 때 다른 서버가 바꾼 경매를 찾는 데 쓴다 (ADR-0007).
+     * 기본 키 조회이고 잠그지 않는다. 없는 경매(삭제됨)는 결과에 없다.
+     */
+    @Query("select a.id as auctionId, a.revision as revision from Auction a where a.id in :ids")
+    List<AuctionRevision> findRevisions(@Param("ids") Collection<Long> ids);
+
+    interface AuctionRevision {
+        Long getAuctionId();
+
+        long getRevision();
+    }
 
     /** 시작 시각이 지난 예정 경매. 인덱스 (status, starts_at). */
     @Query("select a.id from Auction a where a.status = :status and a.startsAt <= :now order by a.startsAt")

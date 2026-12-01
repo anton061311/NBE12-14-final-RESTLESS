@@ -28,6 +28,19 @@ public class FanMeetingApplicationService {
     private final FanMeetingApplicationRepository applications;
     private final Clock clock;
 
+    /**
+     * 신규 응모 빠른 경로: 내 응모 상태를 읽지 않고 바로 INSERT한다 (transactions.md 3절).
+     * 이미 응모 행이 있으면 (event_id, user_id) 고유 키 위반(1062)으로 이 트랜잭션이 롤백된다.
+     * 그때는 Retrier가 새 트랜잭션에서 {@link #apply}로 다시 판정한다(행사 잠금·시각 확인부터).
+     */
+    @Transactional(timeout = 5)
+    public FanMeetingApplication applyNew(Long userId, Long eventId) {
+        FanMeetingEvent event = lockEventForShare(eventId);
+        Instant now = clock.instant();
+        event.requireApplicationWindow(now);
+        return applications.save(FanMeetingApplication.apply(eventId, userId, now));
+    }
+
     /** 응모 1회 시도 = 트랜잭션 1개. 없으면 INSERT, 취소 상태면 같은 행을 다시 APPLIED로. */
     @Transactional(timeout = 5)
     public FanMeetingApplication apply(Long userId, Long eventId) {

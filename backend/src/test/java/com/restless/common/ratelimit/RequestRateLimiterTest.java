@@ -22,7 +22,7 @@ class RequestRateLimiterTest {
     private RateLimitProperties properties(boolean enabled, long maximumSize, int limit) {
         var rule = new RateLimitProperties.Rule(limit, Duration.ofSeconds(10));
         return new RateLimitProperties(enabled, maximumSize, Duration.ofMinutes(1),
-                rule, rule, rule, rule, rule);
+                rule, rule, rule, rule, rule, rule);
     }
 
     @Test
@@ -84,8 +84,8 @@ class RequestRateLimiterTest {
         assertThatThrownBy(() -> new RateLimitProperties.Rule(1, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new RateLimitProperties(true, 0, Duration.ofMinutes(1),
-                rule, rule, rule, rule, rule)).isInstanceOf(IllegalArgumentException.class);
+                rule, rule, rule, rule, rule, rule)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new RateLimitProperties(true, 3, Duration.ofSeconds(30),
-                rule, rule, rule, rule, rule)).isInstanceOf(IllegalArgumentException.class);
+                rule, rule, rule, rule, rule, rule)).isInstanceOf(IllegalArgumentException.class);
     }
 }

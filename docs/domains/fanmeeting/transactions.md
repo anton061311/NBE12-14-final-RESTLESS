@@ -36,9 +36,17 @@ HTTP 응답·오류 코드는 [API 계약](../../contracts/api/fanmeeting.md)에
 - 가입 시각 `>= first_notice_scheduled_at` → 403 `APPLICATION_NOT_ELIGIBLE`
 - OFF면 검사하지 않는다.
 
-**응모 1회 시도 = 트랜잭션 1개**
+**응모 1회 시도 = 트랜잭션 1개.** 첫 시도는 신규 응모 빠른 경로, 그 뒤는 기존 경로다.
 
 ```text
+첫 시도 (신규 응모 빠른 경로, applyNew)
+Event FOR SHARE
+  status = OPEN, entry_opens_at <= now < entry_closes_at  (아니면 409 APPLICATION_WINDOW_CLOSED)
+INSERT (APPLIED, applied_at = now, updated_at = now)       ← 내 응모 상태를 먼저 읽지 않는다
+  성공 → COMMIT
+  (event_id, user_id) 고유 키 위반(1062) → 이 트랜잭션 전체 롤백 → 기존 경로로 바꾼다(아래 실패 처리)
+
+기존 경로 (apply: 고유 키 충돌 뒤, 또는 다른 이유로 재시도할 때)
 Event FOR SHARE
   status = OPEN, entry_opens_at <= now < entry_closes_at  (아니면 409 APPLICATION_WINDOW_CLOSED)
 SELECT application_id, status FROM fan_meeting_applications
@@ -50,21 +58,29 @@ SELECT application_id, status FROM fan_meeting_applications
 COMMIT
 ```
 
-- 응모·취소의 현재 시각은 Event 잠금을 잡은 **뒤에** 읽는다. 잠금을 기다리는 사이 마감 시각이 지나면, 마감 Worker가 아직 돌지 않았어도 `APPLICATION_WINDOW_CLOSED`다.
+- 응모·취소의 현재 시각은 Event 잠금을 잡은 **뒤에** 읽는다. 잠금을 기다리는 사이 마감 시각이 지나면, 마감 Worker가 아직 돌지 않았어도 `APPLICATION_WINDOW_CLOSED`다. 기존 경로로 바꾼 뒤에도 행사를 다시 잠그고 시각을 **다시** 읽는다. 첫 시도는 마감 전이었어도 충돌 처리 중 마감 시각이 지나면 `APPLICATION_WINDOW_CLOSED`다.
+- **빠른 경로를 두는 이유:** 신규 응모(가장 많은 경우)에서 DB 왕복 하나(내 응모 상태 조회)를 줄여, 커넥션을 잡고 있는 시간을 줄이려는 것이다. 이미 응모했거나 취소 뒤 재응모하는 경우는 실패한 INSERT와 롤백, 새 트랜잭션이 더해져 지금보다 비싸다.
+- 빠른 경로는 없는 행을 잠가 조회하지 않는다(1절 8번 그대로). 중복은 `uk_fan_meeting_applications_event_user`(V20261111_1020)가 막는다.
+- 이 키 이름은 `FanMeetingApplicationRetrier.EVENT_USER_UNIQUE_KEY` 상수로 코드에도 있다. 테이블의 고유 키가 둘이라 1062 번호만으로는 "이미 응모함"을 구분할 수 없어서, 오류 문구의 키 이름으로 구분한다. **마이그레이션에서 키 이름을 바꾸면 이 상수도 같이 바꾼다.** 안 바꾸면 응답(409)은 같지만 이미 응모한 사람의 요청이 재시도 1회(10~50ms 대기)로 처리되어 빠른 경로의 이득이 사라진다.
+- 실패한 INSERT도 AUTO_INCREMENT 번호를 쓰므로 `application_id`에 빈 번호가 생길 수 있다. 추첨은 `application_id` 순서만 쓰고 연속을 가정하지 않는다(순위 키는 `application_id` 값의 HMAC이고, 후보는 `order by a.id`로만 읽는다). 응모 수 집계도 `COUNT`(status = APPLIED)라 번호와 무관하다.
 
-**실패 처리** (트랜잭션 밖의 별도 빈)
+**실패 처리** (트랜잭션 밖의 별도 빈 `FanMeetingApplicationRetrier`)
 
 ```text
-1062 중복 키 / 1213 교착 / 1205 잠금 시간 초과 / 쿼리 시간 초과
+빠른 경로의 (event_id, user_id) 고유 키 위반(1062)
+  → 재시도가 아니라 경로 전환: 횟수에 넣지 않고, 쉬지 않고 기존 경로(새 트랜잭션)로 판정
+그 밖의 1062 / 1213 교착 / 1205 잠금 시간 초과 / 쿼리 시간 초과 (빠른 경로·기존 경로 모두)
   → 그 트랜잭션은 전체 롤백된 상태 (1절 9번)
-  → 새 트랜잭션에서 Application 재조회
+  → 10~50ms 무작위 대기 뒤 기존 경로로 응모 시도를 다시 한다 (Event 잠금·시각 확인·내 응모 재조회부터)
        APPLIED            → 409 ALREADY_APPLIED
-       없음 또는 WITHDRAWN → 응모 시도를 다시 한다 (Event 잠금·시각 확인부터)
-  → 최대 3회 (10~50ms 무작위 대기). 모두 실패하면 503 APPLICATION_BUSY
+       없음 또는 WITHDRAWN → 위 기존 경로 흐름
+  → 최대 3회 (빠른 경로의 이 실패도 1회로 센다). 모두 실패하면 503 APPLICATION_BUSY
 ```
 
+- 같은 회원의 첫 응모가 동시에 여러 건이면 하나만 INSERT에 성공하고 나머지는 고유 키 위반으로 기존 경로로 가서 409 `ALREADY_APPLIED`다. 같은 키 INSERT가 셋 이상 겹치고 먼저 들어간 트랜잭션이 롤백되면 InnoDB가 교착(1213)을 낼 수 있는데, 위 재시도로 처리한다.
+
 - **쿼리 시간 초과도 재시도한다.** 트랜잭션 timeout(5초, 1절 12번)이 MySQL `innodb_lock_wait_timeout`(기본 50초)보다 짧아서, 잠금을 오래 기다리면 1205보다 쿼리 시간 초과(`MySQLTimeoutException`)가 먼저 난다. DB 설정은 팀 공용이라 바꾸지 않는다. 최악이면 5초씩 3회, 약 15초 뒤 503이다. 잠금을 받은 직후 다음 쿼리 전에 5초가 이미 지난 경우(Spring `TransactionTimedOutException`)도 같은 이유로 재시도한다.
-- 재시도는 이전 시도의 결과를 따로 재조회하지 않고 응모 시도를 처음부터 다시 한다. 응모 시도가 Event 잠금·시각 확인 뒤 내 응모를 다시 읽으므로 위 흐름(APPLIED면 409)과 같다.
+- 재시도는 이전 시도의 결과를 따로 재조회하지 않고 기존 경로로 응모 시도를 처음부터 다시 한다. 기존 경로가 Event 잠금·시각 확인 뒤 내 응모를 다시 읽으므로 위 흐름(APPLIED면 409)과 같다.
 - 재시도와 최종 실패는 로그 `FANMEETING_APPLY_RETRY`, `FANMEETING_APPLY_BUSY`에 이유(오류 번호 또는 `QUERY_TIMEOUT`)를 남긴다. 측정(C46)에서 건수를 센다.
 
 - **마감 판정은 커밋 기준.** 커밋돼야 성공 응답. 서버 도착 시각으로 소급하지 않는다. 정확히는 "공유 잠금 안에서 확인한 `now < entry_closes_at`이고, 마감 Worker의 CLOSED 전환보다 먼저 커밋된 응모"다. 시각 확인 뒤 잠금 대기로 커밋이 마감 시각을 조금 넘겨도, 공유 잠금 때문에 마감 Worker가 그 커밋을 기다리므로 성공이고 추첨 후보다.
