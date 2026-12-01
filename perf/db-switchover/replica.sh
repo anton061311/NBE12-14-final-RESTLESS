@@ -6,7 +6,7 @@
 # 복제본은 처음 부팅할 때 docker보다 먼저(cloud-init bootcmd) auto.cnf를 지워 server_uuid를 새로 받고,
 # server_id 2, super_read_only, skip_replica_start로 뜬다. 주 DB와 같은 UUID로 쓰기가 생기는 순간이 없게 하려는 것이다.
 set -uo pipefail
-cd "$(dirname "$0")"; source ./dbsw-lib.sh
+cd "$(dirname "$0")" || exit 1; source ./dbsw-lib.sh
 prime_pub $PRIMARY_ID
 case ${1:-} in
 create)
@@ -18,10 +18,30 @@ create)
   log "ami $AMI requested"
   aws ec2 wait image-available --image-ids $AMI || { sleep 60; aws ec2 wait image-available --image-ids $AMI; } || die "ami not available"
   log "ami $AMI available"
+  # 주 DB의 mysqld-auto.cnf(SET PERSIST 저장값)는 perf.cnf보다 우선한다. 전환을 한 주 DB에는 read_only OFF가 저장돼 있어
+  # 그대로 두면 복제본이 쓰기 가능으로 뜬다(#721). 첫 부팅 때 docker보다 먼저 두 값을 지워 perf.cnf의 읽기 전용이 쓰이게 한다.
   UD=$(cat <<'EOF'
 #cloud-config
 bootcmd:
-  - [ sh, -c, 'if [ ! -f /var/lib/fanq-replica-init ]; then rm -f /var/lib/perf-mysql/auto.cnf; sed -i -e "s/^server_id = 1$/server_id = 2/" /etc/perf-mysql/perf.cnf; grep -q "^super_read_only" /etc/perf-mysql/perf.cnf || printf "read_only = ON\nsuper_read_only = ON\nskip_replica_start = ON\n" >> /etc/perf-mysql/perf.cnf; rm -f /etc/netplan/60-fanq-vip.yaml; touch /var/lib/fanq-replica-init; fi' ]
+  - |
+    if [ ! -f /var/lib/fanq-replica-init ]; then
+      rm -f /var/lib/perf-mysql/auto.cnf
+      sed -i -e "s/^server_id = 1$/server_id = 2/" /etc/perf-mysql/perf.cnf
+      grep -q "^super_read_only" /etc/perf-mysql/perf.cnf || printf "read_only = ON\nsuper_read_only = ON\nskip_replica_start = ON\n" >> /etc/perf-mysql/perf.cnf
+      f=/var/lib/perf-mysql/mysqld-auto.cnf
+      if [ -f "$f" ]; then python3 - "$f" <<'PY'
+    import json, sys
+    p = sys.argv[1]; d = json.load(open(p))
+    for sec in d.values():
+        if isinstance(sec, dict):
+            for k in ("read_only", "super_read_only"):
+                sec.pop(k, None)
+    json.dump(d, open(p, "w"))
+    PY
+      fi
+      rm -f /etc/netplan/60-fanq-vip.yaml
+      touch /var/lib/fanq-replica-init
+    fi
 EOF
 )
   ID=$(aws ec2 run-instances --image-id $AMI --instance-type t3.small --subnet-id $SUBNET --security-group-ids $DB_SG --key-name $KEY_NAME \
@@ -38,9 +58,9 @@ EOF
     log "replica $ID now $TYPE"
   fi
   prime_pub $ID
-  for k in $(seq 1 60); do hssh $ID true 2>/dev/null && break; sleep 5; done
+  for _ in $(seq 1 60); do hssh $ID true 2>/dev/null && break; sleep 5; done
   log "replica ssh ok $(cached_pub $ID)"
-  for k in $(seq 1 60); do rsql $ID "SELECT 1" >/dev/null 2>&1 && break; sleep 3; done
+  for _ in $(seq 1 60); do rsql $ID "SELECT 1" >/dev/null 2>&1 && break; sleep 3; done
   v=$(rsql $ID "SELECT @@server_id, @@server_uuid, @@super_read_only, @@gtid_mode")
   u=$(rsql $PRIMARY_ID "SELECT @@server_uuid")
   log "replica mysql: $v (primary uuid $u)"
@@ -48,13 +68,13 @@ EOF
   # 복원 볼륨 첫 읽기가 느리다(지연 로딩). 데이터 파일을 한 번 다 읽어 미리 데운다
   t=$(ms); hssh $ID 'sudo find /var/lib/perf-mysql -type f -name "*.ibd" -o -type f -name "ibdata1" -o -type f -name "undo_*" | sudo xargs cat > /dev/null'; log "prewarm data files $(( $(ms) - t )) ms"
   point_replica $ID $PRIMARY_IP || die "point replica failed"
-  for k in $(seq 1 30); do [[ $(replica_status $ID) == "ON ON" ]] && break; sleep 2; done
+  for _ in $(seq 1 30); do [[ $(replica_status $ID) == "ON ON" ]] && break; sleep 2; done
   log "replica status $(replica_status $ID)"
   rsql $ID "SELECT RECEIVED_TRANSACTION_SET FROM performance_schema.replication_connection_status" | head -c 300; echo
   echo "$ID $AMI" > ${OUT:-/dev/stdout}
   ;;
 delete)
-  ID=${2:?id}; [[ $ID != $PRIMARY_ID ]] || die "refuse to delete primary"
+  ID=${2:?id}; [[ $ID != "$PRIMARY_ID" ]] || die "refuse to delete primary"
   [[ $(vip_owner_eni) != $(eni_of $ID) ]] || die "replica holds the VIP; switch back first"
   AMI=$(aws ec2 describe-instances --instance-ids $ID --query "Reservations[0].Instances[0].Tags[?Key=='fanq-ami'].Value|[0]" --output text)
   SNAPS=$(aws ec2 describe-images --image-ids $AMI --query 'Images[0].BlockDeviceMappings[].Ebs.SnapshotId' --output text)
