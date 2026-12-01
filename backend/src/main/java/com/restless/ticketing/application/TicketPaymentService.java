@@ -102,6 +102,9 @@ public class TicketPaymentService {
             return ApprovalDecision.reject("TICKET_NOT_PAYABLE");
         }
         boolean sameAttempt = reservation.matchesPaymentAttempt(attempt.paymentId(), attempt.approvalStartedAt());
+        if (reservation.getOrganizerCancelledAt() != null && !(reservation.isPaymentResultPending() && sameAttempt)) {
+            return ApprovalDecision.reject("TICKET_ORGANIZER_CANCELLED");
+        }
         if (reservation.isPaymentResultPending() && !sameAttempt) {
             return ApprovalDecision.reject("TICKET_PAYMENT_ATTEMPT_IN_PROGRESS");
         }
@@ -132,6 +135,10 @@ public class TicketPaymentService {
         if (heldAmount != order.totalAmount()) {
             throw new IllegalStateException("선점 가격 합계와 공통 주문 금액이 다릅니다.");
         }
+        // 취소 전에 수락돼 아직 결과가 미확정인 동일 시도는 최초 기한을 다시 적용하지 않는다.
+        if (reservation.getOrganizerCancelledAt() != null && reservation.isPaymentResultPending() && sameAttempt) {
+            return ApprovalDecision.accept();
+        }
         // 티켓팅 행 잠금과 업무 검증을 마친 기록 시점으로 기한을 판단한다.
         // 뒤이은 주문 잠금 대기로 기한이 지나도 이 트랜잭션이 커밋되면 유효한 시도다.
         Instant now = databaseNow();
@@ -149,6 +156,10 @@ public class TicketPaymentService {
     @Transactional(propagation = Propagation.MANDATORY)
     public ApprovalDecision onApproved(Long reservationId, ApprovedPayment payment) {
         Objects.requireNonNull(payment, "payment");
+        if (reservationId == null || reservationId <= 0) return ApprovalDecision.reject("TICKET_RESERVATION_NOT_FOUND");
+        var owner = reservations.findOwnerById(reservationId).orElse(null);
+        if (owner == null) return ApprovalDecision.reject("TICKET_RESERVATION_NOT_FOUND");
+        concerts.lockPerformanceForPayment(owner.getPerformanceId());
         LockedReservation locked = lockReservation(reservationId).orElse(null);
         if (locked == null) {
             return ApprovalDecision.reject("TICKET_RESERVATION_NOT_FOUND");
@@ -199,8 +210,10 @@ public class TicketPaymentService {
         for (HeldSeat held : lockedSeats) {
             held.hold().confirm();
             held.seat().sell(held.hold().getId());
-            tickets.save(Ticket.issue(reservation.getId(), reservation.getPerformanceId(), held.seat().getId(),
-                    held.hold().getPriceAmount(), issuedAt));
+            Ticket ticket = Ticket.issue(reservation.getId(), reservation.getPerformanceId(), held.seat().getId(),
+                    held.hold().getPriceAmount(), issuedAt);
+            if (reservation.getOrganizerCancelledAt() != null) ticket.cancelForOrganizer(issuedAt);
+            tickets.save(ticket);
         }
         locked.limit().confirm(lockedSeats.size());
         reservation.confirmPayment(payment.paymentId(), payment.approvalStartedAt());
@@ -266,8 +279,10 @@ public class TicketPaymentService {
                 ? OrderStatus.PAID : OrderStatus.REFUND_REVIEW;
         validateConfirmedReservation(locked, lockedSeats, order, expected);
         List<Ticket> issued = tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.getId());
-        if (issued.stream().anyMatch(ticket -> !"ISSUED".equals(ticket.getStatus())
-                || ticket.getUsedAt() != null || ticket.getCancelledAt() != null)) {
+        boolean organizerCancelled = reservation.getOrganizerCancelledAt() != null;
+        if (issued.stream().anyMatch(ticket -> organizerCancelled
+                ? !"CANCELLED".equals(ticket.getStatus()) || ticket.getUsedAt() != null || ticket.getCancelledAt() == null
+                : !"ISSUED".equals(ticket.getStatus()) || ticket.getUsedAt() != null || ticket.getCancelledAt() != null)) {
             return ApprovalDecision.reject("TICKET_NOT_REFUNDABLE");
         }
         long amount = 0;
@@ -280,10 +295,14 @@ public class TicketPaymentService {
         }
         Instant startsAt = descriptions.getFirst().startsAt();
         Instant now = databaseNow();
-        if (!reservation.canRequestRefund(refund.paymentId(), now, startsAt)) {
-            return ApprovalDecision.reject("TICKET_REFUND_DEADLINE_PASSED");
+        if (organizerCancelled) {
+            reservation.requestOrganizerRefund(refund.paymentId());
+        } else {
+            if (!reservation.canRequestRefund(refund.paymentId(), now, startsAt)) {
+                return ApprovalDecision.reject("TICKET_REFUND_DEADLINE_PASSED");
+            }
+            reservation.requestRefund(refund.paymentId(), now, startsAt);
         }
-        reservation.requestRefund(refund.paymentId(), now, startsAt);
         if (order.status() == OrderStatus.REFUND_REVIEW) orders.changeStatus(order.orderId(), OrderStatus.PAID);
         orders.changeStatus(order.orderId(), OrderStatus.REFUND_PENDING);
         return ApprovalDecision.accept();
@@ -361,7 +380,11 @@ public class TicketPaymentService {
         validateConfirmedReservation(locked, lockedSeats, order, order.status());
         List<Ticket> issued = tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.getId());
         Instant now = databaseNow();
-        for (Ticket ticket : issued) ticket.cancelForRefund(now);
+        for (Ticket ticket : issued) {
+            if (reservation.getOrganizerCancelledAt() != null && "CANCELLED".equals(ticket.getStatus())
+                    && ticket.getCancelledAt() != null && ticket.getUsedAt() == null) continue;
+            ticket.cancelForRefund(now);
+        }
         for (HeldSeat held : lockedSeats) held.seat().releaseSold(held.hold().getId());
         locked.limit().refund(lockedSeats.size());
         reservation.completeRefund(refund.paymentId());

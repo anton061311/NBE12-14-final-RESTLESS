@@ -66,6 +66,10 @@ public class OrganizerConcertController {
         return concerts.publish(userId, concertId);
     }
 
+    @PostMapping("/{concertId}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@LoginMember Long userId, @PathVariable Long concertId) { concerts.cancel(userId, concertId); }
+
     @PostMapping("/{concertId}/unpublish")
     public OrganizerConcertInfo unpublish(@LoginMember Long userId, @PathVariable Long concertId) {
         return concerts.unpublish(userId, concertId);

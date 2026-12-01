@@ -10,6 +10,7 @@ import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,6 +23,10 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public class OrganizerPerformanceController {
     private final OrganizerPerformanceService performances;
+
+    @PostMapping("/{performanceId}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@LoginMember Long userId, @PathVariable Long performanceId) { performances.cancel(userId, performanceId); }
 
     @DeleteMapping("/{performanceId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

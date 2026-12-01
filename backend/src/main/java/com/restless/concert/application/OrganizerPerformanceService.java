@@ -47,6 +47,7 @@ public class OrganizerPerformanceService {
     private final ReservationHistory history;
     private final JdbcTemplate jdbc;
     private final PerformanceSeatCreator seatCreator;
+    private final OrganizerCancellation organizerCancellation;
 
     @Transactional(readOnly = true)
     public List<PerformanceSetup> listOwnedSetup(Long actorId, Long concertId) {
@@ -72,6 +73,23 @@ public class OrganizerPerformanceService {
     public record BatchPerformance(Instant startsAt, Instant bookingClosesAt) { }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancel(Long actorId, Long performanceId) {
+        if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        MemberRole role = members.getActive(actorId).getRole();
+        if (role != MemberRole.ORGANIZER && role != MemberRole.ADMIN) throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (performanceId == null || performanceId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        Long concertId = performances.findConcertId(performanceId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        Performance performance = performances.findLockedById(performanceId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (performance.isCancelled()) return;
+        Instant now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+        if (!performance.getStartsAt().isAfter(now)) throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 시작한 회차입니다.");
+        performance.cancel();
+        organizerCancellation.cancelReservations(performanceId, now);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long actorId, Long performanceId) {
         if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.UNAUTHORIZED);
         MemberRole role = members.getActive(actorId).getRole();
@@ -82,8 +100,10 @@ public class OrganizerPerformanceService {
                 .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Performance performance = performances.findLockedById(performanceId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (history.hasSeatHold(performanceId)) throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
-        history.deleteUnreservedSeats(performanceId);
+        boolean hasHistory = history.hasSeatHold(performanceId);
+        if (hasHistory && (!performance.isCancelled() || history.hasBlockingReservation(performanceId)))
+            throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
+        if (!hasHistory) history.deleteUnreservedSeats(performanceId);
         Instant now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         performance.markDeleted(now);
     }
@@ -127,6 +147,7 @@ public class OrganizerPerformanceService {
         }
         Concert concert = concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (concert.isCancelled()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "취소된 공연에는 회차를 추가할 수 없습니다.");
         Instant bookingOpensAt = concert.getBookingOpensAt();
         if (bookingOpensAt == null) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 예매 오픈 시각을 먼저 설정해야 합니다.");
         if (concert.getLayoutId() == null) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연의 공통 배치를 먼저 선택해야 합니다.");

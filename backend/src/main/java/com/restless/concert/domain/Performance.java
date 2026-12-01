@@ -76,6 +76,14 @@ public class Performance {
                 bookingClosesAt, maxTicketsPerUser, status);
     }
 
+    public boolean isCancelled() {
+        return "CANCELLED".equals(status);
+    }
+
+    public void cancel() {
+        status = "CANCELLED";
+    }
+
     public void markDeleted(Instant now) {
         this.deletedAt = Objects.requireNonNull(now);
     }

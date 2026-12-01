@@ -121,6 +121,10 @@ public class Concert {
         }
     }
 
+    public boolean isCancelled() { return "CANCELLED".equals(status); }
+
+    public void cancel() { status = "CANCELLED"; }
+
     public void unpublish() {
         published = false;
     }

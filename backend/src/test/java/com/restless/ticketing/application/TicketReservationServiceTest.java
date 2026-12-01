@@ -169,6 +169,39 @@ class TicketReservationServiceTest {
     }
 
     @Test
+    @DisplayName("회차 취소와 선점이 경합하면 이후 요청은 거절되고 선행 선점에는 취소 표시가 남는다")
+    void cancellationAndReservationRace() throws Exception {
+        jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", fixture.firstUserId());
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var cancellation = executor.submit(() -> { start.await(); organizerPerformances.cancel(fixture.firstUserId(), fixture.performanceId()); return true; });
+            var reservation = executor.submit(() -> {
+                start.await();
+                try { return reserve(fixture.secondUserId(), "cancel-race", List.of(seat(0))); }
+                catch (BusinessException ex) { assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND); return null; }
+            });
+            start.countDown();
+            assertThat(cancellation.get(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var result = reservation.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            if (result != null) assertThat(jdbc.queryForObject("SELECT organizer_cancelled_at IS NOT NULL FROM ticket_reservations WHERE id=?", Boolean.class, result.reservationId())).isTrue();
+            assertError(() -> reserve(fixture.firstUserId(), "after-cancellation", List.of(seat(1))), ErrorCode.NOT_FOUND);
+        } finally {
+            start.countDown(); executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("주최 측에서 취소한 회차는 신규 선점을 받지 않는다")
+    void cancelledPerformanceRejectsNewReservation() {
+        jdbc.update("UPDATE performances SET status='CANCELLED' WHERE id=?", fixture.performanceId());
+        assertError(() -> reserve(fixture.firstUserId(), "cancelled-performance", List.of(seat(0))), ErrorCode.NOT_FOUND);
+        assertThat(count("ticket_reservations")).isZero();
+        assertThat(count("seat_holds")).isZero();
+    }
+
+    @Test
     @DisplayName("서로 다른 사용자가 같은 좌석을 동시에 선점하면 한 명만 소유하고 패자는 전체 롤백된다")
     void concurrentUsersCannotOwnTheSameSeat() throws Exception {
         List<Outcome> results = race(

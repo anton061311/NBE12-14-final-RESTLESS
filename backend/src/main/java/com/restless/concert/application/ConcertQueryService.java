@@ -141,11 +141,18 @@ public class ConcertQueryService {
         return jdbc.query("""
                 SELECT p.layout_id, p.booking_opens_at, p.booking_closes_at, p.max_tickets_per_user
                 FROM performances p JOIN concerts c ON c.id = p.concert_id
-                WHERE p.id = ? AND c.is_published = TRUE AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+                WHERE p.id = ? AND c.is_published = TRUE AND c.deleted_at IS NULL AND p.deleted_at IS NULL AND p.status <> 'CANCELLED'
                 """, (rs, row) -> new BookingPerformance(rs.getLong(1),
                         rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getInt(4)),
                 performanceId).stream().findFirst();
+    }
+
+    /** 진행 중인 결제 확정은 공개·취소 여부와 무관하게 회차 잠금을 먼저 얻는다. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockPerformanceForPayment(Long performanceId) {
+        performanceRepository.findSharedForExistingReservation(performanceId)
+                .orElseThrow(() -> new IllegalStateException("진행 중 결제의 회차가 없습니다."));
     }
 
     /** 선점 트랜잭션이 끝날 때까지 회차 설정 변경을 막는다. */

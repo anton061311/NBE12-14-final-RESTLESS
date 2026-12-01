@@ -14,6 +14,13 @@ import org.springframework.data.repository.query.Param;
 public interface TicketReservationRepository extends JpaRepository<TicketReservation, Long> {
 
     boolean existsByPerformanceId(Long performanceId);
+    @Query(value = "SELECT id FROM ticket_reservations WHERE organizer_cancelled_at <= :cutoff AND status = 'CONFIRMED' AND current_payment_id IS NOT NULL AND id > :after ORDER BY id LIMIT 100", nativeQuery = true)
+    List<Long> findOrganizerRefundCandidates(@Param("cutoff") java.time.Instant cutoff, @Param("after") long after);
+
+
+    @Query(value = "SELECT id FROM ticket_reservations WHERE performance_id = :performanceId AND status IN ('HELD','PAYMENT_PENDING','RECONCILING','CONFIRMED','REFUND_PENDING','REFUND_RECONCILING') ORDER BY user_id, id", nativeQuery = true)
+    List<Long> findIdsForOrganizerCancellation(@Param("performanceId") Long performanceId);
+
     @Query(value = "SELECT COUNT(*) FROM ticket_reservations WHERE performance_id = :performanceId AND status NOT IN ('RELEASED', 'CANCELLED', 'EXPIRED')", nativeQuery = true)
     long countBlockingForDeletion(@Param("performanceId") Long performanceId);
 

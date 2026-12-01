@@ -71,6 +71,11 @@ public class TicketReservation {
     @Column(name = "payment_result_pending", nullable = false)
     private boolean paymentResultPending;
 
+    /** 주최 측 취소 이력. 환불 결과가 확정되기 전에도 보존한다. */
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    @Column(name = "organizer_cancelled_at")
+    private Instant organizerCancelledAt;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -93,6 +98,10 @@ public class TicketReservation {
     public static TicketReservation createHeld(Long userId, Long performanceId, String requestKey,
                                                byte[] holdRequestHash, Instant holdExpiresAt, Instant now) {
         return new TicketReservation(userId, performanceId, requestKey, holdRequestHash, holdExpiresAt, now);
+    }
+
+    public void markOrganizerCancelled(Instant now) {
+        if (organizerCancelledAt == null) organizerCancelledAt = Objects.requireNonNull(now);
     }
 
     public byte[] getHoldRequestHash() {
@@ -189,6 +198,15 @@ public class TicketReservation {
     public void requestRefund(Long paymentId, Instant now, Instant performanceStartsAt) {
         if (!canRequestRefund(paymentId, now, performanceStartsAt)) {
             throw new IllegalStateException("확정된 결제의 환불 요청 기한이 아니거나 환불할 수 없는 예약입니다.");
+        }
+        status = TicketReservationStatus.REFUND_PENDING;
+    }
+
+    public void requestOrganizerRefund(Long paymentId) {
+        if (organizerCancelledAt == null || paymentResultPending || currentPaymentId == null
+                || !currentPaymentId.equals(paymentId)
+                || (status != TicketReservationStatus.CONFIRMED && status != TicketReservationStatus.REFUND_RECONCILING)) {
+            throw new IllegalStateException("주최 측 취소의 확정 결제만 환불할 수 있습니다.");
         }
         status = TicketReservationStatus.REFUND_PENDING;
     }

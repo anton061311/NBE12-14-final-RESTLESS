@@ -48,6 +48,7 @@ public class OrganizerConcertService {
     private final LayoutSeatRepository layoutSeats;
     private final ConcertSectionPriceRepository sectionPrices;
     private final PerformanceSeatReadiness seatReadiness;
+    private final OrganizerCancellation organizerCancellation;
 
     @Transactional(readOnly = true)
     public OrganizerConcertPage listMine(Long actorId, int page, int size) {
@@ -76,15 +77,18 @@ public class OrganizerConcertService {
                 .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (concert.isPublished()) throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
-        var items = performances.findAllLockedByConcertId(concertId);
+        var items = performances.findAllLockedIncludingDeletedByConcertId(concertId);
         for (var performance : items) {
-            if (history.hasBlockingReservation(performance.getId()))
+            if (history.hasBlockingReservation(performance.getId())
+                    || (concert.isEverPublished() && !concert.isCancelled() && history.hasSeatHold(performance.getId())))
                 throw new BusinessException(ErrorCode.CONCERT_DELETE_CONFLICT);
         }
         var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         for (var performance : items) {
-            if (!history.hasSeatHold(performance.getId())) history.deleteUnreservedSeats(performance.getId());
-            performance.markDeleted(now);
+            if (performance.getDeletedAt() == null) {
+                if (!history.hasSeatHold(performance.getId())) history.deleteUnreservedSeats(performance.getId());
+                performance.markDeleted(now);
+            }
         }
         sectionPrices.deleteAll(sectionPrices.findAllByConcertIdOrderBySectionLabelAsc(concertId));
         concert.markDeleted(now);
@@ -112,6 +116,28 @@ public class OrganizerConcertService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancel(Long actorId, Long concertId) {
+        MemberRole role = requireOrganizer(actorId);
+        if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        Concert concert = concerts.findLockedById(concertId)
+                .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (concert.isCancelled()) return;
+        if (concert.isPublished()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연을 먼저 비공개로 전환해야 합니다.");
+        var items = performances.findAllLockedByConcertId(concertId);
+        Instant now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+        if (items.stream().anyMatch(p -> !p.getStartsAt().isAfter(now)))
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 시작한 회차가 있습니다.");
+        for (var performance : items) {
+            if (!performance.isCancelled()) {
+                performance.cancel();
+                organizerCancellation.cancelReservations(performance.getId(), now);
+            }
+        }
+        concert.cancel();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrganizerConcertInfo publish(Long actorId, Long concertId) {
         MemberRole role = requireOrganizer(actorId);
         if (concertId == null || concertId <= 0) throw new BusinessException(ErrorCode.INVALID_REQUEST);
@@ -119,6 +145,7 @@ public class OrganizerConcertService {
                 .filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Venue venue = venues.findById(concert.getVenueId()).orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
+        if (concert.isCancelled()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "취소된 공연은 공개할 수 없습니다.");
         if (concert.isPublished()) return toInfo(concert, venue);
         if (concert.isEverPublished()) {
             var items = performances.findAllLockedByConcertId(concertId);
