@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { countdown, dateTime, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { bidBadge } from "@/lib/orders";
 import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { AuctionDetail, AuctionPage, AuctionStatus, AuctionSummary, MyBidPage } from "@/lib/types";
 import "./auctions.css";
@@ -79,9 +80,7 @@ export default function AuctionsPage() {
                       <span className="fq-au-lot">{String(i + 1).padStart(2, "0")}</span>
                       <Chip seed={bid.auctionId} top="BID" big={String(i + 1).padStart(2, "0")} size={64} still />
                       <div className="fq-au-main">
-                        <span className={`fq-chip ${bid.status === "WON" ? "is-mint" : bid.status === "HIGHEST" ? "is-live" : "is-mute"}`}>
-                          {bid.auctionStatus === "CLOSED" && bid.status === "OUTBID" ? "낙찰 실패" : bid.status === "HIGHEST" ? "최고 입찰" : bid.status === "WON" ? "낙찰" : "추월됨"}
-                        </span>
+                        <span className={`fq-chip ${bidBadge(bid).tone}`}>{bidBadge(bid).label}</span>
                         <h3>{bid.title}</h3>
                         <small>{bid.itemName}</small>
                       </div>

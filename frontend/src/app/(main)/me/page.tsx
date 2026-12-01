@@ -9,8 +9,8 @@ import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { won } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
-import { ORDER_STATUS, checkoutHref, orderTitle } from "@/lib/orders";
-import type { OrderPage, Profile, WalletView } from "@/lib/types";
+import { ORDER_STATUS, activityFeed, bidBadge, checkoutHref, orderTitle } from "@/lib/orders";
+import type { MyBidPage, OrderPage, Profile, WalletView } from "@/lib/types";
 
 export default function MePage() {
   const { profile, ready, setProfile } = useAuth();
@@ -37,7 +37,13 @@ export default function MePage() {
 function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Profile) => void }) {
   const toast = useToast();
   const wallet = useLoad(() => api<WalletView>("/api/me/wallet"));
-  const orders = useLoad(() => api<OrderPage>("/api/me/orders?size=20").then((page) => page.items));
+  // 두 API 모두 최신순이라 각각 앞 3건만 받아 합쳐도 전체 최신 3건이 된다
+  const feed = useLoad(() =>
+    Promise.all([
+      api<OrderPage>("/api/me/orders?size=3").then((page) => page.items),
+      api<MyBidPage>("/api/me/bids?size=3").then((page) => page.items),
+    ]).then(([orders, bids]) => activityFeed(orders, bids).slice(0, 3)),
+  );
   const [form, setForm] = useState({
     nickname: profile.nickname,
     defaultRecipient: profile.defaultRecipient ?? "",
@@ -97,21 +103,35 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
               </Link>
             </div>
             <ul className="fq-list">
-              {orders.data && orders.data.length === 0 ? <li className="fq-muted">아직 주문이 없어요</li> : null}
-              {(orders.data ?? []).slice(0, 3).map((o) => (
-                <li key={o.orderId} className="fq-list-link">
-                  {/* 줄 전체를 누르면 주문 상세(결제, 환불 화면)로 간다 */}
-                  <Link href={checkoutHref({ orderId: o.orderId, kind: o.orderType, title: orderTitle(o), amount: o.totalAmount, back: "/me" })}>
-                    <span className="fq-dot" aria-hidden="true" />
-                    <div>
-                      <b>{orderTitle(o)}</b>
-                      <small className="fq-muted">#{o.orderId}, {won(o.totalAmount)}</small>
-                    </div>
-                    <span className={`fq-chip ${ORDER_STATUS[o.status]?.tone ?? ""}`}>{ORDER_STATUS[o.status]?.label ?? o.status}</span>
-                    <i className="fq-list-go" aria-hidden="true">→</i>
-                  </Link>
-                </li>
-              ))}
+              {feed.data && feed.data.length === 0 ? <li className="fq-muted">아직 주문과 참여 내역이 없어요</li> : null}
+              {(feed.data ?? []).map((a) =>
+                a.kind === "bid" ? (
+                  <li key={`bid-${a.bid.auctionId}`} className="fq-list-link">
+                    <Link href={`/auctions/detail?id=${a.bid.auctionId}`}>
+                      <span className="fq-dot" aria-hidden="true" />
+                      <div>
+                        <b>{a.bid.title}</b>
+                        <small className="fq-muted">라이브 경매, 내 입찰가 {won(a.bid.amount)}</small>
+                      </div>
+                      <span className={`fq-chip ${bidBadge(a.bid).tone}`}>{bidBadge(a.bid).label}</span>
+                      <i className="fq-list-go" aria-hidden="true">→</i>
+                    </Link>
+                  </li>
+                ) : (
+                  <li key={`order-${a.order.orderId}`} className="fq-list-link">
+                    {/* 줄 전체를 누르면 주문 상세(결제, 환불 화면)로 간다 */}
+                    <Link href={checkoutHref({ orderId: a.order.orderId, kind: a.order.orderType, title: orderTitle(a.order), amount: a.order.totalAmount, back: "/me" })}>
+                      <span className="fq-dot" aria-hidden="true" />
+                      <div>
+                        <b>{orderTitle(a.order)}</b>
+                        <small className="fq-muted">#{a.order.orderId}, {won(a.order.totalAmount)}</small>
+                      </div>
+                      <span className={`fq-chip ${ORDER_STATUS[a.order.status]?.tone ?? ""}`}>{ORDER_STATUS[a.order.status]?.label ?? a.order.status}</span>
+                      <i className="fq-list-go" aria-hidden="true">→</i>
+                    </Link>
+                  </li>
+                ),
+              )}
             </ul>
           </section>
 
