@@ -85,6 +85,23 @@ class OrganizerConcertApiTest {
     }
 
     @Test
+    void listsVenuesAndTheirLayoutsForOrganizers() throws Exception {
+        Long first = layoutFor(venueId);
+        Long second = layoutFor(venueId);
+        addSellableSeat(first);
+        entityManager.flush();
+        mockMvc.perform(get("/api/organizer/venues").with(actor(ownerId, "ORGANIZER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].name").value(org.hamcrest.Matchers.hasItem("Hall")))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[0].layoutId").value(org.hamcrest.Matchers.hasItem(first.intValue())))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[1].layoutId").value(org.hamcrest.Matchers.hasItem(second.intValue())))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[0].sellableSeats").value(org.hamcrest.Matchers.hasItem(1)));
+        mockMvc.perform(get("/api/organizer/venues").with(actor(userId, "USER"))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/organizer/venues")).andExpect(status().isUnauthorized());
+    }
+
+
+    @Test
     @DisplayName("주최자의 공연 등록은 로그인한 회원을 소유자로 저장하고 공개 전에는 고객 조회에 노출하지 않는다")
     void createsConcertOwnedByAuthenticatedOrganizer() throws Exception {
         Long selectedLayout = layoutFor(venueId);

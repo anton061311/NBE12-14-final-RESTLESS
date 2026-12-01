@@ -18,6 +18,7 @@
 | GET | `/api/concerts/{concertId}` | 공연 상세 | 구현 |
 | GET | `/api/concerts/{concertId}/performances` | 공연 회차 목록 | 구현 |
 | POST | `/api/organizer/concerts` | 주최자 공연 등록 | 구현 |
+| GET | `/api/organizer/venues` | 주최자용 공연장·배치 목록 | 구현 |
 | POST | `/api/organizer/concerts/{concertId}/unpublish` | 공연 비공개 전환 | 구현 |
 | POST | `/api/organizer/concerts/{concertId}/publish` | 공연과 등록된 전체 회차 공개 | 구현 |
 | GET | `/api/organizer/concerts` | 본인 공연 목록 (페이지 조회) | 구현 |
@@ -122,6 +123,7 @@
 
 `PUT /api/organizer/concerts/{concertId}/section-prices`는 공개 전이며 회차가 없는 본인 공연의 공통 구역별 등급과 가격을 전체 설정한다.
 
+`GET /api/organizer/venues`는 활성 ORGANIZER·ADMIN에게 공연장 ID·이름·주소와 소속 배치 ID·이름·상태·판매 가능 좌석 수를 반환한다. 기존 등록 정책과 같이 상태에 따른 필터는 적용하지 않는다. 좌석 수는 해당 배치의 판매 가능 좌석을 집계하며 공연장 고정 수용 인원은 아니다.
 ```json
 {
   "sections": [
