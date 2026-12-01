@@ -24,7 +24,7 @@ ro_src=$(rsql $SRC "SELECT @@read_only, @@super_read_only"); ro_dst=$(rsql $DST 
 [[ $ro_dst == $'1\t1' ]] || die "DST is not super_read_only: $ro_dst"
 lag=$(rsql $DST "SELECT COUNT(*) FROM performance_schema.replication_applier_status_by_worker WHERE LAST_ERROR_NUMBER<>0")
 [[ $lag == 0 ]] || die "DST applier has errors"
-for id in $SRC $DST; do hssh $id "ip -br addr show $DEV | grep -q ' $VIP/32'" || die "VIP/32 not configured on $id OS (vip.sh prepare, replica.sh create)"; done
+for id in $SRC $DST; do os_vip_ok $id || die "VIP must be /32 only on $id OS, no /20 left (vip.sh prepare, replica.sh create)"; done
 for id in $SRC $DST; do hssh $id true; done   # ssh 연결을 미리 열어 둔다
 log "precheck ok"
 [[ $DRY == --dry-run ]] && { log "dry-run: stop before any change"; exit 0; }

@@ -13,7 +13,7 @@ prepare)
   owner=$(vip_owner_eni)
   if [[ $owner == None || -z $owner ]]; then aws ec2 assign-private-ip-addresses --network-interface-id $ENI --private-ip-addresses $VIP >/dev/null || die "assign failed"; log "assigned $VIP to $ENI"
   else [[ $owner == "$ENI" ]] || die "VIP already on $owner"; fi
-  os_vip_ensure $P && hssh $P "sudo netplan generate && ip -br addr show $DEV && ip route get 10.0.0.1"
+  os_vip_ensure $P || die "VIP/32 setup on primary OS failed"; hssh $P "sudo netplan generate && ip -br addr show $DEV && ip route get 10.0.0.1"
   aws ec2 authorize-security-group-ingress --group-id $DB_SG --ip-permissions "IpProtocol=tcp,FromPort=3306,ToPort=3306,UserIdGroupPairs=[{GroupId=$DB_SG,Description=db-replication}]" >/dev/null 2>&1 && log "sg self 3306 added" || log "sg self 3306 exists or failed"
   [[ -s $REPL_PASS_FILE ]] || { umask 077; python3 -c 'import secrets;print(secrets.token_urlsafe(24))' > $REPL_PASS_FILE; }
   rsql $P "CREATE USER IF NOT EXISTS '$REPL_USER'@'10.0.%' IDENTIFIED BY '$(repl_pass)'; GRANT REPLICATION SLAVE ON *.* TO '$REPL_USER'@'10.0.%';" && log "repl user ready"

@@ -29,8 +29,10 @@ cached_pub() { local v=PUB_${1//-/_}; if [[ -n ${!v:-} ]]; then echo "${!v}"; el
 # rsql <instance-id> <sql>: 그 서버 MySQL에 root로 실행(-N, 탭 구분). 비밀번호는 서버 안에서만 읽는다
 rsql() { local id=$1; shift
   printf '%s\n' "$*" | hssh $id 'P=$(sudo docker inspect perf-mysql --format "{{range .Config.Env}}{{println .}}{{end}}" | sed -n "s/^MYSQL_ROOT_PASSWORD=//p"); sudo docker exec -i -e MYSQL_PWD="$P" perf-mysql mysql -uroot -N --batch'; }
-# os_vip_ensure <instance-id>: OS에 VIP/32가 있게 한다. 예전 /20은 /32로 바꾼다(netplan으로 재부팅 뒤에도 유지)
-os_vip_ensure() { hssh $1 "ip -br addr show $DEV | grep -q ' $VIP/32' || { sudo ip addr del $VIP/20 dev $DEV 2>/dev/null; sudo ip addr add $VIP/32 dev $DEV; }; printf 'network:\n  version: 2\n  ethernets:\n    $DEV:\n      addresses: [$VIP/32]\n' | sudo tee /etc/netplan/60-fanq-vip.yaml >/dev/null && sudo chmod 600 /etc/netplan/60-fanq-vip.yaml && ip -br addr show $DEV | grep -q ' $VIP/32'"; }
+# os_vip_ok <instance-id>: OS에 VIP가 /32로만 있다. /20이 함께 남아 있으면 /32를 쓰는 이유(출발 주소)가 깨지므로 거부한다
+os_vip_ok() { hssh $1 "ip -br addr show $DEV | grep -q ' $VIP/32' && ! ip -br addr show $DEV | grep -q ' $VIP/20'"; }
+# os_vip_ensure <instance-id>: OS에 VIP/32만 있게 한다. 예전 /20은 /32가 이미 있어도 지운다(netplan으로 재부팅 뒤에도 유지)
+os_vip_ensure() { hssh $1 "sudo ip addr del $VIP/20 dev $DEV 2>/dev/null; ip -br addr show $DEV | grep -q ' $VIP/32' || sudo ip addr add $VIP/32 dev $DEV; printf 'network:\n  version: 2\n  ethernets:\n    $DEV:\n      addresses: [$VIP/32]\n' | sudo tee /etc/netplan/60-fanq-vip.yaml >/dev/null && sudo chmod 600 /etc/netplan/60-fanq-vip.yaml" && os_vip_ok $1; }
 repl_pass() { [[ -s $REPL_PASS_FILE ]] || die "no $REPL_PASS_FILE"; cat "$REPL_PASS_FILE"; }
 # point_replica <replica-id> <source-private-ip>: GTID 자동 위치로 복제 시작. 비밀번호는 stdin으로만 넘긴다
 point_replica() { local id=$1 src=$2
