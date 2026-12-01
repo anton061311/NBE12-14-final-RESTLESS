@@ -12,7 +12,8 @@ import { dateTime } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import type { DropManaged, DropManagedPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
-import { firstFieldError, iso, local, toLocal } from "../form-utils";
+import { firstFieldError, iso, local, nextSlot, toLocal } from "../form-utils";
+import { SlotPicker } from "../slot-picker";
 
 export default function AdminDropsPage() {
   return (
@@ -24,7 +25,7 @@ export default function AdminDropsPage() {
 
 type Admin = { dropId: number; status: string };
 
-/** 주최자 오픈 시각은 KST 08~22시 정각만 받는다(백엔드 #438). 다음 정각을 그 범위로 맞춘다 */
+/** 주최자 오픈 시각은 KST 08~22시, 00분이나 30분만 받는다(백엔드 #438, #706). 다음 정각을 그 범위로 맞춘다 */
 const nextOrganizerHour = () => {
   const d = new Date(Date.now() + 60 * 60_000);
   d.setMinutes(0, 0, 0);
@@ -146,7 +147,7 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
     title: "",
     description: "",
     imageUrl: "https://",
-    opensAt: isAdmin ? local(60 * 60_000) : nextOrganizerHour(),
+    opensAt: isAdmin ? nextSlot(60 * 60_000) : nextOrganizerHour(),
     closesAt: local(3 * 86400_000),
   }));
   const [variants, setVariants] = useState([{ skuCode: "M", optionName: "M 사이즈", priceAmount: 69000, totalQuantity: 300 }]);
@@ -200,8 +201,8 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
       <div className="fq-form-2">
         <div className="fq-field">
           <label htmlFor="d-open">판매 시작</label>
-          {isAdmin ? null : <p className="fq-hint">주최자는 08시부터 22시까지 정각만 고를 수 있어요</p>}
-          <input id="d-open" className="fq-input" type="datetime-local" required value={f.opensAt} onChange={(e) => setF({ ...f, opensAt: e.target.value })} />
+          {isAdmin ? null : <p className="fq-hint">주최자는 08시부터 22시까지 고를 수 있어요</p>}
+          <SlotPicker id="d-open" label="판매 시작" required value={f.opensAt} onChange={(v) => setF({ ...f, opensAt: v })} {...(isAdmin ? {} : { from: "08:00", to: "22:00" })} />
         </div>
         <div className="fq-field">
           <label htmlFor="d-close">판매 종료</label>

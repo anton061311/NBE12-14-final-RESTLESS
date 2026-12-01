@@ -12,6 +12,7 @@ import { useLoad } from "@/lib/hooks";
 import type { OrganizerConcert, OrganizerConcertPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
 import { firstFieldError, iso, toLocal } from "../form-utils";
+import { SlotPicker } from "../slot-picker";
 import { concertStage } from "./status";
 
 export default function AdminConcertsPage() {
@@ -108,7 +109,7 @@ function CreateConcert() {
       <div className="fq-field">
         <label htmlFor="c-opens">예매 오픈</label>
         <p className="fq-hint">모든 회차의 예매가 이 시각에 열려요. 비워 두면 상세 화면에서 정해요</p>
-        <input id="c-opens" className="fq-input" type="datetime-local" value={f.bookingOpensAt} onChange={(e) => setF({ ...f, bookingOpensAt: e.target.value })} />
+        <SlotPicker id="c-opens" label="예매 오픈" value={f.bookingOpensAt} onChange={(v) => setF({ ...f, bookingOpensAt: v })} />
       </div>
       {error ? (
         <p className="fq-err" role="alert">

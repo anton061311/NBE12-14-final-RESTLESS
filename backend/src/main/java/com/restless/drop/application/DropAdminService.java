@@ -14,6 +14,7 @@ import com.restless.member.application.MemberService;
 import com.restless.member.domain.MemberRole;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.HashSet;
 import lombok.RequiredArgsConstructor;
@@ -28,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class DropAdminService {
     static final ZoneId ORGANIZER_ZONE = ZoneId.of("Asia/Seoul");
-    static final int FIRST_OPEN_HOUR = 8;
-    static final int LAST_OPEN_HOUR = 22;
+    static final LocalTime FIRST_OPEN_TIME = LocalTime.of(8, 0);
+    static final LocalTime LAST_OPEN_TIME = LocalTime.of(22, 0);
 
     private final DropRepository drops;
     private final DropVariantRepository variants;
@@ -62,14 +63,14 @@ public class DropAdminService {
     }
 
     /**
-     * 주최자 오픈 시각은 KST 정각, 08:00부터 22:00까지만 받는다 (#438). 트래픽이 몰리는 시각을 운영이 예측할 수 있게 한다.
+     * 주최자 오픈 시각은 KST 08:00부터 22:00까지, 00분이나 30분만 받는다 (#438, #706). 트래픽이 몰리는 시각을 운영이 예측할 수 있게 한다.
      * 관리자 등록에는 적용하지 않는다.
      */
     static void requireOrganizerOpenHour(Instant opensAt) {
-        var local = opensAt.atZone(ORGANIZER_ZONE);
-        boolean onTheHour = local.getMinute() == 0 && local.getSecond() == 0 && local.getNano() == 0;
-        if (!onTheHour || local.getHour() < FIRST_OPEN_HOUR || local.getHour() > LAST_OPEN_HOUR) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "오픈 시각은 08시부터 22시까지 정각만 고를 수 있습니다.");
+        var time = opensAt.atZone(ORGANIZER_ZONE).toLocalTime();
+        boolean halfHour = time.getMinute() % 30 == 0 && time.getSecond() == 0 && time.getNano() == 0;
+        if (!halfHour || time.isBefore(FIRST_OPEN_TIME) || time.isAfter(LAST_OPEN_TIME)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "오픈 시각은 08시부터 22시까지 00분이나 30분만 고를 수 있습니다.");
         }
     }
 

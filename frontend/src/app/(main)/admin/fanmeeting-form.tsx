@@ -6,7 +6,8 @@ import { ApiError, api } from "@/lib/api";
 import { burstFrom } from "@/lib/confetti";
 import { won } from "@/lib/format";
 import type { FanMeetingDetail } from "@/lib/types";
-import { fmt, iso, local, toLocal } from "./form-utils";
+import { fmt, iso, local, nextSlot, toLocal } from "./form-utils";
+import { SlotPicker } from "./slot-picker";
 
 export type FmForm = {
   title: string;
@@ -26,7 +27,7 @@ const MEETING_GAP = 48 * 3600_000; // 팬미팅은 응모 마감 48시간 뒤부
 
 export const validFm = (): FmForm => ({
   title: "NOVA 데뷔 3주년 백스테이지 팬미팅",
-  entryOpensAt: local(2 * 86400_000),
+  entryOpensAt: nextSlot(2 * 86400_000),
   firstNoticeScheduledAt: local(3600_000),
   meetingAt: local(5 * 86400_000),
   winnerLimit: 300,
@@ -190,7 +191,7 @@ export function FanMeetingForm({ eventId, initial, onSaved, onCreated }: { event
         <div className="fq-field">
           <label htmlFor="f-entryOpensAt">응모 오픈 시각</label>
           <p className="fq-hint">응모 마감은 오픈 10분 뒤로 자동 계산돼요{closes ? ` → ${fmt(closes)}` : ""}</p>
-          <input {...field("entryOpensAt")} className="fq-input" type="datetime-local" value={f.entryOpensAt} onChange={(e) => set("entryOpensAt", e.target.value)} />
+          <SlotPicker id="f-entryOpensAt" label="응모 오픈" invalid={!!errors.entryOpensAt} describedBy={errors.entryOpensAt ? "f-entryOpensAt-err" : undefined} value={f.entryOpensAt} onChange={(v) => set("entryOpensAt", v)} />
           {err("entryOpensAt")}
         </div>
         <div className="fq-field">

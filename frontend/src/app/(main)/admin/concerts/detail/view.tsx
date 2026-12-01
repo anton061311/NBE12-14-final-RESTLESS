@@ -13,6 +13,7 @@ import { useLoad } from "@/lib/hooks";
 import type { OrganizerConcert, OrganizerLayout, PerformanceInfo, PerformanceSetup, SectionPrice } from "@/lib/types";
 import AdminGate from "../../admin-gate";
 import { firstFieldError, iso, isoToLocal, toLocal } from "../../form-utils";
+import { SlotPicker } from "../../slot-picker";
 import { PRICING_STATUS, concertStage } from "../status";
 
 const errText = (err: unknown) => {
@@ -364,7 +365,7 @@ function BookingOpens({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organi
       </p>
       <div className="fq-field">
         <label htmlFor="cd-opens">예매 오픈 시각</label>
-        <input id="cd-opens" className="fq-input" type="datetime-local" disabled={locked} value={value} onChange={(e) => setValue(e.target.value)} />
+        <SlotPicker id="cd-opens" label="예매 오픈" disabled={locked} value={value} onChange={setValue} />
       </div>
       <p className="fq-hint">
         {locked ? "예매가 이미 열려 바꿀 수 없어요." : "모든 회차의 예매 마감보다 앞이어야 해요. 선점 이력이 있는 회차가 있으면 바꿀 수 없어요."}

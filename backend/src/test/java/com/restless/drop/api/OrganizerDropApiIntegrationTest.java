@@ -127,21 +127,22 @@ class OrganizerDropApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("주최자 오픈 시각은 08시부터 22시까지 정각만 된다. 관리자 등록은 제한하지 않는다 (#438)")
+    @DisplayName("주최자 오픈 시각은 08시부터 22시까지 00분, 30분만 된다. 관리자 등록은 제한하지 않는다 (#438, #706)")
     void organizerOpenHourRule() throws Exception {
         LocalDate tomorrow = LocalDate.now(KST).plusDays(1);
-        for (LocalTime ok : new LocalTime[] {LocalTime.of(8, 0), LocalTime.of(22, 0)}) {
+        for (LocalTime ok : new LocalTime[] {LocalTime.of(8, 0), LocalTime.of(10, 30), LocalTime.of(22, 0)}) {
             mvc.perform(as(post("/api/organizer/drops"), organizerA, "ORGANIZER").contentType(MediaType.APPLICATION_JSON)
                             .content(dropJson(concertA, tomorrow.atTime(ok).atZone(KST).toInstant())))
                     .andExpect(status().isCreated());
         }
-        for (LocalTime bad : new LocalTime[] {LocalTime.of(7, 0), LocalTime.of(23, 0), LocalTime.of(10, 30)}) {
+        for (LocalTime bad : new LocalTime[] {LocalTime.of(7, 30), LocalTime.of(22, 30), LocalTime.of(23, 0),
+                LocalTime.of(10, 15), LocalTime.of(10, 0, 1)}) {
             mvc.perform(as(post("/api/organizer/drops"), organizerA, "ORGANIZER").contentType(MediaType.APPLICATION_JSON)
                             .content(dropJson(concertA, tomorrow.atTime(bad).atZone(KST).toInstant())))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         }
         mvc.perform(as(post("/api/admin/drops"), admin, "ADMIN").contentType(MediaType.APPLICATION_JSON)
-                        .content(dropJson(concertA, tomorrow.atTime(10, 30).atZone(KST).toInstant())))
+                        .content(dropJson(concertA, tomorrow.atTime(3, 15).atZone(KST).toInstant())))
                 .andExpect(status().isCreated());
     }
 
@@ -184,7 +185,7 @@ class OrganizerDropApiIntegrationTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    /** 주최자 오픈 시각은 08~22시 정각이어야 한다 (#438). 내일 10:00 KST로 연다. */
+    /** 주최자 오픈 시각은 08~22시, 00분이나 30분이어야 한다 (#438, #706). 내일 10:00 KST로 연다. */
     private static String dropJson(Long concert) {
         return dropJson(concert, LocalDate.now(KST).plusDays(1).atTime(10, 0).atZone(KST).toInstant());
     }

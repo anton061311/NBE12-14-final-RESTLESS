@@ -6,6 +6,14 @@ export const local = (ms: number) => {
   d.setSeconds(0, 0);
   return toLocal(d.getTime());
 };
+/** 지금부터 ms 뒤 이후의 가장 가까운 00분이나 30분. 오픈 시각 기본값에 쓴다(#706) */
+export const nextSlot = (ms: number) => {
+  const d = new Date(Date.now() + ms);
+  d.setSeconds(0, 0);
+  const add = (30 - (d.getMinutes() % 30)) % 30;
+  d.setMinutes(d.getMinutes() + add);
+  return toLocal(d.getTime());
+};
 export const iso = (v: string) => new Date(v).toISOString();
 export const toLocal = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 /** ISO 문자열을 datetime-local 값으로. 없으면 빈 문자열 */
