@@ -12,7 +12,7 @@
 
 - Outbox/Inbox 테이블, Kafka, Redis, 캐시
 - 실제 Common Payment·PG 연동, 환불 명령, `payment_version`
-- 알림 발송(Push·이메일), 혜택 알림 구독, 기한 임박 알림
+- Push·이메일 발송, 혜택 알림 구독, 기한 임박 알림, 탈락 알림 (알림함 저장은 #683에서 추가)
 - 잔여석 판매(`LEFTOVER`), `leftover_*` 컬럼, `payment_deadline_at` 컬럼
 - 랜덤 오픈 시각, 1차 알림, Schedule API, 설정 잠금
 - 오픈 후 이벤트 취소·환불 정산 (P1, 결제 모듈 일괄 환불 합의 뒤), `EVENT_COMPLETED`, `MANUAL_REVIEW` 자동 전환
@@ -90,7 +90,7 @@ enum에는 v0.8의 전체 값을 선언해도 된다. 전이는 이 폴더에 �
 | 승격 | 빈자리만큼 예비 순번대로. 야간(23:00~09:00 Asia/Seoul) 금지, `now + 60분 <= promotion_closes_at`일 때만 |
 | 승격 마감 기본값 | `meeting_at - 24시간` |
 | 모집 완료 | 보류 0건이고 ① 확정 인원 `>= winner_limit` ② 예비·결제 대기 모두 0 ③ 승격 마감이 지났고 결제 대기 0 중 하나. 남은 예비는 `NOT_NEEDED`. 야간에도 판정한다. `REFUND_PENDING`은 완료를 막지 않는다 |
-| 알림 | 실제 발송 없음. 추첨 최종화·승격 커밋 뒤 `NotificationRequestPort`에 기록만 |
+| 알림 | 알림함에 저장한다 (#683). 당첨, 승격, 기한 만료, 확인 중이던 결제의 확정·실패, 자동 환불 완료. 커밋 뒤에만 저장하고, 실패해도 추첨·결제를 되돌리지 않는다 ([알림 정책](../notification/README.md) 2절) |
 | 개인 정보 | `random_seed`, `lease_token`, 다른 회원 정보는 응답·로그에 내보내지 않는다 |
 
 ## 5. 탈퇴 확인 `hasActiveParticipation(userId)` (`WithdrawalGuard`)

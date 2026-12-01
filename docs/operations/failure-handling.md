@@ -67,14 +67,16 @@
 
 ## 대상 장애 (Notification)
 
-알림 실패는 입찰, 낙찰, 환불을 되돌리지 않는다. 자동 재시도는 없다 ([ADR-0013](../decisions/0013-notification.md)).
+알림 실패는 입찰, 낙찰, 추첨, 결제, 환불을 되돌리지 않는다. 자동 재시도는 없다 ([ADR-0013](../decisions/0013-notification.md)).
 
 | ID | 장애 | 상태 |
 |---|---|---|
 | N-01 | 저장 실패 | 로그(알림 키)와 `notification.failure{stage=save}`. 테스트: `AuctionNotificationFailureTest`, `CreditRefundNotificationEventTest` |
 | N-02 | 대기열 초과 | 버리고 로그와 `notification.failure{stage=rejected}`. 테스트: `NotificationDispatcherTest` |
-| N-03 | 커밋 직후 서버 종료 | 유실. 정상 종료는 최대 10초 기다린다. 낙찰·판매·유찰·환불은 누락 확인 쿼리로 찾는다. 추월은 찾을 수 없다 |
+| N-03 | 커밋 직후 서버 종료 | 유실. 정상 종료는 최대 10초 기다린다. 낙찰·판매·유찰·환불과 팬미팅 당첨·승격·만료·환불은 누락 확인 쿼리로 찾는다. 추월과 확인 중 결제의 결과는 찾을 수 없다 |
 | N-04 | 정리 작업 실패 | `notification.failure{stage=cleanup}`. 다음 날 다시 실행 |
+| N-05 | 여러 명에게 보내는 중 일부 저장 실패 (#683) | 실패한 사람마다 로그와 `notification.failure{stage=save}`. 나머지는 계속 저장 |
+| N-06 | 여러 명에게 보내는 중 서버 종료 (#683) | 10초 안에 못 끝낸 나머지는 유실. 누락 확인 쿼리로 찾는다 |
 
 ## 미완료 결제 재확인 작업 (#46)
 

@@ -421,6 +421,8 @@ class FanMeetingPromotionWorkerTest extends FanMeetingPromotionSupport {
 
         assertThat(reserveStatuses(broken)).containsExactly("WAITING", "WAITING");
         assertThat(output.getAll()).doesNotContain("FANMEETING_NOTIFICATION type=PROMOTION eventId=" + broken + " ");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE target_type='FAN_MEETING' "
+                + "AND target_id=? AND type='FANMEETING_PROMOTED'", Integer.class, broken)).isZero();
         assertThat(reserveStatuses(healthy)).containsExactly("PAYMENT_PENDING");
         assertThat(output.getAll()).contains("FANMEETING_NOTIFICATION type=PROMOTION eventId=" + healthy + " ");
     }

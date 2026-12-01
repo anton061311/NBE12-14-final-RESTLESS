@@ -33,7 +33,7 @@ public class FanMeetingPromotionWorker {
             for (Long eventId : eventIds) {
                 try {
                     List<NotificationRequest> committed = promotion.promote(eventId, promotion.preview(eventId));
-                    committed.forEach(notifications::request);
+                    notifications.request(committed);
                 } catch (RuntimeException e) {
                     log.error("FANMEETING_PROMOTION_FAILED eventId={}", eventId, e);
                     meterRegistry.counter("fanmeeting.worker.failure", "action", "promotion").increment();

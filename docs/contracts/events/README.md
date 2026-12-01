@@ -24,6 +24,9 @@
 | `BidOutbidEvent(auctionId, outbidBidId, userId, currentAmount, occurredAt)` | 입찰 트랜잭션, 이전 최고 입찰자가 있을 때 | 경매 알림 리스너 |
 | `AuctionSettledEvent(auctionId, sellerUserId, winnerUserId, amount, occurredAt)` | 종료 트랜잭션. 유찰이면 낙찰자와 금액이 null | 경매 알림 리스너 |
 | `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 확정 트랜잭션 | 크레딧 알림 리스너 |
+| `FanMeetingOrderResultEvent(result, eventId, orderId, userId, paymentId, occurredAt)` (#683) | 팬미팅 주문 만료·확인 중 결제의 확정·실패·환불 완료 트랜잭션. `result`는 `EXPIRED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `REFUNDED` | 팬미팅 알림 리스너 |
+
+팬미팅 당첨·승격은 이벤트 대신 커밋 뒤 부르는 `NotificationRequestPort`를 쓴다 ([팬미팅 transactions.md](../../domains/fanmeeting/transactions.md) 11절).
 
 알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).
 

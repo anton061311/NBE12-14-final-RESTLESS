@@ -26,8 +26,12 @@ function NotificationsInner() {
   const [actionError, setActionError] = useState<string | null>(null);
   const result = useLoad(() => api<NotificationPage>(`/api/me/notifications?page=${page}&size=20`), [page]);
 
-  const targetHref = (item: NotificationItem) => item.targetType === "AUCTION"
-    ? `/auctions/detail?id=${item.targetId}` : "/me/credits/history";
+  const targetHref = (item: NotificationItem): string | null => {
+    if (item.targetType === "AUCTION") return `/auctions/detail?id=${item.targetId}`;
+    if (item.targetType === "CREDIT_CHARGE") return "/me/credits/history";
+    if (item.targetType === "FAN_MEETING") return `/fan-meetings/result?id=${item.targetId}`;
+    return null;
+  };
   const openItem = (item: NotificationItem) => {
     // 읽음 처리에 실패해도 이동은 한다.
     if (!item.read) {
@@ -35,7 +39,8 @@ function NotificationsInner() {
         .then(() => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED)))
         .catch(() => {});
     }
-    router.push(targetHref(item));
+    const href = targetHref(item);
+    if (href) router.push(href);
   };
   const readAll = async () => {
     setActionError(null);

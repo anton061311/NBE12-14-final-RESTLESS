@@ -16,6 +16,9 @@ import org.springframework.data.repository.query.Param;
 /** 행사 Repository. */
 public interface FanMeetingEventRepository extends JpaRepository<FanMeetingEvent, Long> {
 
+    @Query("select e.title from FanMeetingEvent e where e.id = :id")
+    Optional<String> findTitleById(@Param("id") Long id);
+
     @Query("""
             select e from FanMeetingEvent e
              where e.status <> com.restless.fanmeeting.domain.FanMeetingStatus.CANCELLED

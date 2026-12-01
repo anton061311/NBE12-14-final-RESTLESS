@@ -22,6 +22,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,7 @@ public class FanMeetingPaymentResultHandler implements PaymentResultHandler {
     private final FanMeetingOrderRepository orders;
     private final FanMeetingSelectionRepository selections;
     private final Clock clock;
+    private final ApplicationEventPublisher eventsPublisher;
 
     @Override
     public PayableType type() {
@@ -85,6 +87,7 @@ public class FanMeetingPaymentResultHandler implements PaymentResultHandler {
         }
         FanMeetingOrder order = found.get().order();
         FanMeetingSelection selection = found.get().selection();
+        boolean wasReview = order.getStatus() == FanMeetingOrderStatus.PAYMENT_REVIEW;
         if (order.getStatus() == FanMeetingOrderStatus.PAID && order.isApprovedBy(payment.paymentId())) {
             return ApprovalDecision.accept();
         }
@@ -102,6 +105,11 @@ public class FanMeetingPaymentResultHandler implements PaymentResultHandler {
         }
         order.pay(payment.paymentId(), payment.approvedAt(), now);
         selection.confirm(now);
+        if (wasReview) {
+            eventsPublisher.publishEvent(new FanMeetingOrderResultEvent(
+                    FanMeetingOrderResultEvent.Result.PAYMENT_CONFIRMED, order.getEventId(), order.getId(),
+                    order.getUserId(), payment.paymentId(), now));
+        }
         return ApprovalDecision.accept();
     }
 
@@ -121,9 +129,16 @@ public class FanMeetingPaymentResultHandler implements PaymentResultHandler {
         if (!applies) {
             return;
         }
+        boolean wasReview = order.getStatus() == FanMeetingOrderStatus.PAYMENT_REVIEW;
         Instant now = clock.instant();
         if (order.failAttempt(now)) {
             found.get().selection().expire(now);
+            eventsPublisher.publishEvent(new FanMeetingOrderResultEvent(FanMeetingOrderResultEvent.Result.EXPIRED,
+                    order.getEventId(), order.getId(), order.getUserId(), attempt.paymentId(), now));
+        } else if (wasReview) {
+            eventsPublisher.publishEvent(new FanMeetingOrderResultEvent(
+                    FanMeetingOrderResultEvent.Result.PAYMENT_FAILED, order.getEventId(), order.getId(),
+                    order.getUserId(), attempt.paymentId(), now));
         }
     }
 
@@ -146,9 +161,14 @@ public class FanMeetingPaymentResultHandler implements PaymentResultHandler {
                     orderId, refund.paymentId(), refund.kind());
             return;
         }
-        boolean refunded = lock(orderId)
-                .map(locked -> locked.order().completeRefund(refund.paymentId(), clock.instant()))
-                .orElse(false);
+        Optional<Locked> found = lock(orderId);
+        Instant now = clock.instant();
+        boolean refunded = found.map(locked -> locked.order().completeRefund(refund.paymentId(), now)).orElse(false);
+        if (refunded) {
+            FanMeetingOrder order = found.orElseThrow().order();
+            eventsPublisher.publishEvent(new FanMeetingOrderResultEvent(FanMeetingOrderResultEvent.Result.REFUNDED,
+                    order.getEventId(), order.getId(), order.getUserId(), refund.paymentId(), now));
+        }
         if (!refunded) {
             // 현재 시도가 아니어서 상태를 바꾸지 않고 거절한 승인(이중 결제 등)의 환불. 주문은 그대로 둔다.
             log.info("FANMEETING_COMPENSATION_WITHOUT_STATE_CHANGE orderId={} paymentId={}",

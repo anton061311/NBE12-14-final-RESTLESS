@@ -49,7 +49,7 @@ export type NotificationItem = {
   type: string;
   title: string;
   body: string;
-  targetType: "AUCTION" | "CREDIT_CHARGE";
+  targetType: "AUCTION" | "CREDIT_CHARGE" | "FAN_MEETING" | (string & {});
   targetId: number;
   read: boolean;
   occurredAt: string;

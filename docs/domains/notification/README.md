@@ -1,6 +1,6 @@
 # 알림
 
-> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
+> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
 >
 > 상태: 구현 (2026-11-30, #626)
 
@@ -8,7 +8,15 @@
 
 ## 1. 범위
 
-네 도메인이 함께 쓰는 공통 모듈이다. 이번에는 **경매와 크레딧만** 연결한다. 다른 도메인은 담당자가 나중에 연결한다. 이메일, 푸시, 알림용 SSE, 관심 경매의 시작·마감 알림은 범위 밖이다.
+네 도메인이 함께 쓰는 공통 모듈이다.
+
+| 도메인 | 상태 |
+|---|---|
+| 경매, 크레딧 | 구현 (#626) |
+| 팬미팅 | 구현 (#683) |
+| 티켓팅, 드롭 | 예정 (#684, #685) |
+
+회원이 화면에서 바로 본 결과(결제 완료, 포기)는 알리지 않는다. 결제가 "확인 중"이었다가 나중에 확정·실패한 경우는 알린다. 이메일, 푸시, 알림용 SSE, 관심 경매의 시작·마감, 응모 탈락, 기한 임박 알림은 범위 밖이다.
 
 ## 2. 종류
 
@@ -21,6 +29,22 @@
 | `CREDIT_REFUNDED` | 회원 | 환불 완료 | `REFUNDED:<충전 주문 ID>` | 구매 내역 |
 | `CREDIT_REFUND_REJECTED` | 회원 | 환불 거절, 크레딧 복구 | `REFUND_REJECTED:<충전 주문 ID>:<시도 번호>` | 구매 내역 |
 
+팬미팅 (#683). 모두 팬미팅 결과 화면(`/fan-meetings/result?id=<행사 ID>`)으로 이동한다. `target_type`은 `FAN_MEETING`, `target_id`는 행사 ID다.
+
+| type | 받는 사람 | 사건 | `event_key` |
+|---|---|---|---|
+| `FANMEETING_WON` | 당첨자 | 추첨 최종화. 본문에 결제 기한(KST) | `FANMEETING_WON:<주문 ID>` |
+| `FANMEETING_PROMOTED` | 예비 | 승격. 본문에 결제 기한(KST) | `FANMEETING_PROMOTED:<주문 ID>` |
+| `FANMEETING_EXPIRED` | 당첨자 | 기한 안에 결제하지 않아 당첨 취소 | `FANMEETING_EXPIRED:<주문 ID>` |
+| `FANMEETING_PAYMENT_CONFIRMED` | 당첨자 | 확인 중이던 결제가 확정 | `FANMEETING_PAYMENT_CONFIRMED:<결제 ID>` |
+| `FANMEETING_PAYMENT_FAILED` | 당첨자 | 확인 중이던 결제가 실패, 기한이 남아 다시 결제 가능 | `FANMEETING_PAYMENT_FAILED:<결제 ID>` |
+| `FANMEETING_REFUNDED` | 당첨자 | 늦은 승인·금액 불일치로 확정하지 못한 결제의 자동 환불 완료 | `FANMEETING_REFUNDED:<주문 ID>` |
+
+- 무료 행사의 당첨·승격 본문은 결제 대신 참가 확정을 안내한다.
+- 확인 중이던 결제가 기한이 지난 뒤 실패하면 `FANMEETING_EXPIRED`만 보낸다.
+- 늦은 승인·금액 불일치로 거절한 때는 알리지 않고 환불이 끝났을 때 한 번 알린다.
+- 포기와 주문 상태를 바꾸지 않는 환불(현재 시도가 아닌 승인)은 알리지 않는다.
+
 ## 3. 규칙
 
 | 항목 | 결정 |
@@ -29,7 +53,8 @@
 | 추월 묶기 | 같은 경매의 안 읽은 추월 알림이 있으면 새로 만들지 않고 최신 내용으로 바꾼다. 읽은 뒤의 추월은 새 알림이다. 더 오래된 사건으로 덮어쓰지 않는다. 사건 시각이 같으면 입찰 ID가 큰 쪽이 최신이다 |
 | 읽음 | 알림함에서 항목을 누르거나 "모두 읽음"을 누를 때. 되돌리지 않는다 |
 | 보관 | 생긴 지 90일이 지나면 읽음과 상관없이 지운다. 매일 03:00(KST) |
-| 유실 | 허용한다. 알림 실패가 입찰, 낙찰, 환불을 되돌리지 않는다 |
+| 유실 | 허용한다. 알림 실패가 입찰, 낙찰, 추첨, 결제, 환불을 되돌리지 않는다 |
+| 여러 명에게 보내기 | 한 사건의 받는 사람이 여러 명이면 **대기열에는 작업 하나만** 넣고 그 작업이 한 명씩 차례로 저장한다. 한 명의 저장이 실패해도 다음 사람을 계속 저장하고, 실패한 사람마다 로그와 메트릭을 남긴다. 대기열이 차서 작업을 버리면 받는 사람 수만큼 센다 |
 
 ## 4. 화면
 
@@ -37,8 +62,10 @@
 오른쪽 위 알림 버튼 (안 읽은 개수)
   → 작은 목록 (최근 5개)
       → 항목을 누르면 알림함 페이지
-          → 항목을 누르면 읽음 처리하고 경매 상세 또는 구매 내역으로 이동
+          → 항목을 누르면 읽음 처리하고 대상 화면으로 이동
 ```
+
+모르는 `targetType`은 읽음 처리만 하고 이동하지 않는다.
 
 안 읽은 개수는 **60초마다** 조회한다. 탭이 보일 때만 조회하고, 경매 상세 화면에서는 멈춘다. 처음 조회 시각을 0~60초로 흩어 동시에 몰리지 않게 한다. 로그인하지 않았으면 조회하지 않는다. 예외로 화면에서 알림을 읽은 직후에는 바로 한 번 조회한다.
 
@@ -62,14 +89,14 @@
 
 저장과 읽음은 먼저 **회원별 잠금**(MySQL `GET_LOCK('notification:user:<회원 ID>')`, 최대 10초)을 잡는다. 커밋이나 롤백 뒤에 푼다. 잠금 안에서 잠그지 않는 조회로 같은 `event_key`와 안 읽은 추월이 있는지 보고, 넣거나 PK로 바꾼다. 격리 수준은 READ COMMITTED다.
 
-`INSERT ... ON DUPLICATE KEY UPDATE`는 쓰지 않는다. 보조 UNIQUE에 간격 잠금을 잡아 **서로 다른 회원**의 저장끼리 교착했다 (#626 검토, 회원 8명 동시 저장·읽음 20회에서 13건 실패). "모두 읽음"도 REPEATABLE READ로 되돌리면 교착한다. `UNIQUE`는 마지막 방어다.
+`INSERT ... ON DUPLICATE KEY UPDATE`는 쓰지 않는다. 보조 UNIQUE에 간격 잠금을 잡아 **서로 다른 회원**의 저장끼리 교착했다 (#626 검토, 회원 8명 동시 저장·읽음 20회에서 13건 실패). "모두 읽음"은 대상 ID를 잠금 없이 고른 뒤 PK로만 바꾼다. 회원과 ID 범위 조건으로 바로 UPDATE하면 MySQL이 회원 인덱스와 PK를 함께 쓰며(index merge) 다음 번호 회원의 행까지 잠가 교착한다 (#683 CI에서 발견, 같은 조건 800회 중 3회 재현, 수정 뒤 1,000회 0건). `UNIQUE`는 마지막 방어다.
 
 시각은 UTC `LocalDateTime`으로 저장한다. `Timestamp`는 서버 시간대로 저장돼 KST 로컬에서 9시간 어긋난다.
 
 ## 6. 관측
 
 - `notification.saved{type}`, `notification.failure{stage}` (`stage` = `rejected` 대기열 초과, `save` 저장 실패, `cleanup` 삭제 실패), 저장 대기열 길이 `notification.queue.length`. 중복이거나 지난 사건이라 바꾸지 않았으면 `saved`를 올리지 않는다
-- 낙찰·유찰 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
+- 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불을 센다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
 
 ## 7. 부하 (예측, 측정 전)
 
@@ -91,7 +118,9 @@
 | 사건별 받는 사람·종류, 롤백, 누락 쿼리, 연결 풀 2개에서 동시 입찰 | `AuctionNotificationEventTest`, `CreditRefundNotificationEventTest` |
 | 저장이 실패해도 입찰·종료·환불은 성공 | `AuctionNotificationFailureTest`, `CreditRefundNotificationEventTest` |
 | 묶기, 순서 뒤바뀜, 같은 회원·여러 회원 동시 저장과 읽음, 모두 읽음이 이웃 회원을 막지 않음, UTC, 메트릭 | `NotificationWriterConcurrencyTest` |
-| 대기열 초과 | `NotificationDispatcherTest` |
+| 팬미팅 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `FanMeetingNotificationTest` |
+| 당첨자가 대기열보다 많아도 전원 저장 | `FanMeetingNotificationBatchTest` |
+| 대기열 초과, 여러 명 저장 중 일부 실패 | `NotificationDispatcherTest` |
 | 권한, 정렬, 페이지 | `NotificationApiTest` |
 | 90일 경계와 묶음 삭제 | `NotificationCleanupTest` |
 

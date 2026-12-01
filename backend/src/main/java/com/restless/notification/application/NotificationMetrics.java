@@ -8,7 +8,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationMetrics {
     private static final List<String> TYPES = List.of("AUCTION_OUTBID", "AUCTION_WON", "AUCTION_SOLD",
-            "AUCTION_UNSOLD", "CREDIT_REFUNDED", "CREDIT_REFUND_REJECTED");
+            "AUCTION_UNSOLD", "CREDIT_REFUNDED", "CREDIT_REFUND_REJECTED", "FANMEETING_WON",
+            "FANMEETING_PROMOTED", "FANMEETING_EXPIRED", "FANMEETING_PAYMENT_CONFIRMED",
+            "FANMEETING_PAYMENT_FAILED", "FANMEETING_REFUNDED");
     private final MeterRegistry registry;
 
     public NotificationMetrics(@Qualifier("notificationExecutor") NotificationExecutor executor, MeterRegistry registry) {

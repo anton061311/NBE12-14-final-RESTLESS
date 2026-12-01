@@ -173,6 +173,8 @@ class FanMeetingDrawWorkerTest extends FanMeetingApiSupport {
         assertThat(eventStatus(eventId)).isEqualTo("DRAWING");
         assertThat(occurrences(output.getAll(), "FANMEETING_NOTIFICATION type=WINNER eventId=" + eventId + " "))
                 .isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE target_type='FAN_MEETING' "
+                + "AND target_id=? AND type='FANMEETING_WON'", Integer.class, eventId)).isZero();
     }
 
     @Test

@@ -140,7 +140,7 @@ WINNER마다 Order 저장 (amount = fee_amount, issued_at = now, user_id = Selec
 DrawRun COMPLETED, candidate_count(탈퇴 제외 후), completed_at
 Event PAYMENT_IN_PROGRESS (후보 0명이면 RECRUITMENT_COMPLETED)
 COMMIT
-→ 커밋 뒤 WINNER Order마다 알림 요청 기록 (11절)
+→ 커밋 뒤 WINNER Order 목록을 알림 요청 (11절)
 ```
 
 - **최종화는 멱등이다.** 같은 DrawRun에 최종화가 두 번 와도(재시도, 늦게 살아난 Worker) 먼저 `COMPLETED`를 확인하고 아무것도 저장하지 않는다. 그다음 `lease_token`을 확인한다. 순서가 바뀌면 이미 완료된 추첨에 같은 token을 가진 재시도가 Selection을 또 넣으려다 UNIQUE 위반으로 실패한다.
@@ -310,7 +310,7 @@ vacancy = winner_limit - occupied
   3. now >= promotion_closes_at 이고 PAYMENT_PENDING 0명
   → 남은 WAITING은 NOT_NEEDED, Event RECRUITMENT_COMPLETED
 COMMIT
-→ 커밋 뒤 승격 Order마다 알림 요청 기록 (11절)
+→ 커밋 뒤 승격 Order 목록을 알림 요청 (11절)
 ```
 
 - 승격은 매번 다시 세서 빈자리만큼만 하므로 여러 번·동시에 돌아도 안전하다.
@@ -323,16 +323,20 @@ COMMIT
 - 승격 preview의 시각은 잠금 전 최적화용이다. `isPromotionAllowed`가 거짓이면 회원 조회 없이 빈 Preview를 반환한다. 실제 승격·완료 판정은 항상 Event 잠금 뒤 새 Clock 시각으로 다시 한다.
 - 잠금 뒤 집계한 WAITING이 0명이면 빈 예비 범위의 FOR UPDATE 조회를 생략하고 모집 완료만 처리한다.
 
-## 11. 알림 요청 기록
+## 11. 알림 요청
 
-실제 발송 없음. `NotificationRequestPort`에 기록(실제 구현은 구조화 로그, 테스트는 기록을 모으는 가짜).
+알림함에 저장한다 (#683). 종류와 문구는 [알림 정책](../notification/README.md) 2절.
 
-| 언제 | 내용 |
+| 언제 | 방법 |
 |---|---|
-| 추첨 최종화 커밋 뒤 | `WINNER`, orderId, 결제 기한 |
-| 승격 커밋 뒤 | `PROMOTION`, orderId, 결제 기한 |
+| 추첨 최종화 커밋 뒤 | Worker가 당첨 목록 전체를 `NotificationRequestPort`에 한 번에 넘긴다 |
+| 승격 커밋 뒤 | Worker가 승격 목록 전체를 한 번에 넘긴다 |
+| 기한 만료, 확인 중이던 결제의 확정·실패, 자동 환불 완료 | 상태를 바꾼 트랜잭션에서 `FanMeetingOrderResultEvent`를 발행하고 커밋 뒤 리스너가 받는다 |
 
-트랜잭션이 롤백되면 기록하지 않는다(커밋 뒤에만 기록). [ADR-0001](../../decisions/0001-event-handling.md)의 "후속 작업은 커밋 뒤에만" 원칙과 같다.
+- 상태가 실제로 바뀔 때만 발행한다. 결제 결과를 두 번 받아도 알림은 한 번이다.
+- 트랜잭션이 롤백되면 알림이 없다. [ADR-0001](../../decisions/0001-event-handling.md)의 "후속 작업은 커밋 뒤에만" 원칙과 같다.
+- 저장은 알림 전용 스레드가 한다. 요청·Worker 스레드는 알림 때문에 DB를 쓰지 않는다. 잠금 순서와 트랜잭션은 바뀌지 않는다.
+- 당첨·승격은 목록 하나를 작업 하나로 저장하므로 당첨자가 많아도 대기열(1,000)을 채우지 않는다.
 
 ## 12. 오픈 전 행사 수정·취소
 

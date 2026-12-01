@@ -46,6 +46,6 @@ public class FanMeetingDrawWorker {
         }
         DrawPlan plan = draws.compute(claim.get());
         List<NotificationRequest> committed = draws.finalizeDraw(claim.get(), plan);
-        committed.forEach(notifications::request);
+        notifications.request(committed);
     }
 }

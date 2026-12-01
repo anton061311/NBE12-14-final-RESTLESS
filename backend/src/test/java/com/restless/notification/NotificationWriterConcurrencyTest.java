@@ -13,6 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @org.springframework.test.context.TestPropertySource(properties = "spring.datasource.hikari.maximum-pool-size=20")
@@ -109,6 +111,46 @@ class NotificationWriterConcurrencyTest extends NotificationTestSupport {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * 범위 조건 UPDATE는 회원 인덱스와 PK를 합쳐 읽으며(index merge) 범위 끝 다음인 이웃 회원의 행까지 잠갔다 (L-08).
+     * 실행 계획에 따라 달라지므로 이웃의 행을 잠가 둔 채 여러 크기로 확인한다.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 5, 8, 13})
+    void 모두_읽음은_회원_번호가_다음인_이웃의_잠긴_행을_기다리지_않는다(int unread) throws Exception {
+        jdbc.update("DELETE FROM notifications");
+        Long owner = user();
+        Long neighbor = user();
+        Instant at = Instant.now();
+        for (int i = 0; i < unread; i++) {
+            for (Long user : List.of(neighbor, owner)) {
+                writer.save(new NotificationRequest(user, "AUCTION_WON", "제목", "내용", "AUCTION", 1L, "WON:" + i, null, at));
+            }
+        }
+        // 뒤에 다른 회원의 알림이 쌓여 있으면 index merge를 고른다.
+        Long later = user();
+        for (int i = 0; i < 300; i++) {
+            writer.save(new NotificationRequest(later, "AUCTION_WON", "제목", "내용", "AUCTION", 1L, "WON:" + i, null, at));
+        }
+        jdbc.execute("ANALYZE TABLE notifications");
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            tx.executeWithoutResult(status -> {
+                // IN으로 한꺼번에 잠그면 작은 테이블에서는 본인 행까지 훑어 잠근다.
+                for (Long id : jdbc.queryForList("SELECT notification_id FROM notifications WHERE user_id=?", Long.class, neighbor)) {
+                    jdbc.queryForObject("SELECT notification_id FROM notifications WHERE notification_id=? FOR UPDATE", Long.class, id);
+                }
+                var reading = pool.submit(() -> queries.readAll(owner));
+                org.assertj.core.api.Assertions.assertThatCode(() -> reading.get(5, TimeUnit.SECONDS))
+                        .doesNotThrowAnyException();
+            });
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL",
+                Integer.class, owner)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL",
+                Integer.class, neighbor)).isEqualTo(unread);
     }
 
     @Test

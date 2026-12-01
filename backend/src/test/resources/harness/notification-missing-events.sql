@@ -50,4 +50,42 @@ LEFT JOIN notifications n ON n.user_id = c.user_id
 WHERE t.transaction_type = 'REFUND_REVERT'
   AND t.created_at >= @notification_enabled_at
   AND t.created_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'FANMEETING_WON', CAST(o.order_id AS CHAR), o.user_id
+FROM fan_meeting_orders o
+JOIN fan_meeting_selections s ON s.selection_id = o.selection_id
+LEFT JOIN notifications n ON n.user_id = o.user_id
+    AND n.event_key = CONCAT('FANMEETING_WON:', o.order_id)
+WHERE s.selection_type = 'WINNER'
+  AND o.issued_at >= @notification_enabled_at
+  AND o.issued_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'FANMEETING_PROMOTED', CAST(o.order_id AS CHAR), o.user_id
+FROM fan_meeting_orders o
+JOIN fan_meeting_selections s ON s.selection_id = o.selection_id
+LEFT JOIN notifications n ON n.user_id = o.user_id
+    AND n.event_key = CONCAT('FANMEETING_PROMOTED:', o.order_id)
+WHERE s.selection_type = 'RESERVE'
+  AND o.issued_at >= @notification_enabled_at
+  AND o.issued_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'FANMEETING_EXPIRED', CAST(o.order_id AS CHAR), o.user_id
+FROM fan_meeting_orders o
+LEFT JOIN notifications n ON n.user_id = o.user_id
+    AND n.event_key = CONCAT('FANMEETING_EXPIRED:', o.order_id)
+WHERE o.status = 'EXPIRED'
+  AND o.updated_at >= @notification_enabled_at
+  AND o.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'FANMEETING_REFUNDED', CAST(o.order_id AS CHAR), o.user_id
+FROM fan_meeting_orders o
+LEFT JOIN notifications n ON n.user_id = o.user_id
+    AND n.event_key = CONCAT('FANMEETING_REFUNDED:', o.order_id)
+WHERE o.status = 'REFUNDED'
+  AND o.updated_at >= @notification_enabled_at
+  AND o.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
   AND n.notification_id IS NULL;
