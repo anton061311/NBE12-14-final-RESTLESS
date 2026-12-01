@@ -1,4 +1,4 @@
-import SideRail from "@/components/SideRail";
+import TopNav from "@/components/TopNav";
 import SiteFooter from "@/components/SiteFooter";
 import HoloPointer from "@/components/HoloPointer";
 import SmoothScroll from "@/lib/smooth";
@@ -12,10 +12,10 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     <>
       <SmoothScroll />
       <HoloPointer />
-      <SideRail>
+      <TopNav>
         {children}
         <SiteFooter />
-      </SideRail>
+      </TopNav>
     </>
   );
 }
