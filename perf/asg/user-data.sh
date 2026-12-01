@@ -35,10 +35,11 @@ C=restless-perf-bucket16-h
 install -d -o ubuntu -g ubuntu -m 700 $W
 ENV=$W/measurement.env
 
+# DB 주소는 DB VIP(10.0.8.50)로 바꾼다. 앱이 떠 있는 날 복제본 전환 때 VIP만 옮기면 된다(perf/db-switchover, #696).
 # 앱 설정: 통합 부하 측정과 같다(동시 처리 상한 켬, 풀 20, 상태 조회 상한 8, JIT는 이미지 기본값, 대기열 스케줄러 켬, 가짜 PG).
 ( umask 077
   awk '
-    /^DB_URL=jdbc:mysql:/ { sub(/\/perf-restless[?]/, "/perf-bucket16-h?"); sub(/\/perf-restless$/, "/perf-bucket16-h?useLocalSessionState=true\\&useServerPrepStmts=true\\&cachePrepStmts=true\\&prepStmtCacheSize=250\\&prepStmtCacheSqlLimit=2048") }
+    /^DB_URL=jdbc:mysql:/ { sub(/\/\/10\.0\.8\.231:/, "//10.0.8.50:"); sub(/\/perf-restless[?]/, "/perf-bucket16-h?"); sub(/\/perf-restless$/, "/perf-bucket16-h?useLocalSessionState=true\\&useServerPrepStmts=true\\&cachePrepStmts=true\\&prepStmtCacheSize=250\\&prepStmtCacheSqlLimit=2048") }
     !/^(SERVER_TOMCAT_MAXCONNECTIONS|SERVER_TOMCAT_ACCEPTCOUNT|AUCTION_STREAM_MAX_CONNECTIONS|JAVA_TOOL_OPTIONS|RESTLESS_CONCURRENCY_ENABLED|RESTLESS_DROP_QUEUE_ADMIT_RATE_PER_SECOND|RESTLESS_DROP_QUEUE_CONCURRENCY_ENTRY_MAX|RESTLESS_DROP_QUEUE_CONCURRENCY_STATUS_MAX|SPRING_APPLICATION_JSON|SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE|PG_PROVIDER|PG_FAKE_APPROVE_DELAY|PG_FAKE_REJECT_RATE|PG_FAKE_UNKNOWN_RATE|PG_FAKE_LOST_RESPONSE_RATE|RESTLESS_DROP_QUEUE_REQUIRED|RESTLESS_DROP_QUEUE_SCHEDULER_ENABLED|RESTLESS_DROP_QUEUE_ADMIT_PER_RUN|RESTLESS_DROP_QUEUE_SCHEDULER_FIXED_DELAY_MS)=/ { print }
   ' /opt/restless/perf.env > $ENV
   printf '%s\n' 'PG_PROVIDER=fake' 'PG_FAKE_APPROVE_DELAY=300ms' 'PG_FAKE_REJECT_RATE=0' 'PG_FAKE_UNKNOWN_RATE=0' 'PG_FAKE_LOST_RESPONSE_RATE=0' \

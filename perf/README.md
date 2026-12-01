@@ -9,6 +9,7 @@ EXP-01~04([성능 실험 계획](../docs/testing/performance.md))를 실행하�
 | [ec2/](ec2/README.md) | 배포 서버를 perf로 빌리는 순서와 명령. 시드, 토큰 전달, 정리, DB 프로브 (`db-probe.sh`). 서버 두 대 측정은 [실행 절차 7절](../docs/testing/drop-performance-procedure.md#7-alb-멀티-인스턴스-측정) |
 | [warmup/](warmup/README.md) | ASG 새 서버가 수명 주기 훅 안에서 스스로 하는 JVM 워밍업. 대상 만들기와 숨기기 SQL, k6 스크립트 |
 | [asg/](asg/README.md) | 데모 ASG 시작 템플릿 user-data 원본, 무중단 배포(instance refresh), 배포 중 중단 측정 |
+| [db-switchover/](db-switchover/README.md) | 앱이 떠 있는 날 DB 타입 교체: DB VIP, GTID 복제본, 전환 스크립트 |
 
 ## 원칙
 
