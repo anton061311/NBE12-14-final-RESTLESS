@@ -1,10 +1,10 @@
 -- ASG JVM warmup: hide one boot's warmup targets from public lists (~150 s after create-targets.sql).
 -- Inputs (session variables): @drop_id, @fm_event_id, @performance_id, @auction_id (the row create-targets.sql returned).
 -- A NULL input skips that target. Every statement only touches rows whose title starts with '[점검] 워밍업 '
--- (performances have no title: the row must sit under the same warmup lifetime, see notes.md), so a wrong id
+-- (performances have no title: the row must share booking_opens_at with the same boot's warmup drop), so a wrong id
 -- cannot hide real content. Safe to run twice: a second run changes nothing.
 -- Run with the plain mysql client without --force. The only result set is the final summary row.
--- The app's own workers finish the job (see notes.md): drop queue entries close within ~1 s, the fan meeting
+-- The app's own workers finish the job: drop queue entries close within ~1 s, the fan meeting
 -- close worker closes the event within ~1 s and runs its draw, the auction scheduler closes a bid-on auction.
 
 START TRANSACTION;

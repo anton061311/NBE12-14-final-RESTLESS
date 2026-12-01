@@ -1,0 +1,32 @@
+# 데모 ASG 배포
+
+데모 백엔드는 ASG `fanq-asg`의 서버가 맡는다(ADR-0012). 이 폴더는 시작 템플릿 user-data 원본과 무중단 배포 스크립트다(#682).
+
+| 파일 | 하는 일 |
+|---|---|
+| `user-data.sh` | user-data 원본. 수명 주기 훅 대기 안에서 앱을 띄우고 [워밍업](../warmup/README.md) 뒤 CONTINUE한다. 이미지와 워밍업 파일 자리는 비어 있다 |
+| `build-user-data.sh <이미지> <출력>` | 원본을 채워 user-data와 gzip 사본을 만든다. 시작 템플릿 상한 16KB를 gzip 크기로 검사한다 |
+| `deploy.sh <dev 커밋 SHA> [--dry-run]` | 새 시작 템플릿 판을 만들고 instance refresh로 서버를 바꾼다 |
+| `probe.sh <초> <출력.tsv>` | 배포 중 데모 중단을 잰다. `BASE_URL`의 공개 목록 네 개를 차례로 부른다(12-01 시험에서 평균 0.41초 간격) |
+
+## 배포
+
+```bash
+perf/asg/deploy.sh <dev 커밋 SHA> --dry-run   # 확인만
+perf/asg/deploy.sh <dev 커밋 SHA>
+```
+
+- 그 커밋의 Backend image 워크플로가 성공했는지 먼저 본다. 이미지 태그는 `sha-<12자>`다.
+- 지금 ASG가 쓰는 시작 템플릿 판에서 user-data만 바꾼 새 판을 만든다.
+- instance refresh는 최소 정상 100%, 최대 200%다. 새 서버가 먼저 뜨고, 훅 안 워밍업이 끝나 InService가 된 뒤 옛 서버를 내린다. 데모가 서버 없이 비는 순간이 없게 하려는 값이다.
+- 실패하면 AWS가 옛 판으로 되돌린다(AutoRollback). 45분 안에 끝나지 않으면 스크립트가 되돌리기를 요청한다.
+- 대수가 0이면 판만 바뀌고 다음에 뜨는 서버부터 새 이미지를 쓴다.
+- 용량 Lambda 일정이 켜져 있으면 배포 중 대수가 바뀔 수 있어 멈춘다. SSM `/fanq/asg/schedule`에 지금부터 15분 넘게 이어지는 freeze가 있으면 통과한다. 그래도 계속하려면 `ALLOW_CAPACITY_SCHEDULE=1`.
+- 판매 직전에는 배포하지 않는다([판매 전 JVM 예열](../../docs/testing/jvm-warmup.md)).
+
+## 손으로 되돌리기
+
+```bash
+aws autoscaling update-auto-scaling-group --auto-scaling-group-name fanq-asg --launch-template LaunchTemplateName=fanq-asg-lt,Version=<이전 판>
+aws autoscaling start-instance-refresh --auto-scaling-group-name fanq-asg --preferences '{"MinHealthyPercentage":100,"MaxHealthyPercentage":200}'
+```

@@ -42,17 +42,29 @@ fi
 # 2. 워밍업 대상 만들기. 서버마다 instance id를 붙인 새 대상이다
 TAG=${INSTANCE_ID:-$(hostname)}
 mark warmup-targets-start
-row=$( { printf "SET @tag = '%s';\n" "$TAG"; cat $W/create-targets.sql; } | sql 2>>$OUT/sql.err | tail -1)
+# 재고 버킷 수는 앱 설정(restless.drop.inventory.bucket-count, 기본 4)과 맞춘다. env에 없으면 SQL 기본값 4를 쓴다
+K=$(val RESTLESS_DROP_INVENTORY_BUCKETCOUNT); [[ $K =~ ^[0-9]+$ ]] && KSET="SET @bucket_count = $K;" || KSET=
+row=$( { printf "SET @tag = '%s';\n%s\n" "$TAG" "$KSET"; cat $W/create-targets.sql; } | sql 2>>$OUT/sql.err | tail -1)
 read -r DROP_ID VARIANT_IDS FM_EVENT_ID PERFORMANCE_ID AUCTION_ID ORGANIZER_ID <<<"$row"
 for v in "$DROP_ID" "$FM_EVENT_ID" "$PERFORMANCE_ID" "$AUCTION_ID" "$ORGANIZER_ID"; do [[ $v =~ ^[0-9]+$ ]] || { mark warmup-skip create-failed; tail -5 $OUT/sql.err >> $LOG; exit 4; }; done
 [[ $VARIANT_IDS =~ ^[0-9]+(,[0-9]+)*$ ]] || { mark warmup-skip create-failed-variants; exit 4; }
 echo "$TAG drop=$DROP_ID variants=$VARIANT_IDS fm=$FM_EVENT_ID performance=$PERFORMANCE_ID auction=$AUCTION_ID" > $OUT/targets.txt
 mark "warmup-targets-created $(cat $OUT/targets.txt)"
 
-hide() {
+# 숨기기는 실패하면 5초 뒤 한 번 더 한다. 두 번 돌려도 결과가 같다(hide-targets.sql). 그래도 실패하면 대상이 목록에 남으니 기록한다
+hide_once() {
   { printf 'SET @drop_id = %s, @fm_event_id = %s, @performance_id = %s, @auction_id = %s;\n' "$DROP_ID" "$FM_EVENT_ID" "$PERFORMANCE_ID" "$AUCTION_ID"
-    cat $W/hide-targets.sql; } | sql >>$OUT/sql.err 2>&1 && mark warmup-targets-hidden || mark warmup-hide-failed
+    cat $W/hide-targets.sql; } | sql >>$OUT/sql.err 2>&1
 }
+hide() {
+  [[ -z ${HIDDEN:-} ]] || return 0
+  hide_once && { HIDDEN=1; mark warmup-targets-hidden; return; }
+  mark warmup-hide-retry; sleep 5
+  hide_once && { HIDDEN=1; mark warmup-targets-hidden; } || mark "warmup-hide-failed $(cat $OUT/targets.txt)"
+}
+# 대상을 만든 뒤에는 어떻게 끝나든(timeout의 TERM 포함) 숨기기를 거친다
+trap 'hide' EXIT
+trap 'mark warmup-terminated; exit 124' TERM INT
 
 # 3. 공개 조회 API로 대상이 정상으로 읽히는지 확인한다. 틀리면 워밍업 없이 숨기고 끝낸다
 # 확인용 토큰: 워밍업 계정 90001, 5분. warmup.js와 같은 서명(HS256, sub, role, iat, exp)

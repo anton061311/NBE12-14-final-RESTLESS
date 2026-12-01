@@ -1,5 +1,6 @@
 -- ASG JVM warmup: per-boot warmup-only targets (drop, fan meeting, ticketing performance, auction).
--- Written against the migrations up to V20261201_0900 and the entity/service code of 2026-12-01 (see notes.md).
+-- Written against the migrations up to V20261201_0900 and the entity/service code of 2026-12-01 (#675).
+-- Re-check this file whenever a migration touches drops, drop inventory, fan meetings, performances or auctions.
 --
 -- Inputs (session variables, set by the caller in the same mysql session before sourcing this file):
 --   @tag            required. Instance id, e.g. 'i-0abc123'. Every title starts with '[점검] 워밍업 ' + @tag.
