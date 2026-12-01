@@ -6,7 +6,7 @@
 >
 > 관련 코드: `backend/src/main/java/com/restless/notification/api/NotificationController.java`
 >
-> 마지막 확인: 2026-11-30 (#626 구현과 대조)
+> 마지막 확인: 2026-12-01 (#683, #684, #685 구현과 대조)
 
 모든 API는 로그인이 필요하고 본인 알림만 다룬다. 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 

@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `TicketNotificationListener`, `DropNotificationListener`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
 >
-> 상태: 구현 (2026-11-30, #626)
+> 상태: 구현 (2026-12-01, #626, #683, #684, #685)
 
 담당자: 천종원. 구조를 고른 이유는 [ADR-0013](../../decisions/0013-notification.md), API는 [notification.md](../../contracts/api/notification.md).
 
@@ -132,10 +132,24 @@
 - `notification.saved{type}`, `notification.failure{stage}` (`stage` = `rejected` 대기열 초과, `save` 저장 실패, `cleanup` 삭제 실패), 저장 대기열 길이 `notification.queue.length`. 중복이거나 지난 사건이라 바꾸지 않았으면 `saved`를 올리지 않는다
 - 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불, 티켓팅 취소(아직 확정 상태인 예약)·환불 완료, 드롭 취소(취소 전에 확정됐고 아직 환불 전인 구매)·환불 완료를 센다. 티켓팅과 드롭의 환불 거절, 확인 중 결제의 결과, 보상 취소는 세지 않는다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
 
-## 7. 부하 (예측, 측정 전)
+## 7. 부하
+
+운영 환경 부하는 측정하지 않았다. 아래 두 줄은 예측이다.
 
 - 알림 저장: 수락된 입찰에만 생긴다. 2026-11-27 몰림(8,000~10,000건)에서 수락은 3~8건이었다. 입찰이 계속 수락되는 조건에서는 늘어나므로 도입 뒤 측정한다
 - 안 읽은 개수 조회: 8,000명이 모두 일반 화면에 있으면 초당 약 133건이다. 1건에 CPU 1~2ms라고 가정하면 서버 1대(2 vCPU)의 약 7~13%다
+
+한 번에 많은 알림 (2026-12-01, 개발 PC와 테스트 컨테이너 MySQL, 3회). 구매자 5,000명 드롭 취소, 3,000명 묶음 저장, 50ms마다 개별 알림 600건을 함께 실행했다. 운영 값이 아니다.
+
+| 확인 | 결과 |
+|---|---|
+| 저장 | 8,600건 모두 저장. 저장 실패와 대기열 거절 0 |
+| 판매 취소 API 서비스 호출 | 10~12ms. 알림 저장을 기다리지 않는다 |
+| 저장에 걸린 시간 | 드롭 취소 5,000명 약 24초(2회), 묶음 3,000명 약 10초(2회) |
+| 개별 알림의 대기 | 묶음 작업 2개가 스레드 2개를 모두 쓰는 동안 최대 약 10초. 한 작업이 끝난 뒤에는 밀리지 않아 전체 중앙값 6ms |
+
+- 묶음 작업이 동시에 2개 이상이면 다른 알림은 먼저 끝나는 묶음을 기다린다. 그동안 개별 알림이 1,000건 넘게 쌓이면 넘친 것은 버려진다. 지금은 화면이 60초마다 조회하므로 그대로 둔다. `notification.queue.length`가 계속 높거나 `notification.failure{stage=rejected}`가 생기면 스레드 수나 묶음 전용 스레드를 검토한다.
+- 드롭 구매자 조회는 점유 PK 순서로 읽는다 (EXPLAIN `range PRIMARY`, 파일 정렬 없음). 다른 드롭의 점유가 많이 섞이면 건너뛰는 행이 늘지만, 한 번의 취소에서 테이블을 대체로 한 번 읽는 정도다.
 
 ## 8. 설정
 
@@ -162,4 +176,13 @@
 | 권한, 정렬, 페이지 | `NotificationApiTest` |
 | 90일 경계와 묶음 삭제 | `NotificationCleanupTest` |
 
-버그 주입(2026-12-01) 12개 중 11개를 테스트가 잡았다: 회원 잠금 제거, 모두 읽음 격리 수준, 오래된 사건 덮어쓰기, 읽어도 묶음 유지, CallerRuns, 커밋 전 발행, 유찰을 낙찰로 알림, 환불 거절 이벤트 누락, 다른 회원 알림 읽음, 추월 대상 오류, 모두 읽음이 다른 회원까지 처리. 저장의 격리 수준을 REPEATABLE READ로 되돌린 것은 잡지 못했다. 잠금 안에서 PK로만 바꾸므로 지금은 결과가 같은 방어 설정이다.
+전체 확인 (2026-12-01, #686, dev `b468500`, 개발 PC):
+
+| 확인 | 결과 |
+|---|---|
+| 백엔드 전체 빌드 (`./gradlew build`) | 1,959개 통과, 실패·건너뜀 0 |
+| 프론트 `npx tsc --noEmit`, `npm run build` | 통과 |
+| 저장 동시성·대량·드롭 결제 테스트 20회 반복 | 20회 통과 |
+| 버그 주입 (팬미팅 17, 티켓팅 24, 드롭 26, 경매·크레딧·공통 12) | 79개 중 77개 감지 |
+
+잡지 못한 2개는 저장과 "모두 읽음"의 격리 수준을 REPEATABLE READ로 되돌린 것이다. 둘 다 잠금 안에서 PK로만 바꾸므로 지금은 테스트 결과가 같은 방어 설정이다. "모두 읽음"은 #683에서 PK로만 바꾸게 하기 전에는 잡혔다. 드롭 26개는 #685 검토에서 했고 처음 못 잡은 3개는 테스트를 보강해 잡았다. 운영 환경 부하 테스트는 하지 않았다.
