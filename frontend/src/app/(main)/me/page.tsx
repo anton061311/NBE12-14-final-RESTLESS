@@ -7,10 +7,10 @@ import { useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { countdown, dateOnly, won } from "@/lib/format";
-import { useLoad, useNow } from "@/lib/hooks";
+import { won } from "@/lib/format";
+import { useLoad } from "@/lib/hooks";
 import { ORDER_STATUS, checkoutHref, orderTitle } from "@/lib/orders";
-import type { OrderPage, Profile, TicketReservationDetail, WalletView } from "@/lib/types";
+import type { OrderPage, Profile, WalletView } from "@/lib/types";
 
 export default function MePage() {
   const { profile, ready, setProfile } = useAuth();
@@ -36,9 +36,7 @@ export default function MePage() {
 
 function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Profile) => void }) {
   const toast = useToast();
-  const now = useNow();
   const wallet = useLoad(() => api<WalletView>("/api/me/wallet"));
-  const tickets = useLoad(() => api<TicketReservationDetail[]>("/api/ticket-reservations/active"));
   const orders = useLoad(() => api<OrderPage>("/api/me/orders?size=20").then((page) => page.items));
   const [form, setForm] = useState({
     nickname: profile.nickname,
@@ -112,28 +110,6 @@ function MeInner({ profile, setProfile }: { profile: Profile; setProfile: (p: Pr
                     <span className={`fq-chip ${ORDER_STATUS[o.status]?.tone ?? ""}`}>{ORDER_STATUS[o.status]?.label ?? o.status}</span>
                     <i className="fq-list-go" aria-hidden="true">→</i>
                   </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="fq-card is-pad">
-            <div className="fq-between">
-              <span className="fq-eyebrow">진행 중인 예매</span>
-              <Link href="/me/tickets" className="fq-link">
-                내 티켓 →
-              </Link>
-            </div>
-            <ul className="fq-list">
-              {(tickets.data ?? []).length === 0 ? <li className="fq-muted">진행 중인 예매가 없어요</li> : null}
-              {(tickets.data ?? []).map((t) => (
-                <li key={t.reservationId}>
-                  <span className="fq-dot" aria-hidden="true" />
-                  <div>
-                    <b>예약 #{t.reservationId}</b>
-                    <small className="fq-muted">좌석 {t.seats.length}석{t.holdExpired ? ", 선점 만료 처리 대기" : ""}</small>
-                  </div>
-                  <span className="fq-chip is-live fq-num">{t.paymentExpiresAt ? countdown(t.paymentExpiresAt, now) : countdown(t.holdExpiresAt, now)}</span>
                 </li>
               ))}
             </ul>
