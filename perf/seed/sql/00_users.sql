@@ -37,7 +37,7 @@ INSERT INTO perf_seed_meta (k, v) VALUES
 -- 앱에는 메일 발송 기능이 없어 이 주소로 메일이 나가지 않는다.
 INSERT INTO users (id, email, password_hash, nickname, role, status, created_at, updated_at)
 SELECT s.n + 1,
-       CONCAT('fanq', s.n + 1, '@fanq.com'),
+       CONCAT('user', LPAD(s.n + 1, GREATEST(3, CHAR_LENGTH(s.n + 1)), '0'), '@fanq.com'),
        @password_hash,
        CONCAT(s.n + 1, '번 회원'),
        'USER',

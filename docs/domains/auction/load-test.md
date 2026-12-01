@@ -98,7 +98,7 @@ tar -xzf perf/seed/out/seed-out.tar.gz -C perf/seed/out && rm perf/seed/out/seed
 ```
 
 - 토큰은 시드 시각부터 72시간 유효합니다 (`perf/seed/scale.yml`의 `token_ttl_hours`). 스크립트는 실행이 끝나기 전에 만료되면 경매를 만들기 전에 멈춥니다. 그때는 서버에서 `perf-ec2.sh refresh <scale>`을 실행하고 다시 받습니다. `refresh`는 드롭 판매 기간도 다시 맞추므로 다른 도메인 측정과 겹치지 않을 때 합니다.
-- `users.csv`에 필요한 회원(입찰자 `fanq1`~판 크기, 관전자 `ACCOUNTS`+측정 계정 2개)이 없으면 시작하지 않습니다.
+- `users.csv`에 필요한 회원(입찰자 `user001`~판 크기, 관전자 `ACCOUNTS`+측정 계정 2개)이 없으면 시작하지 않습니다.
 - 토큰 파일은 git에 올리지 않습니다 (`perf/seed/out/`은 무시 목록에 있다).
 
 ### ALB 뒤 여러 서버에서 측정

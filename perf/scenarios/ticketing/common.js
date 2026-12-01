@@ -237,7 +237,7 @@ function setup() {
   const activeUsers = [];
   if (setupMode === 'self') {
     for (let id = 1; id <= totalUsers; id++) {
-      const login = http.post(`${base}/api/auth/login`, JSON.stringify({ email: `fanq${id}@fanq.com`, password: __ENV.SEED_PASSWORD || '0000' }), {
+      const login = http.post(`${base}/api/auth/login`, JSON.stringify({ email: `user${String(id).padStart(3, "0")}@fanq.com`, password: __ENV.SEED_PASSWORD || '0000' }), {
         headers: { 'Content-Type': 'application/json' }, tags: { name: 'setup' }, redirects: 0,
       });
       let token; try { token = login.json('accessToken'); } catch (_) { /* invalid response */ }

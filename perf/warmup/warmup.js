@@ -26,7 +26,7 @@ const FM_ID = num('FM_EVENT_ID'), PERF_ID = num('PERFORMANCE_ID'), AU_ID = num('
 const AU_START = num('AUCTION_START_PRICE', 10000), AU_INC = num('AUCTION_INCREMENT', 100);
 const RATE = { drop: num('DROP_RATE', 8), fm: num('FM_RATE', 17), tk: num('TK_RATE', 10), au: num('AU_RATE', 10) };
 const TK_PAY_EVERY = num('TK_PAY_EVERY', 20); // 티켓팅 결제는 선점 20건에 1건(0.5건/s)
-// 워밍업 전용 계정 범위(시드 계정 fanq90001~99999). 대상이 서버마다 새것이라 서버 사이에 나누지 않는다.
+// 워밍업 전용 계정 범위(시드 계정 user90001~99999). 대상이 서버마다 새것이라 서버 사이에 나누지 않는다.
 const USERS = { drop: [90001, 2000], fm: [92001, 3000], tk: [95001, 2000], au: [97001, 3000] };
 if (VARIANTS.length === 0) throw new Error('VARIANT_IDS is required');
 

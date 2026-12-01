@@ -144,7 +144,7 @@ export default function (data) {
     const scheduledLoginAt = data.loginStartAt + vuIndex * 1000 / LOGIN_RATE;
     if (Date.now() < scheduledLoginAt) sleep((scheduledLoginAt - Date.now()) / 1000);
     const started = Date.now();
-    const res = http.post(`${BASE_URL}/api/auth/login`, JSON.stringify({ email: `fanq${FIRST + vuIndex}@fanq.com`, password: PASSWORD }), {
+    const res = http.post(`${BASE_URL}/api/auth/login`, JSON.stringify({ email: `user${String(FIRST + vuIndex).padStart(3, "0")}@fanq.com`, password: PASSWORD }), {
       headers: { 'Content-Type': 'application/json' }, tags: { name: 'setup/login' }, timeout: '30s',
     });
     let accessToken;
