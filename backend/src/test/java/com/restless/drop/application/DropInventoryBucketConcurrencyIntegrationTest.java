@@ -309,14 +309,9 @@ class DropInventoryBucketConcurrencyIntegrationTest {
         var stamp = Timestamp.from(now);
         String name = UUID.randomUUID().toString();
         Long owner = newUsers(1).getFirst();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)", name, stamp);
-        var venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, name);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, owner, name, stamp);
-        var concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, name);
         var skus = new ArrayList<CreateDropRequest.Variant>();
         for (int i = 0; i < quantities.length; i++) skus.add(new CreateDropRequest.Variant("SKU-" + i, "O" + i, 39000L, quantities[i]));
-        Long drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", now.minus(Duration.ofMinutes(1)),
+        Long drop = admin.create(new CreateDropRequest("상품", "설명", "url", now.minus(Duration.ofMinutes(1)),
                 now.plus(Duration.ofHours(1)), skus)).dropId();
         admin.publish(drop);
         return drop;

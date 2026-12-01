@@ -73,13 +73,7 @@ class DropEntryDemandIntegrationTest {
     private void createDrop(int stock) {
         Long owner = newUser();
         var now = Timestamp.from(opens);
-        var venueName = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)", venueName, now);
-        var venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, venueName);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, owner, venueName, now);
-        var concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, venueName);
-        drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", opens, opens.plusSeconds(3600),
+        drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, stock)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);

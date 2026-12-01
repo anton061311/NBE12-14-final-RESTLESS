@@ -17,8 +17,6 @@ import org.hibernate.type.SqlTypes;
 public class Drop {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(name = "concert_id", nullable = false)
-    private Long concertId;
     @Column(name = "organizer_id")
     private Long organizerId;
     @Column(nullable = false, length = 200)
@@ -43,14 +41,13 @@ public class Drop {
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
-    public static Drop draft(Long concertId, Long organizerId, String title, String description, String imageUrl,
+    public static Drop draft(Long organizerId, String title, String description, String imageUrl,
                              Instant opensAt, Instant closesAt, Instant now) {
         if (opensAt == null || closesAt == null || !opensAt.isBefore(closesAt)
                 || !closesAt.isAfter(now)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
         Drop drop = new Drop();
-        drop.concertId = concertId;
         drop.organizerId = organizerId;
         drop.title = title;
         drop.description = description;

@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.List;
 
 public record CreateDropRequest(
-        @NotNull @Positive Long concertId,
         @NotBlank @Size(max = 200) String title,
         @NotBlank String description,
         @NotBlank @Size(max = 500) String imageUrl,

@@ -62,13 +62,11 @@ abstract class DropAcceptanceSupport {
     JwtTokenProvider tokens;
     final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     Long admin;
-    Long concertId;
 
     @BeforeEach
     void setUpSupport() {
         tokens = new JwtTokenProvider(jwtProperties, Clock.systemUTC());
         admin = newMember("ADMIN");
-        concertId = seedConcert();
     }
 
     @AfterEach
@@ -79,7 +77,7 @@ abstract class DropAcceptanceSupport {
         }
     }
 
-    // ---- 회원, 공연 ----
+    // ---- 회원 ----
 
     Long newMember(String role) {
         String email = UUID.randomUUID() + "@drop.test";
@@ -98,15 +96,6 @@ abstract class DropAcceptanceSupport {
     String token(Long memberId) {
         String role = jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, memberId);
         return tokens.issue(memberId, role).value();
-    }
-
-    Long seedConcert() {
-        Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES ('drop hall', 'seoul', 'Asia/Seoul', 'ACTIVE', ?)", now);
-        Long venueId = jdbc.queryForObject("SELECT MAX(id) FROM venues", Long.class);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, 'drop concert', 'SCHEDULED', ?)",
-                venueId, admin, now);
-        return jdbc.queryForObject("SELECT MAX(id) FROM concerts", Long.class);
     }
 
     // ---- 드롭 준비 (D1 API 사용) ----
@@ -145,9 +134,9 @@ abstract class DropAcceptanceSupport {
                     .formatted(s.skuCode(), s.optionName(), s.priceAmount(), s.totalQuantity()));
         }
         return """
-                {"concertId":%d,"title":"후드티 드롭","description":"한정판","imageUrl":"https://example.com/a.png",
+                {"title":"후드티 드롭","description":"한정판","imageUrl":"https://example.com/a.png",
                  "opensAt":"%s","closesAt":"%s","variants":[%s]}"""
-                .formatted(concertId, opensAt, closesAt, variants);
+                .formatted(opensAt, closesAt, variants);
     }
 
     /** 등록만 한다 (DRAFT). */

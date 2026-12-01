@@ -2,8 +2,6 @@ package com.restless.drop.application;
 
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
-import com.restless.concert.application.ConcertQueryService;
-import com.restless.concert.application.OrganizerConcertService;
 import com.restless.drop.application.dto.CreateDropRequest;
 import com.restless.drop.application.dto.DropCatalogResponse.Admin;
 import com.restless.drop.application.dto.DropCatalogResponse.Managed;
@@ -35,8 +33,6 @@ public class DropAdminService {
     private final DropRepository drops;
     private final DropVariantRepository variants;
     private final DropInventoryRepository inventories;
-    private final ConcertQueryService concerts;
-    private final OrganizerConcertService organizerConcerts;
     private final MemberService members;
     private final DropQueueGateRepository queueGates;
     private final DropInventorySettings inventorySettings;
@@ -51,14 +47,14 @@ public class DropAdminService {
     }
 
     /**
-     * 주최자 등록 (#429). 주최자는 본인 공연에만, 관리자는 모든 공연에 등록한다. 드롭 주최자는 공연 주최자다.
-     * 남의 공연과 없는 공연은 모두 404다.
+     * 주최자 등록 (#429). 드롭은 공연과 연결하지 않는다 (#740). 주최자가 등록하면 본인이 드롭 주최자가 된다.
+     * 관리자가 등록하면 관리자 API처럼 주최자가 없는 드롭이 되고 관리자만 관리한다.
      */
     @Transactional
     public Admin createAsOrganizer(Long actorId, CreateDropRequest request) {
+        Long organizerId = isAdmin(actorId) ? null : actorId;
         validate(request);
         requireOrganizerOpenHour(request.opensAt());
-        Long organizerId = organizerConcerts.getManageable(actorId, request.concertId()).organizerId();
         return register(request, organizerId);
     }
 
@@ -89,8 +85,7 @@ public class DropAdminService {
 
     private Admin register(CreateDropRequest request, Long organizerId) {
         var now = clock.instant();
-        concerts.getDetail(request.concertId());
-        Drop drop = drops.save(Drop.draft(request.concertId(), organizerId, request.title(), request.description(),
+        Drop drop = drops.save(Drop.draft(organizerId, request.title(), request.description(),
                 request.imageUrl(), request.opensAt(), request.closesAt(), now));
         for (var sku : request.variants()) {
             DropVariant variant;
@@ -154,7 +149,7 @@ public class DropAdminService {
     public ManagedPage listManaged(Long actorId) {
         var sort = Sort.by(Sort.Direction.DESC, "createdAt", "id");
         var result = isAdmin(actorId) ? drops.findAll(sort) : drops.findAllByOrganizerId(actorId, sort);
-        return new ManagedPage(result.stream().map(d -> new Managed(d.getId(), d.getConcertId(), d.getOrganizerId(),
+        return new ManagedPage(result.stream().map(d -> new Managed(d.getId(), d.getOrganizerId(),
                 d.getTitle(), d.getStatus(), d.getOpensAt(), d.getClosesAt(), d.getCreatedAt())).toList());
     }
 

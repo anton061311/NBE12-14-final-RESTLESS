@@ -74,13 +74,7 @@ class DropQueueIntegrationTest {
                 VALUES (?, 'hash', 'd2', 'USER', 'ACTIVE', ?, ?)
                 """, email, now, now);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-        var venueName = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)", venueName, now);
-        var venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, venueName);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, user, email, now);
-        var concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, email);
-        drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", opens, opens.plusSeconds(3600),
+        drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);
@@ -476,7 +470,6 @@ class DropQueueIntegrationTest {
         queue.enter(drop, user, variant);
         job.runOnce(); // Give this user a grant before holding the gate.
         var second = admin.create(new CreateDropRequest(
-                jdbc.queryForObject("SELECT concert_id FROM drops WHERE id=?", Long.class, drop),
                 "other", "description", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("B", "L", 100L, 1)))).dropId();
         admin.publish(second);
@@ -632,7 +625,6 @@ class DropQueueIntegrationTest {
         jdbc.update("UPDATE drop_queue_entries SET status='ADMITTED', admitted_at=?, admitted_until=? WHERE drop_id=? AND user_id=?",
                 Timestamp.from(clock.now), Timestamp.from(clock.now.plusSeconds(300)), drop, admitted); // not WAITING: excluded
         var other = admin.create(new CreateDropRequest(
-                jdbc.queryForObject("SELECT concert_id FROM drops WHERE id=?", Long.class, drop),
                 "other", "description", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("B", "L", 100L, 1)))).dropId();
         admin.publish(other);

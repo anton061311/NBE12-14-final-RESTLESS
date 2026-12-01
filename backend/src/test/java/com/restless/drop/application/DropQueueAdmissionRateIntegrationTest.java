@@ -105,16 +105,10 @@ class DropQueueAdmissionRateIntegrationTest {
     private void seed(int skus, int stockPerSku, int waitingPerSku) {
         var seller = newUser();
         var now = Timestamp.from(opens);
-        var venueName = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)", venueName, now);
-        var venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, venueName);
         var title = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, seller, title, now);
-        var concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, title);
         var skuRequests = IntStream.range(0, skus)
                 .mapToObj(i -> new CreateDropRequest.Variant("SKU" + i, "M" + i, 39000L, stockPerSku)).toList();
-        var drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", opens, opens.plusSeconds(3600),
+        var drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 skuRequests)).dropId();
         admin.publish(drop);
         variants = jdbc.queryForList("SELECT id FROM drop_variants WHERE drop_id = ? ORDER BY id", Long.class, drop);

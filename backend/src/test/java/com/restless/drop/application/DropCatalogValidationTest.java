@@ -25,9 +25,9 @@ class DropCatalogValidationTest {
     void missingValuesAndNullSkuAreRejected() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
-            assertThat(validator.validate(new CreateDropRequest(null, " ", null, null, null, null, null)))
-                    .hasSize(7);
-            assertThat(validator.validate(new CreateDropRequest(1L, "상품", "설명", "url",
+            assertThat(validator.validate(new CreateDropRequest(" ", null, null, null, null, null)))
+                    .hasSize(6);
+            assertThat(validator.validate(new CreateDropRequest("상품", "설명", "url",
                     Instant.EPOCH, Instant.EPOCH.plusSeconds(1), Arrays.asList((CreateDropRequest.Variant) null))))
                     .isNotEmpty();
             assertThat(validator.validate(new CreateDropRequest.Variant("A", "FREE", 1L, 1))).isEmpty();

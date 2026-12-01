@@ -55,11 +55,12 @@ class DropCatalogAcceptanceTest extends DropAcceptanceSupport {
     }
 
     @Test
-    @DisplayName("없는 공연으로 등록하면 404다")
-    void rejectsUnknownConcert() {
+    @DisplayName("드롭은 공연과 연결하지 않는다. 예전 화면이 보내는 concertId는 무시하고 등록한다")
+    void registersWithoutConcertAndIgnoresLegacyConcertId() {
         String body = dropJson(now(), now().plus(Duration.ofHours(1)), List.of(new Sku("A", "M", 1000, 1)))
-                .replace("\"concertId\":" + concertId, "\"concertId\":999999999");
-        assertThat(post("/api/admin/drops", admin, body).status()).isEqualTo(404);
+                .replaceFirst("\\{", "{\"concertId\":999999999,");
+        Response created = post("/api/admin/drops", admin, body);
+        assertThat(created.status()).as(created.body()).isEqualTo(201);
     }
 
     @Test

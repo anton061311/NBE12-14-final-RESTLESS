@@ -2,8 +2,6 @@ package com.restless.drop.application;
 
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
-import com.restless.concert.application.ConcertQueryService;
-import com.restless.concert.application.OrganizerConcertService;
 import com.restless.member.application.MemberService;
 import com.restless.drop.application.dto.CreateDropRequest;
 import com.restless.drop.domain.Drop;
@@ -29,17 +27,15 @@ class DropAdminServiceTest {
         var drops = mock(DropRepository.class);
         var variants = mock(DropVariantRepository.class);
         var inventories = mock(DropInventoryRepository.class);
-        var concerts = mock(ConcertQueryService.class);
-        var organizerConcerts = mock(OrganizerConcertService.class);
         var now = Instant.parse("2040-01-01T00:00:00Z");
-        var service = new DropAdminService(drops, variants, inventories, concerts, organizerConcerts, mock(MemberService.class), mock(DropQueueGateRepository.class), new DropInventorySettings(4), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
+        var service = new DropAdminService(drops, variants, inventories, mock(MemberService.class), mock(DropQueueGateRepository.class), new DropInventorySettings(4), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
         for (Instant close : new Instant[] {now.minusNanos(1), now}) {
-            var request = new CreateDropRequest(1L, "상품", "설명", "url", now.minusSeconds(60), close,
+            var request = new CreateDropRequest("상품", "설명", "url", now.minusSeconds(60), close,
                     List.of(new CreateDropRequest.Variant("A", "M", 1L, 1)));
             assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(BusinessException.class,
                     e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
         }
-        verifyNoInteractions(drops, variants, inventories, concerts, organizerConcerts);
+        verifyNoInteractions(drops, variants, inventories);
     }
 
     @Test
@@ -47,15 +43,13 @@ class DropAdminServiceTest {
         var drops = mock(DropRepository.class);
         var variants = mock(DropVariantRepository.class);
         var inventories = mock(DropInventoryRepository.class);
-        var concerts = mock(ConcertQueryService.class);
-        var organizerConcerts = mock(OrganizerConcertService.class);
         var now = Instant.EPOCH;
-        var service = new DropAdminService(drops, variants, inventories, concerts, organizerConcerts, mock(MemberService.class), mock(DropQueueGateRepository.class), new DropInventorySettings(4), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
+        var service = new DropAdminService(drops, variants, inventories, mock(MemberService.class), mock(DropQueueGateRepository.class), new DropInventorySettings(4), Clock.fixed(now, ZoneOffset.UTC), mock(ApplicationEventPublisher.class));
         when(drops.save(any(Drop.class))).thenAnswer(invocation -> invocation.getArgument(0));
         var sqlFailure = new SQLException("Duplicate entry", "23000", 1062);
         when(variants.save(any(DropVariant.class))).thenThrow(new DataIntegrityViolationException("duplicate",
                 new ConstraintViolationException("duplicate", sqlFailure, "drop_variants.uk_drop_variants_sku")));
-        var request = new CreateDropRequest(1L, "상품", "설명", "url", now, now.plusSeconds(60),
+        var request = new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(60),
                 List.of(new CreateDropRequest.Variant("ss", "M", 1000L, 1)));
         assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));

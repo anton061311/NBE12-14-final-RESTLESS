@@ -69,13 +69,7 @@ class DropQueueLimitOrderIntegrationTest {
                 VALUES (?, 'hash', 'busy', 'USER', 'ACTIVE', ?, ?)
                 """, unique + "@busy.test", timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email=?", Long.class, unique + "@busy.test");
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)",
-                unique, timestamp);
-        Long venue = jdbc.queryForObject("SELECT id FROM venues WHERE name=?", Long.class, unique);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, user, unique, timestamp);
-        Long concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title=?", Long.class, unique);
-        drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", now, now.plusSeconds(3600),
+        drop = admin.create(new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 1000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id=?", Long.class, drop);

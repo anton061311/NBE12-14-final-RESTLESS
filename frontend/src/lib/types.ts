@@ -209,8 +209,7 @@ export type DropPage = { items: DropItem[] };
 export type DropAdminStatus = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED" | "CANCELLED";
 export type DropManaged = {
   dropId: number;
-  concertId: number;
-  /** 시드 데이터 등 주최자 없이 만든 드롭은 null */
+  /** 관리자가 만든 드롭과 시드 데이터 등 주최자 없이 만든 드롭은 null */
   organizerId: number | null;
   title: string;
   status: DropAdminStatus;

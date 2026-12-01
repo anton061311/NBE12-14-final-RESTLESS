@@ -67,12 +67,7 @@ class DropPaymentLifecycleIntegrationTest {
         var timestamp = Timestamp.from(now);
         jdbc.update("INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at) VALUES (?, 'hash', 'd3', 'USER', 'ACTIVE', ?, ?)", email, timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-        var name = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)", name, timestamp);
-        var venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, name);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)", venue, user, name, timestamp);
-        var concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, name);
-        drop = admin.create(new CreateDropRequest(concert, "상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
+        drop = admin.create(new CreateDropRequest("상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);
@@ -379,8 +374,7 @@ class DropPaymentLifecycleIntegrationTest {
     @Test
     void 취소_알림_수신자_조회는_CONFIRMED만_다루고_드롭을_구분한다() {
         jdbc.update("UPDATE drop_reservations SET status = 'CONFIRMED' WHERE id = ?", reservation);
-        Long concert = jdbc.queryForObject("SELECT concert_id FROM drops WHERE id = ?", Long.class, drop);
-        Long secondDrop = admin.create(new CreateDropRequest(concert, "다른 드롭", "설명", "url", now.minusSeconds(60),
+        Long secondDrop = admin.create(new CreateDropRequest("다른 드롭", "설명", "url", now.minusSeconds(60),
                 now.plusSeconds(3600), List.of(new CreateDropRequest.Variant("OTHER", "M", 39000L, 1)))).dropId();
         admin.publish(secondDrop);
         Long secondVariant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, secondDrop);

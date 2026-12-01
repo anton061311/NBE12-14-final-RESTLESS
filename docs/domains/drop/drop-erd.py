@@ -16,7 +16,8 @@ OUT = Path(__file__).with_name("drop-erd.svg")
 TABLES = {
     "drops": ("#2B6CB0", [
         ("id", "bigint", "PK", ""),
-        ("concert_id", "bigint", "FK", "concerts"),
+        ("concert_id", "bigint", "OLD", ""),
+        ("organizer_id", "bigint", "LOGIC", "users"),
         ("title", "varchar", "", ""),
         ("description", "text", "", ""),
         ("image_url", "varchar", "", ""),
@@ -24,6 +25,7 @@ TABLES = {
         ("closes_at", "datetime", "", ""),
         ("status", "varchar", "", ""),
         ("created_at", "datetime", "", ""),
+        ("cancelled_at", "datetime", "", ""),
     ]),
     "drop_variants": ("#16999A", [
         ("id", "bigint", "PK", ""),

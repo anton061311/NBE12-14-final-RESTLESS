@@ -66,14 +66,13 @@ class DropCancelRefundIntegrationTest {
     void seed() throws Exception {
         organizer = member("ORGANIZER");
         buyer = member("USER");
-        Long concert = concert(organizer);
         Instant now = Instant.now();
         String json = """
-                {"concertId":%d,"title":"삭제 드롭","description":"설명","imageUrl":"https://example.com/a.png",
+                {"title":"삭제 드롭","description":"설명","imageUrl":"https://example.com/a.png",
                  "opensAt":"%s","closesAt":"%s",
                  "variants":[{"skuCode":"M","optionName":"M","priceAmount":39000,"totalQuantity":5}]}"""
                 // The organizer open time must be on the hour between 08 and 22 KST (#438). Yesterday 08:00 is already on sale.
-                .formatted(concert, LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
+                .formatted(LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
                         now.plus(Duration.ofHours(2)));
         String created = mvc.perform(as(post("/api/organizer/drops"), organizer, "ORGANIZER")
                         .contentType(MediaType.APPLICATION_JSON).content(json))
@@ -381,16 +380,5 @@ class DropCancelRefundIntegrationTest {
                 INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at)
                 VALUES (?, 'hash', 'cancel-refund', ?, 'ACTIVE', ?, ?)""", email, role, now, now);
         return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-    }
-
-    private Long concert(Long seller) {
-        String unique = UUID.randomUUID().toString();
-        Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)",
-                unique, now);
-        Long venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, unique);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, seller, unique, now);
-        return jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, unique);
     }
 }

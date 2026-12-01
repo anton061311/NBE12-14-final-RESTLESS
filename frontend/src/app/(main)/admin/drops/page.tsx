@@ -17,7 +17,7 @@ import { SlotPicker } from "../slot-picker";
 
 export default function AdminDropsPage() {
   return (
-    <AdminGate lead={<>드롭을 초안으로 만들고 공개해요. 판매 중이어도 삭제할 수 있고, 결제된 주문은 환불 배치가 처리해요. 주최자는 본인 공연의 드롭만, 관리자는 모든 드롭을 다뤄요.</>}>
+    <AdminGate lead={<>드롭을 초안으로 만들고 공개해요. 판매 중이어도 삭제할 수 있고, 결제된 주문은 환불 배치가 처리해요. 주최자는 본인이 만든 드롭만, 관리자는 모든 드롭을 다뤄요.</>}>
       <Manage />
     </AdminGate>
   );
@@ -108,7 +108,7 @@ function Manage() {
                     </div>
                     <h3>{d.title}</h3>
                     <small>
-                      #{d.dropId}, 공연 #{d.concertId}, 판매 {dateTime(d.opensAt)} ~ {dateTime(d.closesAt)}
+                      #{d.dropId}, 판매 {dateTime(d.opensAt)} ~ {dateTime(d.closesAt)}
                     </small>
                   </div>
                   <div className="fq-order-r fq-row">
@@ -143,7 +143,6 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
   const isAdmin = profile?.role === "ADMIN";
   const btn = useRef<HTMLButtonElement>(null);
   const [f, setF] = useState(() => ({
-    concertId: 1,
     title: "",
     description: "",
     imageUrl: "https://",
@@ -180,15 +179,9 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form className="fq-card is-pad fq-form fq-admin" onSubmit={submit}>
       <span className="fq-eyebrow">드롭 초안 만들기</span>
-      <div className="fq-form-2">
-        <div className="fq-field">
-          <label htmlFor="d-title">상품명</label>
-          <input id="d-title" className="fq-input" required maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="NOVA 투어 후드 집업" />
-        </div>
-        <div className="fq-field">
-          <label htmlFor="d-concert">연결 공연 ID</label>
-          <input id="d-concert" className="fq-input" type="number" min={1} required value={f.concertId} onChange={(e) => setF({ ...f, concertId: Number(e.target.value) })} />
-        </div>
+      <div className="fq-field">
+        <label htmlFor="d-title">상품명</label>
+        <input id="d-title" className="fq-input" required maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="NOVA 투어 후드 집업" />
       </div>
       <div className="fq-field">
         <label htmlFor="d-desc">설명</label>

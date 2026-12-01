@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/resources/db/migration/V*__drop_*.sql`, `backend/src/main/java/com/restless/drop/domain/`
 >
-> 마지막 확인: 2026-11-28 (#551 게이트 행의 입장 속도 창 V20261128_1800과 대조). 이전: 2026-11-25 (#430 삭제 시각 V20261125_1700과 대조. #429 주최자 컬럼 V20261125_1500과 대조. 이전: 2026-11-24 (#377 입장 순번 인덱스 V20261124_1700과 대조. 2026-11-22 #330 재고 버킷 분할 migration V20261122_1400, 1401과 대조. 2026-11-20 #285 용어를 재고 점유로 통일. 2026-11-19 #254 SKU별 입장 제어 migration과 대조. 나머지는 2026-11-14 #92 구현과 대조)
+> 마지막 확인: 2026-12-01 (#740 공연 연결 해제 V20261201_1700과 대조). 이전: 2026-11-28 (#551 게이트 행의 입장 속도 창 V20261128_1800과 대조). 이전: 2026-11-25 (#430 삭제 시각 V20261125_1700과 대조. #429 주최자 컬럼 V20261125_1500과 대조. 이전: 2026-11-24 (#377 입장 순번 인덱스 V20261124_1700과 대조. 2026-11-22 #330 재고 버킷 분할 migration V20261122_1400, 1401과 대조. 2026-11-20 #285 용어를 재고 점유로 통일. 2026-11-19 #254 SKU별 입장 제어 migration과 대조. 나머지는 2026-11-14 #92 구현과 대조)
 
 ![Drop ERD](drop-erd.svg)
 
@@ -17,8 +17,8 @@
 | 컬럼 | 의미 |
 |---|---|
 | id | PK |
-| concert_id | 공연 FK. 현재 구현은 필수(NOT NULL FK, 등록 API도 필수). NULL 허용으로 바꿀지는 팀 확인 ([열린 결정](../../product/open-questions.md)) |
-| organizer_id | 드롭 주최자 회원 ID (#429). 주최자 API로 등록하면 공연 주최자(`concerts.seller_id`)를 복사한다. 관리자 API로 등록한 드롭과 기존 드롭은 NULL이고 관리자만 관리한다. users로 물리 FK는 두지 않는다. 인덱스 `idx_drops_organizer` |
+| concert_id | 쓰지 않음 (#740). FK를 지우고 NULL 허용으로 바꿨다. 앱은 읽지도 쓰지도 않는다. 모든 앱 서버가 #740 이후 이미지로 바뀌면 후속 마이그레이션에서 삭제한다 |
+| organizer_id | 드롭 주최자 회원 ID (#429). 주최자가 주최자 API로 등록하면 본인 ID다 (#740). 관리자가 등록한 드롭은 NULL이고 관리자만 관리한다. #740 이전에 주최자 API로 등록한 드롭은 당시 공연 주최자 ID를 그대로 갖는다. users로 물리 FK는 두지 않는다. 인덱스 `idx_drops_organizer` |
 | cancelled_at | 삭제 시각 (#430). 삭제하면 상태가 `CANCELLED`가 되고 이 값이 채워진다. 기존 행은 NULL |
 | title | 상품명 |
 | description | 설명 |
@@ -152,6 +152,6 @@ SKU 재고 버킷. SKU 수량은 버킷 합이다
 
 ## 공통 테이블 (Drop 소유 아님)
 
-USERS/Member Profile, CONCERTS, ORDERS, ORDER_ITEMS, ORDER_SHIPPING_SNAPSHOTS, PAYMENTS, PAYMENT_REFUNDS
+USERS/Member Profile, ORDERS, ORDER_ITEMS, ORDER_SHIPPING_SNAPSHOTS, PAYMENTS, PAYMENT_REFUNDS
 
 Drop은 Order, Payment Repository를 직접 수정하지 않는다. 공통 Application Service 또는 Coordinator를 통해 조정한다.

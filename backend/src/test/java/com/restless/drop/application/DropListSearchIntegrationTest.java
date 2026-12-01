@@ -24,22 +24,12 @@ class DropListSearchIntegrationTest {
     @Autowired DropQueryService service;
     @Autowired DropRepository drops;
     @Autowired JdbcTemplate jdbc;
-    private Long concert;
     private String token;
     private final Instant now = Instant.parse("2026-11-20T03:00:00Z");
 
     @BeforeEach
-    void seedConcert() {
+    void newToken() {
         token = UUID.randomUUID().toString();
-        jdbc.update("""
-                INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at)
-                VALUES (?, 'hash', 'search', 'USER', 'ACTIVE', NOW(), NOW())
-                """, token + "@search.test");
-        Long user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, token + "@search.test");
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', NOW())", token);
-        Long venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, token);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', NOW())", venue, user, token);
-        concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, token);
     }
 
     @Test
@@ -95,7 +85,7 @@ class DropListSearchIntegrationTest {
     }
 
     private Long published(String title, Instant opensAt, Instant createdAt) {
-        var drop = Drop.draft(concert, 1L, title, "설명", "url", opensAt, opensAt.plusSeconds(3600), createdAt);
+        var drop = Drop.draft(1L, title, "설명", "url", opensAt, opensAt.plusSeconds(3600), createdAt);
         drop.publish();
         return drops.saveAndFlush(drop).getId();
     }

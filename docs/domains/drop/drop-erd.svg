@@ -3,8 +3,8 @@
 <rect width="2500" height="1940" fill="#FFFFFF"/>
 <text x="1250.0" y="92" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="76" font-weight="bold" fill="#14213D" text-anchor="middle" >DROP COMMERCE</text>
 <text x="1250.0" y="150" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="34" font-weight="normal" fill="#1B2540" text-anchor="middle" >Entity Relationship Diagram (V20261122_1401 기준)</text>
-<rect x="43" y="204" width="700" height="464" rx="12" fill="#000" opacity="0.06"/>
-<rect x="40" y="200" width="700" height="464" rx="12" fill="#FFFFFF" stroke="#C9CFDB" stroke-width="2"/>
+<rect x="43" y="204" width="700" height="544" rx="12" fill="#000" opacity="0.06"/>
+<rect x="40" y="200" width="700" height="544" rx="12" fill="#FFFFFF" stroke="#C9CFDB" stroke-width="2"/>
 <path d="M40 264 V212 Q40 200 52 200 H728 Q740 200 740 212 V264 Z" fill="#2B6CB0"/>
 <text x="68" y="243" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="30" font-weight="bold" fill="#FFFFFF" text-anchor="start" >DROPS</text>
 <rect x="41" y="264" width="698" height="40" fill="#E8EBF2"/>
@@ -16,32 +16,40 @@
 <rect x="470" y="311" width="48" height="30" rx="7" fill="#DCEFFB" stroke="#9CCBEA" stroke-width="1.5"/>
 <text x="494.0" y="332" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="16" font-weight="bold" fill="#1F5F8B" text-anchor="middle" >PK</text>
 <line x1="41" y1="344" x2="739" y2="344" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="372" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >concert_id</text>
-<text x="350" y="372" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >bigint</text>
-<rect x="470" y="351" width="48" height="30" rx="7" fill="#EEE5FA" stroke="#C9B3EC" stroke-width="1.5"/>
-<text x="494.0" y="372" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="16" font-weight="bold" fill="#5B3A96" text-anchor="middle" >FK</text>
-<text x="528" y="371" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="14" font-weight="normal" fill="#5B6478" text-anchor="start" >→ concerts</text>
+<text x="68" y="372" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#8A8F99" text-anchor="start" text-decoration="line-through">concert_id</text>
+<text x="350" y="372" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#8A8F99" text-anchor="start" >bigint</text>
+<rect x="470" y="351" width="106" height="30" rx="7" fill="#EEEEEE" stroke="#C8C8C8" stroke-width="1.5"/>
+<text x="523.0" y="372" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="bold" fill="#666666" text-anchor="middle" >폐기 예정</text>
 <line x1="41" y1="384" x2="739" y2="384" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="412" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >title</text>
-<text x="350" y="412" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
+<text x="68" y="412" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >organizer_id</text>
+<text x="350" y="412" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >bigint</text>
+<rect x="470" y="391" width="62" height="30" rx="7" fill="#FFF1DC" stroke="#F0C98A" stroke-width="1.5"/>
+<text x="501.0" y="412" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="bold" fill="#8A5A12" text-anchor="middle" >논리</text>
+<text x="542" y="411" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="14" font-weight="normal" fill="#5B6478" text-anchor="start" >→ users</text>
 <line x1="41" y1="424" x2="739" y2="424" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="452" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >description</text>
-<text x="350" y="452" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >text</text>
+<text x="68" y="452" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >title</text>
+<text x="350" y="452" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
 <line x1="41" y1="464" x2="739" y2="464" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="492" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >image_url</text>
-<text x="350" y="492" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
+<text x="68" y="492" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >description</text>
+<text x="350" y="492" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >text</text>
 <line x1="41" y1="504" x2="739" y2="504" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="532" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >opens_at</text>
-<text x="350" y="532" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
+<text x="68" y="532" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >image_url</text>
+<text x="350" y="532" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
 <line x1="41" y1="544" x2="739" y2="544" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="572" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >closes_at</text>
+<text x="68" y="572" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >opens_at</text>
 <text x="350" y="572" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
 <line x1="41" y1="584" x2="739" y2="584" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="612" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >status</text>
-<text x="350" y="612" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
+<text x="68" y="612" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >closes_at</text>
+<text x="350" y="612" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
 <line x1="41" y1="624" x2="739" y2="624" stroke="#E3E6EC" stroke-width="1.5"/>
-<text x="68" y="652" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >created_at</text>
-<text x="350" y="652" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
+<text x="68" y="652" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >status</text>
+<text x="350" y="652" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >varchar</text>
+<line x1="41" y1="664" x2="739" y2="664" stroke="#E3E6EC" stroke-width="1.5"/>
+<text x="68" y="692" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >created_at</text>
+<text x="350" y="692" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
+<line x1="41" y1="704" x2="739" y2="704" stroke="#E3E6EC" stroke-width="1.5"/>
+<text x="68" y="732" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#1B2540" text-anchor="start" >cancelled_at</text>
+<text x="350" y="732" font-family="'JetBrains Mono', 'D2Coding', Menlo, Consolas, monospace" font-size="21" font-weight="normal" fill="#3C465E" text-anchor="start" >datetime</text>
 <rect x="903" y="204" width="700" height="344" rx="12" fill="#000" opacity="0.06"/>
 <rect x="900" y="200" width="700" height="344" rx="12" fill="#FFFFFF" stroke="#C9CFDB" stroke-width="2"/>
 <path d="M900 264 V212 Q900 200 912 200 H1588 Q1600 200 1600 212 V264 Z" fill="#16999A"/>
@@ -336,9 +344,9 @@
 <text x="1680.0" y="1007.0" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >held in</text>
 <text x="1634" y="1038.0" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >0..N</text>
 <text x="1740" y="1034.0" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >1</text>
-<path d="M1040 544 L1040 719.0 L420 719.0 L420 750" fill="none" stroke="#1B2540" stroke-width="3" marker-end="url(#arrow)"/>
-<rect x="560.5" y="699.0" width="159" height="40" rx="12" fill="#EEF1F6" stroke="#1B2540" stroke-width="2.5"/>
-<text x="640" y="728.0" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >waits for</text>
+<path d="M1040 544 L1040 759.0 L420 759.0 L420 750" fill="none" stroke="#1B2540" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="560.5" y="739.0" width="159" height="40" rx="12" fill="#EEF1F6" stroke="#1B2540" stroke-width="2.5"/>
+<text x="640" y="768.0" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >waits for</text>
 <text x="1062" y="574" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >1</text>
 <text x="456" y="742" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="24" font-weight="bold" fill="#1B2540" text-anchor="middle" >0..N</text>
 <path d="M740 1632.0 L820.0 1632.0 L820.0 878.0 L896 878.0" fill="none" stroke="#1B2540" stroke-width="3" marker-end="url(#arrow)"/>
