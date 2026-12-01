@@ -57,7 +57,7 @@ def main():
     scenario = sys.argv[1]
     raw_url = os.environ.get("MANAGEMENT_URL", "").rstrip("/")
     if not raw_url:
-        sys.exit("MANAGEMENT_URL을 지정하세요 (예: http://3.35.88.242:8081)")
+        sys.exit("MANAGEMENT_URL을 지정하세요 (예: http://<앱 IP>:8081)")
     parsed = urlsplit(raw_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.path not in {"", "/"}:
         sys.exit("MANAGEMENT_URL은 http(s)://호스트:포트 형식이어야 합니다.")

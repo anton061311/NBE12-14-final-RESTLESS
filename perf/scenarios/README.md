@@ -63,8 +63,8 @@ perf/scenarios/run-ticketing.sh simultaneous 100
 `run-ticketing.sh`가 테스트 시작 전 수집기를 자동으로 시작하고, 테스트 종료 후 마지막 지표를 저장한다. 관리 포트에 연결되지 않으면 테스트를 시작하지 않는다. 기본 간격은 2초이며 `INTERVAL=5`로 바꿀 수 있다. 별도 수집이 필요할 때는 아래 명령을 실행하고 `Ctrl-C`로 종료한다.
 
 ```bash
-MANAGEMENT_URL="http://3.35.88.242:8081" \
-PERF_ALLOWED_APP_HOSTS="3.35.88.242" \
+MANAGEMENT_URL="http://<앱 IP>:8081" \
+PERF_ALLOWED_APP_HOSTS="<앱 IP>" \
 python3 perf/scenarios/ticketing/collect-prometheus-csv.py simultaneous
 ```
 

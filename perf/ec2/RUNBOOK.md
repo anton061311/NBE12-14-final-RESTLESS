@@ -46,10 +46,12 @@ cat ~/.ssh/fanq-perf.pub
 
 ```
 Host fanq-perf
-  HostName 3.35.88.242
+  HostName <앱 IP>
   User perf-<본인>
   IdentityFile ~/.ssh/fanq-perf
 ```
+
+고정 서버와 EIP는 12-01에 정리했다(#672). `<앱 IP>`는 측정할 인스턴스의 공인 IP로 바꾼다. 인스턴스를 다시 띄우면 IP가 바뀐다.
 
 `ssh fanq-perf`로 접속해 `$R check`를 실행한다. `profile=perf db=perf-restless`가 나오면 준비가 끝났다.
 
