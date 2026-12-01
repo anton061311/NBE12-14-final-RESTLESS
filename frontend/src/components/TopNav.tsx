@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import Constellation from "./Constellation";
@@ -35,7 +35,8 @@ function activePage(pathname: string) {
 
 export default function TopNav({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { profile, ready } = useAuth();
+  const router = useRouter();
+  const { profile, ready, logout } = useAuth();
   const allowedAdmin = profile?.role === "ADMIN" || profile?.role === "ORGANIZER";
   const menu = PAGES.filter((p) => p.menu && (p.href !== "/admin" || (ready && allowedAdmin)));
   const current = activePage(pathname);
@@ -81,9 +82,22 @@ export default function TopNav({ children }: { children: React.ReactNode }) {
           <IntroToggle className="fq-top-icon" />
           <NotificationBell />
           {profile ? (
-            <Link href="/me" className="fq-top-me" aria-label={`${profile.nickname}, 마이페이지`} aria-current={current.href === "/me" ? "page" : undefined}>
-              <i aria-hidden="true" />
-            </Link>
+            <>
+              <Link href="/me" className="fq-top-me" aria-label={`${profile.nickname}, 마이페이지`} aria-current={current.href === "/me" ? "page" : undefined}>
+                <i aria-hidden="true" />
+              </Link>
+              {/* 로그인 버튼과 같은 자리, 맨 오른쪽에 둔다 */}
+              <button
+                type="button"
+                className="fq-top-login"
+                onClick={async () => {
+                  await logout();
+                  router.push("/home");
+                }}
+              >
+                로그아웃
+              </button>
+            </>
           ) : (
             <Link href="/login" className="fq-top-login">
               {ready ? "로그인" : "…"}

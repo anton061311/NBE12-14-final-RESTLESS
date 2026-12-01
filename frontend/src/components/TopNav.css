@@ -168,6 +168,15 @@
   font-weight: 700;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
+/* 로그아웃은 버튼이라 기본 테두리와 배경을 지운다 */
+button.fq-top-login {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
 
 /* 본 화면. 제목 줄과 본문이 같은 좌우 여백을 쓴다 */
 .u040 > .u040-main {
