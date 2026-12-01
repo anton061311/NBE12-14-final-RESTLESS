@@ -59,6 +59,9 @@ def run(users, enabled=True, rate=0, seconds=0, extra=None):
   HTTP_PROXY=f'http://127.0.0.1:{srv.server_port}',HTTPS_PROXY=f'http://127.0.0.1:{srv.server_port}',NO_PROXY='')
  env.update(extra or {})
  r=subprocess.run(['k6','run','--quiet',str(root/'perf/scenarios/ticketing/queue.js')],env=env,capture_output=True,text=True,timeout=90)
+ if r.returncode==0:
+  setup=json.loads(summary.read_text())['setup_data']
+  assert 'seatIds' not in setup and setup['ids']==[1,2,3], setup
  return r,(json.loads(summary.read_text())['metrics'] if summary.exists() else None)
 def c(m,name): return m[name]['values']['count'] if name in m else 0
 try:
