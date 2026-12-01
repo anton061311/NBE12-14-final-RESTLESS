@@ -5,13 +5,16 @@ export AWS_PAGER="" AWS_REGION=${AWS_REGION:-ap-northeast-2} AWS_PROFILE=${AWS_P
 PRIMARY_ID=${PRIMARY_ID:-i-012c4cd085e93faf1}      # fanq-db-ec2 (용량 Lambda가 관리하는 DB)
 SUBNET=${SUBNET:-subnet-0a6233b082c6ff5e2}          # 10.0.0.0/20, 2a. VIP는 같은 서브넷 안에서만 옮길 수 있다
 DB_SG=${DB_SG:-sg-0dc01858c0183395e}
-VIP=${VIP:-10.0.8.50}; VIP_CIDR=${VIP_CIDR:-20}; DEV=${DEV:-ens5}
+VIP=${VIP:-10.0.8.50}; DEV=${DEV:-ens5}
+# VIP는 두 DB OS에 /32로 늘 붙여 둔다(#728). 트래픽은 AWS ENI 할당이 정한다. /20이면 할당받지 않은 쪽 OS가
+# VIP를 나가는 연결의 출발 주소로 고를 수 있고 AWS가 그 패킷을 버린다. 접두어 길이는 os_vip_ensure에 /32로 고정한다
+
 KEY=${KEY:-$HOME/.ssh/fanq-keypair.pem}; KEY_NAME=${KEY_NAME:-fanq-keypair}
 REPL_USER=${REPL_USER:-repl}; REPL_PASS_FILE=${REPL_PASS_FILE:-$HOME/.fanq-repl}
 LOG=${LOG:-/dev/null}
 
 ms() { python3 -c 'import time;print(int(time.time()*1000))'; }
-log() { local m="$(ms) $*"; echo "[$(date +%T)] $*"; echo "$m" >> "$LOG"; }
+log() { local m; m="$(ms) $*"; echo "[$(date +%T)] $*"; echo "$m" >> "$LOG"; }
 die() { log "ERROR $*"; exit 1; }
 pub_of() { aws ec2 describe-instances --instance-ids $1 --query 'Reservations[0].Instances[0].PublicIpAddress' --output text; }
 priv_of() { aws ec2 describe-instances --instance-ids $1 --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text; }
@@ -26,6 +29,8 @@ cached_pub() { local v=PUB_${1//-/_}; if [[ -n ${!v:-} ]]; then echo "${!v}"; el
 # rsql <instance-id> <sql>: 그 서버 MySQL에 root로 실행(-N, 탭 구분). 비밀번호는 서버 안에서만 읽는다
 rsql() { local id=$1; shift
   printf '%s\n' "$*" | hssh $id 'P=$(sudo docker inspect perf-mysql --format "{{range .Config.Env}}{{println .}}{{end}}" | sed -n "s/^MYSQL_ROOT_PASSWORD=//p"); sudo docker exec -i -e MYSQL_PWD="$P" perf-mysql mysql -uroot -N --batch'; }
+# os_vip_ensure <instance-id>: OS에 VIP/32가 있게 한다. 예전 /20은 /32로 바꾼다(netplan으로 재부팅 뒤에도 유지)
+os_vip_ensure() { hssh $1 "ip -br addr show $DEV | grep -q ' $VIP/32' || { sudo ip addr del $VIP/20 dev $DEV 2>/dev/null; sudo ip addr add $VIP/32 dev $DEV; }; printf 'network:\n  version: 2\n  ethernets:\n    $DEV:\n      addresses: [$VIP/32]\n' | sudo tee /etc/netplan/60-fanq-vip.yaml >/dev/null && sudo chmod 600 /etc/netplan/60-fanq-vip.yaml && ip -br addr show $DEV | grep -q ' $VIP/32'"; }
 repl_pass() { [[ -s $REPL_PASS_FILE ]] || die "no $REPL_PASS_FILE"; cat "$REPL_PASS_FILE"; }
 # point_replica <replica-id> <source-private-ip>: GTID 자동 위치로 복제 시작. 비밀번호는 stdin으로만 넘긴다
 point_replica() { local id=$1 src=$2

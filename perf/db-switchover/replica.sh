@@ -39,7 +39,8 @@ bootcmd:
     json.dump(d, open(p, "w"))
     PY
       fi
-      rm -f /etc/netplan/60-fanq-vip.yaml
+      printf 'network:\n  version: 2\n  ethernets:\n    ens5:\n      addresses: [10.0.8.50/32]\n' > /etc/netplan/60-fanq-vip.yaml
+      chmod 600 /etc/netplan/60-fanq-vip.yaml
       touch /var/lib/fanq-replica-init
     fi
 EOF
