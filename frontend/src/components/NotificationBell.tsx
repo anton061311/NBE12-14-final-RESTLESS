@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
@@ -17,6 +17,8 @@ export default function NotificationBell() {
   const pathname = usePathname();
   const { profile, ready } = useAuth();
   const [unread, setUnread] = useState(0);
+  // 새 알림이 올 때마다 1씩 는다. key로 써서 같은 흔들림을 처음부터 다시 재생한다.
+  const [ring, setRing] = useState(0);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -24,11 +26,21 @@ export default function NotificationBell() {
   const wrap = useRef<HTMLDivElement>(null);
   // 다음 조회 시각. 화면을 옮겨 다녀도 첫 무작위 대기를 다시 뽑지 않는다.
   const nextPollAt = useRef<number | null>(null);
+  const lastUnread = useRef(0);
   const auctionDetail = /^\/auctions\/detail\/?$/.test(pathname);
   const signedIn = ready && !!profile;
 
+  // 안 읽은 개수가 늘었을 때만 종을 흔든다. 접속 뒤 첫 조회에서 안 읽은 알림이 있어도 한 번 흔든다.
+  const applyUnread = useCallback((count: number) => {
+    if (count > lastUnread.current) setRing((n) => n + 1);
+    lastUnread.current = count;
+    setUnread(count);
+  }, []);
+
   useEffect(() => {
     if (signedIn) return;
+    lastUnread.current = 0;
+    setRing(0);
     setUnread(0);
     setOpen(false);
     setItems([]);
@@ -44,7 +56,7 @@ export default function NotificationBell() {
     const load = () => {
       nextPollAt.current = Date.now() + POLL_MS;
       api<{ unreadCount: number }>("/api/me/notifications/unread-count")
-        .then((response) => { if (alive) setUnread(response.unreadCount); })
+        .then((response) => { if (alive) applyUnread(response.unreadCount); })
         .catch(() => {});
     };
     const schedule = () => {
@@ -62,7 +74,7 @@ export default function NotificationBell() {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [signedIn, auctionDetail]);
+  }, [signedIn, auctionDetail, applyUnread]);
 
   // 읽음 처리 직후에는 바로 한 번 센다. 알림을 눌러 경매 상세로 옮긴 뒤에도 받는다.
   useEffect(() => {
@@ -71,7 +83,7 @@ export default function NotificationBell() {
     const onChanged = () => {
       nextPollAt.current = Date.now() + POLL_MS;
       api<{ unreadCount: number }>("/api/me/notifications/unread-count")
-        .then((response) => { if (alive) setUnread(response.unreadCount); })
+        .then((response) => { if (alive) applyUnread(response.unreadCount); })
         .catch(() => {});
     };
     window.addEventListener(NOTIFICATIONS_CHANGED, onChanged);
@@ -79,7 +91,7 @@ export default function NotificationBell() {
       alive = false;
       window.removeEventListener(NOTIFICATIONS_CHANGED, onChanged);
     };
-  }, [signedIn]);
+  }, [signedIn, applyUnread]);
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -120,9 +132,12 @@ export default function NotificationBell() {
     <div className="notification-bell-wrap" ref={wrap}>
       <button type="button" className="notification-bell" aria-label={`알림${unread ? ` ${unread}개 안 읽음` : ""}`}
         aria-expanded={open} onClick={openRecent}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+        <svg key={`bell-${ring}`} className={ring > 0 ? "is-ringing" : undefined} viewBox="0 0 24 24" aria-hidden="true">
+          <path className="notification-bell-body" d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+          <path className="notification-bell-clapper" d="M10 21h4" />
+        </svg>
         <span>알림</span>
-        {unread > 0 ? <em>{unread > 99 ? "99+" : unread}</em> : null}
+        {unread > 0 ? <em key={`badge-${ring}`}>{unread > 99 ? "99+" : unread}</em> : null}
       </button>
       {open ? (
         <div className="notification-recent" role="dialog" aria-label="최근 알림">
