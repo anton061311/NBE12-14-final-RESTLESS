@@ -142,14 +142,16 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
   const { profile } = useAuth();
   const isAdmin = profile?.role === "ADMIN";
   const btn = useRef<HTMLButtonElement>(null);
-  const [f, setF] = useState(() => ({
+  const blankForm = () => ({
     title: "",
     description: "",
     imageUrl: "https://",
     opensAt: isAdmin ? nextSlot(60 * 60_000) : nextOrganizerHour(),
     closesAt: local(3 * 86400_000),
-  }));
-  const [variants, setVariants] = useState([{ skuCode: "M", optionName: "M 사이즈", priceAmount: 69000, totalQuantity: 300 }]);
+  });
+  const blankVariants = () => [{ skuCode: "M", optionName: "M 사이즈", priceAmount: 69000, totalQuantity: 300 }];
+  const [f, setF] = useState(blankForm);
+  const [variants, setVariants] = useState(blankVariants);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -171,6 +173,9 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
       } catch (err) {
         toast(`드롭 #${r.dropId}을 등록했지만 공개하지 못했어요. 아래 목록에서 공개를 눌러 주세요. ${(err as ApiError).message}`, "err");
       }
+      // 같은 내용을 한 번 더 눌러 중복 드롭이 공개되지 않도록 등록되면 폼을 비운다
+      setF(blankForm());
+      setVariants(blankVariants());
       onCreated();
     } catch (err) {
       const ex = err as ApiError;
