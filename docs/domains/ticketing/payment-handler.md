@@ -22,7 +22,7 @@
 | onFailed | 해당 시도 최종 실패 확인, 다른 미완료 시도 없음과 현재 기한 검증 | 기한 전 PAYMENT_PENDING/HELD 유지. 기한과 같거나 이후 RELEASED, 선점 RELEASED·좌석 반환·reserved 감소 |
 | onUnknown | 해당 시도의 결과 불명확 기록 | PAYMENT_PENDING → RECONCILING. 좌석 HELD와 reserved 유지 |
 | onRefunded(COMPENSATION) | 현재 시도의 PG 취소 확정, 미확정 예약·자원 검증 | 예약·선점 RELEASED, 좌석 AVAILABLE/NULL, reserved 감소, 주문 CANCELLED. confirmed는 유지 |
-| onRefundRequesting(CUSTOMER_REFUND) | 본인 결제와 기한·확정 자원 검증 | 예약·주문 REFUND_PENDING, 좌석과 티켓 보존 |
+| onRefundRequesting(CUSTOMER_REFUND) | 본인 결제·공연장 시간대의 100% 전액 환불 구간·확정 자원 검증. 부분 환불 전에는 80%·70% 구간을 거절 | 예약·주문 REFUND_PENDING, 좌석과 티켓 보존 |
 | onRefundRejected(CUSTOMER_REFUND) | PG 취소 최종 거절 | 예약 REFUND_RECONCILING, 주문 REFUND_REVIEW, 좌석과 티켓 보존 |
 | onRefunded(CUSTOMER_REFUND) | 동일 결제와 확정 자원 검증 후 전액 취소 확정 | 예약 CANCELLED, 주문 REFUNDED, 티켓 CANCELLED, 좌석 AVAILABLE, confirmed 감소 |
 
@@ -207,7 +207,11 @@ TicketPaymentResultHandler를 PayableType.TICKET의 Spring 빈으로 등록했�
 
 TicketOrderPayableResolver는 주문 ID로 예약을 조회해 OrderPayable(TICKET, 예약 ID, 최초 payment_expires_at)을 제공한다. 상태·기한에 따라 정보를 숨기지 않으며 결제 자격 조회 load를 재사용하지 않는다. 기존 공통 주문 상세가 소유권을 먼저 확인하고 최근 결제를 조회한다. 이 연결은 승인·취소 callback을 호출하거나 결제 시도를 생성하지 않는다. 기존 공통 API만 사용하며 공통 운영 코드·DB 스키마 변경은 없다.
 
-## 정상 환불 요청 내부 준비 (2026-11-22)
+<a id="정상-환불-요청-내부-준비-2026-11-22"></a>
+
+## 정상 환불 요청 내부 준비 — 2026-11-22 구현 당시 기록
+
+> 이 절은 구현 당시의 이력이다. 아래의 1시간 전·DB UTC 기준은 현재 고객 환불 정책이 아니다. 현재 정책은 [주최자 정책 9절](organizer-policy.md#9-고객-환불)과 [구현 상태](organizer-implementation.md#2-2026-11-26-정책-개정과의-차이)를 따른다.
 
 - 정책: 예약 단위 전체 취소, 수수료 없이 전액 환불한다. 공연 시작 1시간 전 정각부터 새 환불 요청을 거절한다. 판단은 티켓팅 구매 관리·예약·좌석 잠금과 검증 후 DB UTC 시각 기준이다.
 - `TicketPaymentService.requestCustomerRefund`는 공통 트랜잭션에 참여하는 내부 단계다. CUSTOMER_REFUND와 확정된 동일 paymentId·CONFIRMED 예약, PAID 주문, 확정 선점과 SOLD/현재 소유권, 확정 수량, 좌석별 미사용 ISSUED 티켓 및 최초 가격 합계를 검증한다. 회차 시작 시각은 기존 공연 조회 계약으로 확인한다.

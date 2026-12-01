@@ -49,8 +49,11 @@ import com.restless.ticketing.infrastructure.TicketSeatRepository;
 import com.restless.ticketing.infrastructure.TicketRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -1480,6 +1483,18 @@ class TicketCheckoutServiceTest {
             return accepted;
         }
 
+        private AcceptedReservation confirmedInFullRefundWindow() {
+            var accepted = confirmed();
+            Instant now = databaseNow();
+            ZoneId venueZone = ZoneId.of(jdbc.queryForObject("SELECT v.timezone FROM performances p JOIN venues v ON v.id=p.venue_id WHERE p.id=?", String.class, fixture.performanceId()));
+            LocalDate performanceDate = now.atZone(venueZone).toLocalDate().plusDays(7);
+            Instant startsAt = performanceDate.atTime(20, 0).atZone(venueZone).toInstant();
+            Instant bookingClosesAt = performanceDate.minusDays(1).atTime(17, 0).atZone(venueZone).toInstant();
+            jdbc.update("UPDATE performances SET starts_at=?, booking_closes_at=? WHERE id=?",
+                    Timestamp.from(startsAt), Timestamp.from(bookingClosesAt), fixture.performanceId());
+            return accepted;
+        }
+
         @Test
         @DisplayName("확정 좌석과 주문 금액이 다르면 환불 요청을 중단하고 확정 자원을 보존한다")
         void refundRequestRejectsOrderAmountMismatch() {
@@ -1500,7 +1515,7 @@ class TicketCheckoutServiceTest {
         @Test
         @DisplayName("전액 환불 대기와 주문 변경은 함께 롤백되며 수락 시 티켓·좌석·구매 수량을 보존한다")
         void requestIsAtomicAndKeepsResources() {
-            var accepted = confirmed();
+            var accepted = confirmedInFullRefundWindow();
             var context = new RefundContext(accepted.attempt().paymentId(), PaymentRefundKind.CUSTOMER_REFUND);
             Long id = accepted.reservation().reservationId();
             assertThatThrownBy(() -> paymentTransaction(() -> {
@@ -1519,30 +1534,37 @@ class TicketCheckoutServiceTest {
             assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, context))).isEqualTo(ApprovalDecision.reject("TICKET_NOT_REFUNDABLE"));
         }
 
-        @Test
-        @DisplayName("결제 ID·종류·사용 티켓과 환불 마감 직전·정각·이후를 검증한다")
-        void rejectsIneligibleRequestAndDeadlineBoundary() {
+        @ParameterizedTest(name = "공연 {0}일 전 환불 요청 수락={1}")
+        @CsvSource({"7, true", "6, false", "2, false"})
+        @DisplayName("공연장 현지 날짜 기준 7일 전 구간만 전액 환불로 수락한다")
+        void acceptsOnlyFullRefundWindow(int daysBeforePerformance, boolean expected) {
             var accepted = confirmed();
             Long id = accepted.reservation().reservationId();
             Long paymentId = accepted.attempt().paymentId();
             var context = new RefundContext(paymentId, PaymentRefundKind.CUSTOMER_REFUND);
             assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, new RefundContext(paymentId + 1, PaymentRefundKind.CUSTOMER_REFUND)))).isEqualTo(ApprovalDecision.reject("TICKET_NOT_REFUNDABLE"));
             assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, new RefundContext(paymentId, PaymentRefundKind.COMPENSATION)))).isEqualTo(ApprovalDecision.reject("TICKET_INVALID_REFUND"));
-            paymentTransaction(() -> {
-                var reservation = reservations.findById(id).orElseThrow();
-                Instant boundary = databaseNow();
-                Instant start = boundary.plusSeconds(3600);
-                assertThat(reservation.canRequestRefund(paymentId, boundary.minusNanos(1000), start)).isTrue();
-                assertThat(reservation.canRequestRefund(paymentId, boundary, start)).isFalse();
-                assertThat(reservation.canRequestRefund(paymentId, boundary.plusNanos(1000), start)).isFalse();
-                return null;
-            });
-            jdbc.update("UPDATE performances SET starts_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 59 MINUTE), booking_closes_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 MINUTE) WHERE id=?", fixture.performanceId());
-            assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, context))).isEqualTo(ApprovalDecision.reject("TICKET_REFUND_DEADLINE_PASSED"));
-            jdbc.update("UPDATE performances SET starts_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 2 HOUR) WHERE id=?", fixture.performanceId());
+            Instant now = databaseNow();
+            ZoneId venueZone = ZoneId.of(jdbc.queryForObject("SELECT v.timezone FROM performances p JOIN venues v ON v.id=p.venue_id WHERE p.id=?", String.class, fixture.performanceId()));
+            LocalDate performanceDate = now.atZone(venueZone).toLocalDate().plusDays(daysBeforePerformance);
+            Instant startsAt = performanceDate.atTime(20, 0).atZone(venueZone).toInstant();
+            Instant bookingClosesAt = performanceDate.minusDays(1).atTime(17, 0).atZone(venueZone).toInstant();
+            jdbc.update("UPDATE performances SET starts_at=?, booking_closes_at=? WHERE id=?",
+                    Timestamp.from(startsAt), Timestamp.from(bookingClosesAt), fixture.performanceId());
+            assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, context)))
+                    .isEqualTo(expected ? ApprovalDecision.accept() : ApprovalDecision.reject("TICKET_REFUND_DEADLINE_PASSED"));
+            assertThat(reservationStatus(id)).isEqualTo(expected ? "REFUND_PENDING" : "CONFIRMED");
+        }
+
+        @Test
+        @DisplayName("사용한 티켓은 환불 구간 안이어도 환불할 수 없다")
+        void rejectsUsedTicketWithinFullRefundWindow() {
+            var accepted = confirmed();
+            Long id = accepted.reservation().reservationId();
+            var context = new RefundContext(accepted.attempt().paymentId(), PaymentRefundKind.CUSTOMER_REFUND);
             jdbc.update("UPDATE tickets SET status='USED', used_at=UTC_TIMESTAMP(6) WHERE reservation_id=?", id);
             assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, context))).isEqualTo(ApprovalDecision.reject("TICKET_NOT_REFUNDABLE"));
-            assertThat(jdbc.queryForObject("SELECT status FROM ticket_reservations WHERE id=?", String.class, id)).isEqualTo("CONFIRMED");
+            assertThat(reservationStatus(id)).isEqualTo("CONFIRMED");
             assertThat(orders.find(accepted.checkout().orderId()).orElseThrow().status()).isEqualTo(OrderStatus.PAID);
         }
 
@@ -1580,7 +1602,7 @@ class TicketCheckoutServiceTest {
         @Test
         @DisplayName("동시 환불 요청은 하나만 대기로 전환하고 확정 좌석을 반환하지 않는다")
         void concurrentRequestsKeepConfirmedSeats() throws Exception {
-            var accepted = confirmed();
+            var accepted = confirmedInFullRefundWindow();
             Long id = accepted.reservation().reservationId();
             var context = new RefundContext(accepted.attempt().paymentId(), PaymentRefundKind.CUSTOMER_REFUND);
             var ready = new CountDownLatch(2);
@@ -1619,6 +1641,7 @@ class TicketCheckoutServiceTest {
             var payment = commonPayments.prepare(new PreparePaymentCommand(fixture.firstUserId(), PayableType.TICKET, reservation.reservationId(), "customer-before-concert-delete"));
             fakePg.willApprove(payment.pgOrderId());
             commonPayments.confirm(new ConfirmPaymentCommand(fixture.firstUserId(), "customer-before-delete-confirm", payment.pgOrderId(), payment.amount()));
+            setPerformanceWithinFullRefundWindow();
             commonRefunds.refund(new RefundPaymentCommand(fixture.firstUserId(), payment.paymentId(), "customer-before-delete-refund", "cancel"));
             jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", fixture.firstUserId());
             Long concertId = jdbc.queryForObject("SELECT concert_id FROM performances WHERE id=?", Long.class, fixture.performanceId());
@@ -1848,10 +1871,23 @@ class TicketCheckoutServiceTest {
             Long id = accepted.reservation().reservationId();
             assertThat(paymentTransaction(() -> paymentService.onApproved(id, approved(accepted))))
                     .isEqualTo(ApprovalDecision.accept());
+            setPerformanceWithinFullRefundWindow();
             var refund = new RefundContext(accepted.attempt().paymentId(), PaymentRefundKind.CUSTOMER_REFUND);
             assertThat(paymentTransaction(() -> paymentService.requestCustomerRefund(id, refund)))
                     .isEqualTo(ApprovalDecision.accept());
             return accepted;
+        }
+
+        private void setPerformanceWithinFullRefundWindow() {
+            Instant now = databaseNow();
+            ZoneId venueZone = ZoneId.of(jdbc.queryForObject(
+                    "SELECT v.timezone FROM performances p JOIN venues v ON v.id=p.venue_id WHERE p.id=?",
+                    String.class, fixture.performanceId()));
+            LocalDate performanceDate = now.atZone(venueZone).toLocalDate().plusDays(7);
+            Instant startsAt = performanceDate.atTime(20, 0).atZone(venueZone).toInstant();
+            Instant bookingClosesAt = performanceDate.minusDays(1).atTime(17, 0).atZone(venueZone).toInstant();
+            jdbc.update("UPDATE performances SET starts_at=?, booking_closes_at=? WHERE id=?",
+                    Timestamp.from(startsAt), Timestamp.from(bookingClosesAt), fixture.performanceId());
         }
 
         private List<Object> refundSnapshot(AcceptedReservation accepted) {
@@ -1875,6 +1911,7 @@ class TicketCheckoutServiceTest {
             fakePg.willApprove(payment.pgOrderId());
             commonPayments.confirm(new ConfirmPaymentCommand(fixture.firstUserId(), "customer-key-" + payment.paymentId(),
                     payment.pgOrderId(), payment.amount()));
+            setPerformanceWithinFullRefundWindow();
             doAnswer(invocation -> {
                 assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 if (outcome.equals("REJECTED")) return new PgCancelResult.Rejected("CANCEL_REJECTED", "rejected");

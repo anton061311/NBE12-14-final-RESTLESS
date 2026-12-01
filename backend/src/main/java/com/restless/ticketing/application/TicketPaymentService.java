@@ -27,6 +27,7 @@ import com.restless.ticketing.infrastructure.TicketSeatRepository;
 import com.restless.ticketing.infrastructure.TicketRepository;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -294,14 +295,15 @@ public class TicketPaymentService {
             throw new IllegalStateException("예약 회차와 좌석 정보가 일치하지 않습니다.");
         }
         Instant startsAt = descriptions.getFirst().startsAt();
+        ZoneId venueZone = ZoneId.of(descriptions.getFirst().venueTimezone());
         Instant now = databaseNow();
         if (organizerCancelled) {
             reservation.requestOrganizerRefund(refund.paymentId());
         } else {
-            if (!reservation.canRequestRefund(refund.paymentId(), now, startsAt)) {
+            if (!reservation.canRequestRefund(refund.paymentId(), now, startsAt, venueZone)) {
                 return ApprovalDecision.reject("TICKET_REFUND_DEADLINE_PASSED");
             }
-            reservation.requestRefund(refund.paymentId(), now, startsAt);
+            reservation.requestRefund(refund.paymentId(), now, startsAt, venueZone);
         }
         if (order.status() == OrderStatus.REFUND_REVIEW) orders.changeStatus(order.orderId(), OrderStatus.PAID);
         orders.changeStatus(order.orderId(), OrderStatus.REFUND_PENDING);
