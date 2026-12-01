@@ -5,10 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { useTheme } from "@/lib/hooks";
 import Constellation from "./Constellation";
 import IntroToggle from "./IntroToggle";
-import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import "./SideRail.css";
 
@@ -72,7 +70,6 @@ export default function SideRail({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { profile, ready, logout } = useAuth();
   const [wide, setWide] = useState(false);
-  const tone = useTheme();
   const liRefs = useRef<(HTMLLIElement | null)[]>([]);
   const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const [hlY, setHlY] = useState(0);
@@ -126,7 +123,7 @@ export default function SideRail({ children }: { children: React.ReactNode }) {
     <div className={`u040${wide ? " is-wide" : ""}`}>
       <div className="u040-sky" aria-hidden="true">
         {/* 본 화면 배경: 빛줄기가 날아다니는 별빛 대신 조용한 별자리 */}
-        <Constellation tone={tone} />
+        <Constellation />
       </div>
       <nav ref={railRef} className="u040-rail" aria-label="주 메뉴">
         <Link href="/home" className="u040-top" aria-label="FANQ 홈으로" aria-current={pathname === "/home" ? "page" : undefined}>
@@ -187,8 +184,7 @@ export default function SideRail({ children }: { children: React.ReactNode }) {
           ))}
         </ul>
         <div className="u040-foot">
-          <ThemeToggle className="u040-theme" />
-          <IntroToggle className="u040-theme" />
+          <IntroToggle className="u040-foot-btn" />
           {profile ? (
             <div className="u040-me">
               <Link href="/me" className="u040-me-link" aria-label={`${profile.nickname}, 마이페이지`}>
@@ -232,8 +228,7 @@ export default function SideRail({ children }: { children: React.ReactNode }) {
           </div>
           <div className="u040-head-r">
             <NotificationBell />
-            <ThemeToggle className="u040-head-theme" />
-            <IntroToggle className="u040-head-theme" />
+            <IntroToggle className="u040-head-btn" />
             {/* 레일의 로그아웃은 메뉴를 펼쳐야 보이므로, 메인 화면에서는 머리말에도 둔다 */}
             {pathname === "/home" && profile ? (
               <button type="button" className="u040-head-out" onClick={() => logout()}>

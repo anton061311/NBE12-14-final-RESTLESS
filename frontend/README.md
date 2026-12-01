@@ -47,5 +47,5 @@ npm run dev          # http://localhost:3000
 - `src/lib/api.ts` — fetch 래퍼. Bearer 토큰, `credentials: 'include'`(Refresh 쿠키), 401 시 `/api/auth/refresh` 한 번 재시도, `Idempotency-Key` 지원
 - `src/lib/types.ts` — 백엔드 DTO 타입
 - `src/components/` — Starfield(#330), SplitMenu(#312), Marquee(#394), SideRail(#040), Poster, Cards, Tabs
-- 테마: `src/app/globals.css`의 `--ux-*` 토큰. 기본은 **우주(다크)**, 레일의 테마 버튼으로 **새벽(라이트)** 으로 바꿀 수 있다(`data-theme`).
+- 테마: `src/app/globals.css`의 `--ux-*` 토큰. **우주(다크)** 하나만 있다.
 - 본 화면(`(main)` 레이아웃) 뒤에도 인트로와 같은 별빛(Starfield)이 흐른다. 들어올 때 워프에서 순항으로 감속하고, 스크롤하면 빨라진다. 카드·레일·문구 띠는 별이 비치는 유리판이다.

@@ -63,8 +63,7 @@
 .u040 .fq-btn:hover {
   transform: translateY(-1px);
 }
-.u040 .fq-btn.is-grad,
-:root:not([data-theme="dark"]) .fq-btn.is-grad {
+.u040 .fq-btn.is-grad {
   color: var(--ux-page);
 }
 .u040 .fq-chip {

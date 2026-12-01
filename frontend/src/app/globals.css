@@ -1,81 +1,8 @@
 /* ─────────────────────────────────────────────────────────────
    FANQ 테마 토큰 — lucianLabs UI 공통 토큰(--ux-*)을 그대로 쓴다.
-   라이트 기본 → 시스템 다크면 다크 → data-theme 명시값 우선.
+   테마는 우주(다크) 하나다.
    ───────────────────────────────────────────────────────────── */
 :root {
-  color-scheme: light;
-  --ux-page: #ece9f7;
-  --ux-surface: rgba(255, 255, 255, 0.7);
-  --ux-surface-2: rgba(255, 255, 255, 0.55);
-  --ux-surface-3: rgba(106, 87, 242, 0.1);
-  --fq-deep: rgba(18, 16, 40, 0.86);
-  --ux-ink: #16151b;
-  --ux-ink-2: #57535f;
-  --ux-ink-3: #8e8a97;
-  --ux-line: rgba(22, 21, 27, 0.09);
-  --ux-line-2: rgba(22, 21, 27, 0.17);
-  --ux-accent: #6a57f2;
-  --ux-accent-2: #2f8fe0;
-  --ux-accent-soft: rgba(106, 87, 242, 0.12);
-  --ux-accent-ink: #ffffff;
-  --ux-mint: #119c72;
-  --ux-warn: #d6731e;
-  --ux-danger: #d93a55;
-  --ux-hot: #ff5a6e;
-  --ux-glass: rgba(255, 255, 255, 0.58);
-  --ux-glass-line: rgba(255, 255, 255, 0.85);
-  --ux-shadow: rgba(40, 30, 80, 0.14);
-  --ux-shadow-strong: rgba(40, 30, 80, 0.3);
-  --ux-grad: linear-gradient(120deg, #16151b, #2a2836);
-  --ux-grad-hot: linear-gradient(120deg, #e5324a, #d42a43);
-  --ux-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ux-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --fq-aurora-a: rgba(123, 97, 255, 0.16);
-  --fq-aurora-b: rgba(61, 139, 255, 0.12);
-  --fq-aurora-c: rgba(255, 122, 147, 0.12);
-  --fq-logo: linear-gradient(120deg, #6a57f2, #3d8bff 45%, #1fa889 72%, #d94f86);
-  --fq-logo-ink: #ffffff;
-  --fq-glass-btn: rgba(22, 21, 40, 0.05);
-  --fq-glass-btn-line: rgba(22, 21, 40, 0.16);
-  --fq-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --ux-page: #04050c;
-    --ux-surface: rgba(18, 20, 40, 0.58);
-    --ux-surface-2: rgba(255, 255, 255, 0.05);
-    --ux-surface-3: rgba(255, 255, 255, 0.1);
-    --fq-deep: rgba(10, 12, 30, 0.6);
-    --ux-ink: #f4f0e8;
-    --ux-ink-2: rgba(244, 240, 232, 0.68);
-    --ux-ink-3: rgba(244, 240, 232, 0.42);
-    --ux-line: rgba(255, 255, 255, 0.08);
-    --ux-line-2: rgba(255, 255, 255, 0.16);
-    --ux-accent: #b7a4ff;
-    --ux-accent-2: #7db4ff;
-    --ux-accent-soft: rgba(183, 164, 255, 0.15);
-    --ux-accent-ink: #0b0c12;
-    --ux-mint: #7ee8c0;
-    --ux-warn: #ffb26b;
-    --ux-danger: #ff7d8c;
-    --ux-hot: #ff7d8c;
-    --ux-glass: rgba(255, 255, 255, 0.07);
-    --ux-glass-line: rgba(255, 255, 255, 0.18);
-    --ux-shadow: rgba(0, 0, 0, 0.45);
-    --ux-shadow-strong: rgba(0, 0, 0, 0.72);
-    --ux-grad: linear-gradient(120deg, #ffffff, #e9e6f2);
-    --ux-grad-hot: linear-gradient(120deg, #ff5a6e, #f0425a);
-    --fq-aurora-a: rgba(183, 164, 255, 0.14);
-    --fq-aurora-b: rgba(125, 180, 255, 0.1);
-    --fq-aurora-c: rgba(255, 125, 140, 0.08);
-    --fq-logo: linear-gradient(120deg, #e6dcff, #b7a4ff 30%, #7db4ff 55%, #a5f2d3 78%, #ff9aae);
-    --fq-logo-ink: #0b0c12;
-    --fq-glass-btn: rgba(255, 255, 255, 0.08);
-    --fq-glass-btn-line: rgba(255, 255, 255, 0.2);
-  }
-}
-:root[data-theme="dark"] {
   color-scheme: dark;
   --ux-page: #04050c;
   --ux-surface: rgba(18, 20, 40, 0.58);
@@ -108,6 +35,9 @@
   --fq-logo-ink: #0b0c12;
   --fq-glass-btn: rgba(255, 255, 255, 0.08);
   --fq-glass-btn-line: rgba(255, 255, 255, 0.2);
+  --ux-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ux-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --fq-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* ── 베이스 ─────────────────────────────────────────────── */
@@ -195,14 +125,6 @@ button {
 .fq-btn.is-grad {
   background: var(--ux-grad);
   color: #0b0c12;
-}
-:root:not([data-theme="dark"]) .fq-btn.is-grad {
-  color: #fff;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .fq-btn.is-grad {
-    color: #0b0c12;
-  }
 }
 .fq-btn.is-hot {
   background: var(--ux-grad-hot);
@@ -493,9 +415,10 @@ textarea.fq-input {
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
   backdrop-filter: blur(16px) saturate(1.3);
 }
-:root[data-theme="dark"] .fq-card,
-:root[data-theme="dark"] .fq-tabs,
-:root[data-theme="dark"] .fq-perf,
-:root[data-theme="dark"] .fq-kv-box {
+/* :root를 두 번 써서 화면별 카드 그림자보다 우선하게 한다 */
+:root:root .fq-card,
+:root:root .fq-tabs,
+:root:root .fq-perf,
+:root:root .fq-kv-box {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 30px 60px -40px rgba(0, 0, 0, 0.9);
 }

@@ -7,14 +7,14 @@ import { useEffect, useRef } from "react";
  * 마우스 근처의 별만 조금 밝아진다. 스크롤하면 깊이에 따라 다른 속도로 밀려 원근감이 생긴다.
  * 내용 뒤에서 조용히 있어야 하므로 초당 30장만 그리고, 탭이 가려지면 멈춘다.
  */
-export default function Constellation({ tone = "dark" }: { tone?: "dark" | "light" }) {
+export default function Constellation() {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = ref.current!;
     const ctx = canvas.getContext("2d")!;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const ink = tone === "light" ? "40,34,90" : "226,222,255";
+    const ink = "226,222,255";
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     type Star = { x: number; y: number; z: number; vx: number; vy: number; ph: number };
     let stars: Star[] = [];
@@ -134,7 +134,7 @@ export default function Constellation({ tone = "dark" }: { tone?: "dark" | "ligh
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [tone]);
+  }, []);
 
   return <canvas ref={ref} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden="true" />;
 }
