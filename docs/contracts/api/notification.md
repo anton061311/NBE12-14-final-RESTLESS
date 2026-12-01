@@ -39,7 +39,7 @@
 }
 ```
 
-- `targetType`: `AUCTION`(경매 상세), `CREDIT_CHARGE`(구매 내역), `FAN_MEETING`(팬미팅 결과, #683). 값이 늘 수 있으므로 화면은 모르는 값이면 이동하지 않는다. 이동할 주소는 화면이 정한다.
+- `targetType`: `AUCTION`(경매 상세), `CREDIT_CHARGE`(구매 내역), `FAN_MEETING`(팬미팅 결과, #683), `TICKET`(내 티켓, #684), `ORDER`(주문 내역, #684). 값이 늘 수 있으므로 화면은 모르는 값이면 이동하지 않는다. 이동할 주소는 화면이 정한다.
 - 정렬은 `occurredAt` 내림차순, 같으면 `notificationId` 내림차순이다.
 
 ## 안 읽은 개수

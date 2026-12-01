@@ -26,6 +26,13 @@
 | `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 확정 트랜잭션 | 크레딧 알림 리스너 |
 | `FanMeetingOrderResultEvent(result, eventId, orderId, userId, paymentId, occurredAt)` (#683) | 팬미팅 주문 만료·확인 중 결제의 확정·실패·환불 완료 트랜잭션. `result`는 `EXPIRED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `REFUNDED` | 팬미팅 알림 리스너 |
 
+티켓팅 (#684):
+
+| 이벤트 | 발행 | 받는 쪽 |
+|---|---|---|
+| `TicketPerformanceCancelledEvent(performanceId, cancelledAt, recipients)` | 주최 측 취소 트랜잭션. 회차마다 하나. `recipients`는 이번에 처음 취소된 예약의 예약 ID, 회원, 환불 확인 필요 여부. 비어 있으면 발행하지 않는다 | 티켓팅 알림 리스너 |
+| `TicketReservationResultEvent(result, reservationId, performanceId, orderId, userId, paymentId, retryable, occurredAt)` | 결제·환불 결과 반영 트랜잭션. `result`는 `CANCELLED`, `REFUNDED`, `REFUND_REJECTED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED` | 티켓팅 알림 리스너 |
+
 팬미팅 당첨·승격은 이벤트 대신 커밋 뒤 부르는 `NotificationRequestPort`를 쓴다 ([팬미팅 transactions.md](../../domains/fanmeeting/transactions.md) 11절).
 
 알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).

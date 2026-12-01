@@ -88,4 +88,25 @@ LEFT JOIN notifications n ON n.user_id = o.user_id
 WHERE o.status = 'REFUNDED'
   AND o.updated_at >= @notification_enabled_at
   AND o.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'TICKET_CANCELLED', CAST(r.id AS CHAR), r.user_id
+FROM ticket_reservations r
+LEFT JOIN notifications n ON n.user_id = r.user_id
+    AND n.event_key = CONCAT('TICKET_CANCELLED:', r.id)
+WHERE r.organizer_cancelled_at IS NOT NULL
+  AND r.status = 'CONFIRMED'
+  AND r.organizer_cancelled_at >= @notification_enabled_at
+  AND r.organizer_cancelled_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'TICKET_REFUNDED', CAST(r.id AS CHAR), r.user_id
+FROM ticket_reservations r
+JOIN orders o ON o.id = r.order_id
+LEFT JOIN notifications n ON n.user_id = r.user_id
+    AND n.event_key = CONCAT('TICKET_REFUNDED:', r.id)
+WHERE r.status = 'CANCELLED'
+  AND o.status = 'REFUNDED'
+  AND o.updated_at >= @notification_enabled_at
+  AND o.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
   AND n.notification_id IS NULL;

@@ -37,6 +37,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -60,6 +61,7 @@ public class TicketPaymentService {
     private final JdbcTemplate jdbc;
     private final MeterRegistry metrics;
     private final ConcertQueryService concerts;
+    private final ApplicationEventPublisher events;
 
     /**
      * 결제 대상은 예약 ID다. 공통 결제는 활성 결제 행을 먼저 잠근 뒤 이 조회를 호출한다.
@@ -166,6 +168,7 @@ public class TicketPaymentService {
             return ApprovalDecision.reject("TICKET_RESERVATION_NOT_FOUND");
         }
         TicketReservation reservation = locked.reservation();
+        TicketReservationStatus previousStatus = reservation.getStatus();
         if (!reservation.matchesPaymentAttempt(payment.paymentId(), payment.approvalStartedAt())) {
             return ApprovalDecision.reject("TICKET_PAYMENT_ATTEMPT_MISMATCH");
         }
@@ -219,6 +222,11 @@ public class TicketPaymentService {
         locked.limit().confirm(lockedSeats.size());
         reservation.confirmPayment(payment.paymentId(), payment.approvalStartedAt());
         orders.changeStatus(order.orderId(), OrderStatus.PAID);
+        if (reservation.getOrganizerCancelledAt() != null) {
+            publishResult(TicketReservationResultEvent.Result.CANCELLED, reservation, payment.paymentId(), false, issuedAt);
+        } else if (previousStatus == TicketReservationStatus.RECONCILING) {
+            publishResult(TicketReservationResultEvent.Result.PAYMENT_CONFIRMED, reservation, payment.paymentId(), false, issuedAt);
+        }
         return ApprovalDecision.accept();
     }
 
@@ -232,6 +240,7 @@ public class TicketPaymentService {
             return;
         }
         TicketReservation reservation = locked.reservation();
+        TicketReservationStatus previousStatus = reservation.getStatus();
         List<HeldSeat> lockedSeats = lockReservationSeats(reservation);
         OrderView order = validatePendingResources(locked, lockedSeats);
         Instant now = databaseNow();
@@ -241,6 +250,11 @@ public class TicketPaymentService {
         reservation.failPayment(attempt.paymentId(), attempt.approvalStartedAt(), now);
         orders.changeStatus(order.orderId(), reservation.getStatus() == TicketReservationStatus.RELEASED
                 ? OrderStatus.CANCELLED : OrderStatus.PENDING_PAYMENT);
+        if (previousStatus == TicketReservationStatus.RECONCILING) {
+            publishResult(TicketReservationResultEvent.Result.PAYMENT_FAILED, reservation, attempt.paymentId(),
+                    reservation.getStatus() == TicketReservationStatus.PAYMENT_PENDING
+                            && reservation.getOrganizerCancelledAt() == null, now);
+        }
     }
 
     /** 불명확은 실패가 아니다. 최초 기한이 지나도 현재 시도와 좌석을 보호한다. */
@@ -346,9 +360,11 @@ public class TicketPaymentService {
             compensationAnomaly(reservationId, refund.paymentId(), "RESOURCE_MISMATCH");
             return;
         }
-        releasePendingResources(locked, lockedSeats, databaseNow());
+        Instant now = databaseNow();
+        releasePendingResources(locked, lockedSeats, now);
         reservation.completeCompensation(refund.paymentId());
         orders.changeStatus(order.orderId(), OrderStatus.CANCELLED);
+        publishResult(TicketReservationResultEvent.Result.PAYMENT_REFUNDED, reservation, refund.paymentId(), false, now);
         // DB 예외는 전파한다. 결제, 환불, 티켓팅 변경 전체가 롤백되고 미완료 결제 재확인 작업이 재처리한다.
     }
 
@@ -363,8 +379,10 @@ public class TicketPaymentService {
         OrderView order = validateOrder(reservation, orders.find(reservation.getOrderId()));
         if (reservation.getStatus() == TicketReservationStatus.REFUND_RECONCILING && order.status() == OrderStatus.REFUND_REVIEW) return;
         if (order.status() != OrderStatus.REFUND_PENDING) throw new IllegalStateException("환불 대기 주문이 아닙니다.");
+        Instant now = databaseNow();
         reservation.rejectRefund(refund.paymentId());
         orders.changeStatus(order.orderId(), OrderStatus.REFUND_REVIEW);
+        publishResult(TicketReservationResultEvent.Result.REFUND_REJECTED, reservation, refund.paymentId(), false, now);
     }
 
     private void completeCustomerRefund(Long reservationId, RefundContext refund) {
@@ -391,6 +409,7 @@ public class TicketPaymentService {
         locked.limit().refund(lockedSeats.size());
         reservation.completeRefund(refund.paymentId());
         orders.changeStatus(order.orderId(), OrderStatus.REFUNDED);
+        publishResult(TicketReservationResultEvent.Result.REFUNDED, reservation, refund.paymentId(), false, now);
     }
 
     private void compensationAnomaly(Long reservationId, Long paymentId, String reason) {
@@ -535,6 +554,12 @@ public class TicketPaymentService {
     private boolean isActiveOrder(OrderStatus status) {
         return status == OrderStatus.PENDING_PAYMENT || status == OrderStatus.PAYMENT_CONFIRMING
                 || status == OrderStatus.PAYMENT_REVIEW;
+    }
+
+    private void publishResult(TicketReservationResultEvent.Result result, TicketReservation reservation,
+                               Long paymentId, boolean retryable, Instant occurredAt) {
+        events.publishEvent(new TicketReservationResultEvent(result, reservation.getId(), reservation.getPerformanceId(),
+                reservation.getOrderId(), reservation.getUserId(), paymentId, retryable, occurredAt));
     }
 
     private Instant databaseNow() {

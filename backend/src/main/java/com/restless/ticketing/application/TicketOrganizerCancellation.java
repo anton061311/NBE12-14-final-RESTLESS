@@ -10,7 +10,9 @@ import com.restless.ticketing.domain.SeatHoldStatus;
 import com.restless.ticketing.domain.TicketSeatStatus;
 import com.restless.ticketing.infrastructure.TicketReservationRepository;
 import java.time.Instant;
+import java.util.ArrayList;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +25,12 @@ public class TicketOrganizerCancellation implements OrganizerCancellation {
     private final TicketRepository tickets;
     private final SeatHoldRepository holds;
     private final TicketSeatRepository seats;
+    private final ApplicationEventPublisher events;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void cancelReservations(Long performanceId, Instant cancelledAt) {
+        var recipients = new ArrayList<TicketPerformanceCancelledEvent.Recipient>();
         for (Long id : reservations.findIdsForOrganizerCancellation(performanceId)) {
             var owner = reservations.findOwnerById(id).orElseThrow();
             limits.findByUserIdAndPerformanceId(owner.getUserId(), performanceId)
@@ -36,6 +40,11 @@ public class TicketOrganizerCancellation implements OrganizerCancellation {
                 throw new IllegalStateException("예약의 회차 또는 사용자가 변경되었습니다.");
             if (reservation.getStatus() == TicketReservationStatus.RELEASED || reservation.getStatus() == TicketReservationStatus.CANCELLED) continue;
             boolean alreadyCancelled = reservation.getOrganizerCancelledAt() != null;
+            if (!alreadyCancelled && reservation.getStatus() == TicketReservationStatus.CONFIRMED) {
+                recipients.add(new TicketPerformanceCancelledEvent.Recipient(id, reservation.getUserId(), false));
+            } else if (!alreadyCancelled && reservation.getStatus() == TicketReservationStatus.REFUND_RECONCILING) {
+                recipients.add(new TicketPerformanceCancelledEvent.Recipient(id, reservation.getUserId(), true));
+            }
             var issued = tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(id);
             boolean confirmed = reservation.getStatus() == TicketReservationStatus.CONFIRMED
                     || reservation.getStatus() == TicketReservationStatus.REFUND_PENDING
@@ -60,5 +69,6 @@ public class TicketOrganizerCancellation implements OrganizerCancellation {
                     throw new IllegalStateException("주최 측 취소할 수 없는 티켓 상태입니다.");
             }
         }
+        if (!recipients.isEmpty()) events.publishEvent(new TicketPerformanceCancelledEvent(performanceId, cancelledAt, recipients));
     }
 }

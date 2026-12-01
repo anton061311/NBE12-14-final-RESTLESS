@@ -1,6 +1,6 @@
 # 알림
 
-> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
+> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `TicketNotificationListener`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
 >
 > 상태: 구현 (2026-11-30, #626)
 
@@ -14,9 +14,10 @@
 |---|---|
 | 경매, 크레딧 | 구현 (#626) |
 | 팬미팅 | 구현 (#683) |
-| 티켓팅, 드롭 | 예정 (#684, #685) |
+| 티켓팅 | 구현 (#684) |
+| 드롭 | 예정 (#685) |
 
-회원이 화면에서 바로 본 결과(결제 완료, 포기)는 알리지 않는다. 결제가 "확인 중"이었다가 나중에 확정·실패한 경우는 알린다. 이메일, 푸시, 알림용 SSE, 관심 경매의 시작·마감, 응모 탈락, 기한 임박 알림은 범위 밖이다.
+회원이 화면에서 바로 본 결과(결제 완료, 포기)는 알리지 않는다. 환불은 돈이 오간 기록이라 본인이 신청해 바로 끝나도 알린다. 결제가 "확인 중"이었다가 나중에 확정·실패한 경우는 알린다. 이메일, 푸시, 알림용 SSE, 관심 경매의 시작·마감, 응모 탈락, 기한 임박 알림은 범위 밖이다.
 
 ## 2. 종류
 
@@ -44,6 +45,23 @@
 - 확인 중이던 결제가 기한이 지난 뒤 실패하면 `FANMEETING_EXPIRED`만 보낸다.
 - 늦은 승인·금액 불일치로 거절한 때는 알리지 않고 환불이 끝났을 때 한 번 알린다.
 - 포기와 주문 상태를 바꾸지 않는 환불(현재 시도가 아닌 승인)은 알리지 않는다.
+
+티켓팅 (#684).
+
+| type | 사건 | `event_key` | `target_type`, 이동 |
+|---|---|---|---|
+| `TICKET_CANCELLED` | 주최 측의 공연·회차 취소 | `TICKET_CANCELLED:<예약 ID>` | `TICKET`(예약 ID), 내 티켓 |
+| `TICKET_REFUNDED` | 환불 완료 | `TICKET_REFUNDED:<예약 ID>` | `TICKET`(예약 ID), 내 티켓 |
+| `TICKET_REFUND_REJECTED` | 환불 거절, 확인 필요 | `TICKET_REFUND_REJECTED:<예약 ID>:<거절 시각 epoch 마이크로초>` | `ORDER`(주문 ID), 주문 내역 |
+| `TICKET_PAYMENT_CONFIRMED` | 확인 중이던 결제가 확정 | `TICKET_PAYMENT_CONFIRMED:<결제 ID>` | `TICKET`(예약 ID), 내 티켓 |
+| `TICKET_PAYMENT_FAILED` | 확인 중이던 결제가 실패 | `TICKET_PAYMENT_FAILED:<결제 ID>` | `ORDER`(주문 ID), 주문 내역 |
+| `TICKET_PAYMENT_REFUNDED` | 확정하지 못한 결제의 자동 환불(보상 취소) 완료 | `TICKET_PAYMENT_REFUNDED:<예약 ID>` | `ORDER`(주문 ID), 주문 내역 |
+
+- 취소 알림은 취소할 때 예약이 확정(`CONFIRMED`)이거나 환불 확인 필요(`REFUND_RECONCILING`)인 사람에게 보낸다. 환불 진행 중(`REFUND_PENDING`)이면 환불 결과만 알린다.
+- `CONFIRMED`의 취소 알림은 결제 금액이 환불된다고 안내한다. `REFUND_RECONCILING`은 취소 배치의 자동 환불 대상이 아니므로 환불된다고 쓰지 않고 환불 확인이 필요하다고 안내한다.
+- 취소된 회차의 결제가 나중에 승인되면 바로 확인됐든 확인 중이었든 확정 대신 `TICKET_CANCELLED`를 보낸다.
+- 확인 중이던 결제가 실패했을 때 다시 결제할 수 있으면 재결제를, 좌석이 반환됐거나 회차가 취소됐으면 예매가 되지 않았음을 안내한다.
+- 결제하지 않아 좌석이 풀린 것과 상태를 바꾸지 못한 환불은 알리지 않는다. 같은 예약의 환불이 다시 거절되면 새로 알린다.
 
 ## 3. 규칙
 
@@ -96,7 +114,7 @@
 ## 6. 관측
 
 - `notification.saved{type}`, `notification.failure{stage}` (`stage` = `rejected` 대기열 초과, `save` 저장 실패, `cleanup` 삭제 실패), 저장 대기열 길이 `notification.queue.length`. 중복이거나 지난 사건이라 바꾸지 않았으면 `saved`를 올리지 않는다
-- 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불을 센다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
+- 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불, 티켓팅 취소(아직 확정 상태인 예약)·환불 완료를 센다. 티켓팅의 환불 거절, 확인 중 결제의 결과, 보상 취소는 세지 않는다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
 
 ## 7. 부하 (예측, 측정 전)
 
@@ -119,6 +137,8 @@
 | 저장이 실패해도 입찰·종료·환불은 성공 | `AuctionNotificationFailureTest`, `CreditRefundNotificationEventTest` |
 | 묶기, 순서 뒤바뀜, 같은 회원·여러 회원 동시 저장과 읽음, 모두 읽음이 이웃 회원을 막지 않음, UTC, 메트릭 | `NotificationWriterConcurrencyTest` |
 | 팬미팅 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `FanMeetingNotificationTest` |
+| 티켓팅 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `TicketCheckoutServiceTest` |
+| 예매자가 대기열보다 많은 취소, 공연 조회 실패 뒤 재시도 | `TicketNotificationListenerTest` |
 | 당첨자가 대기열보다 많아도 전원 저장 | `FanMeetingNotificationBatchTest` |
 | 대기열 초과, 여러 명 저장 중 일부 실패 | `NotificationDispatcherTest` |
 | 권한, 정렬, 페이지 | `NotificationApiTest` |

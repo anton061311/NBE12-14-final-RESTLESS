@@ -50,6 +50,13 @@ public class ConcertQueryService {
         return performanceRepository.findTicketSeatDescriptions(performanceIds, venueSeatIds);
     }
 
+    /** 티켓 알림 전용 회차 정보. 비공개·취소·삭제 상태도 포함하며 잠금 없이 조회한다. */
+    @Transactional(readOnly = true)
+    public TicketNotificationPerformance getTicketNotificationPerformance(Long performanceId) {
+        return performanceRepository.findNotificationInfo(performanceId)
+                .orElseThrow(() -> new IllegalStateException("티켓 알림의 공연 회차가 없습니다."));
+    }
+
     @Transactional(readOnly = true)
     public ConcertPage getList(int page, int size) {
         if (page < 0 || size < 1 || size > 100) {

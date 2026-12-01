@@ -2,6 +2,7 @@ package com.restless.concert.infrastructure;
 
 import com.restless.concert.domain.Performance;
 import com.restless.concert.application.dto.TicketSeatDescription;
+import com.restless.concert.application.dto.TicketNotificationPerformance;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -54,4 +55,8 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long> 
             """)
     List<TicketSeatDescription> findTicketSeatDescriptions(@Param("performanceIds") Collection<Long> performanceIds,
                                                           @Param("venueSeatIds") Collection<Long> venueSeatIds);
+
+    @Query("select new com.restless.concert.application.dto.TicketNotificationPerformance(c.title, p.startsAt, v.timezone) "
+            + "from Performance p join Concert c on c.id = p.concertId join Venue v on v.id = p.venueId where p.id = :id")
+    Optional<TicketNotificationPerformance> findNotificationInfo(@Param("id") Long id);
 }

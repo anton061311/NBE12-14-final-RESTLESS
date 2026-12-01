@@ -30,6 +30,8 @@ function NotificationsInner() {
     if (item.targetType === "AUCTION") return `/auctions/detail?id=${item.targetId}`;
     if (item.targetType === "CREDIT_CHARGE") return "/me/credits/history";
     if (item.targetType === "FAN_MEETING") return `/fan-meetings/result?id=${item.targetId}`;
+    if (item.targetType === "TICKET") return "/me/tickets";
+    if (item.targetType === "ORDER") return "/me/orders";
     return null;
   };
   const openItem = (item: NotificationItem) => {

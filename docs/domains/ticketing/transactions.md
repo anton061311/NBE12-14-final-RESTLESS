@@ -79,7 +79,7 @@ PG 성공 후 DB 확정 실패는 PG 결제 실패가 아니다. DB 변경은 �
 PaymentSucceeded 등의 기존 명칭은 결과 의미를 설명하는 원본 초안이다.
 AFTER_COMMIT 리스너가 결제 성공을 받아 핵심 예매 상태를 확정하는 방식으로 구현하지 않는다.
 핵심 상태는 위 결과 반영 트랜잭션에서 직접 조정한다.
-커밋 이후 TicketReservationConfirmed 등으로 알림 같은 후속 작업을 처리한다.
+커밋 이후 알림은 TicketReservationResultEvent, TicketPerformanceCancelledEvent로 처리한다 ([이벤트 계약](../../contracts/events/README.md), #684). TicketReservationConfirmed 등 초안 이름은 쓰지 않는다.
 리스너 실패는 로그·메트릭에 남긴다. Outbox/Kafka는 ADR-0001의 재검토 조건을 따른다.
 
 ## 7. 검증 계획
