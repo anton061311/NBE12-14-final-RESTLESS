@@ -85,7 +85,7 @@ function Manage() {
   return (
     <>
       <DropForm onCreated={reload} />
-      <section className="fq-section" style={{ marginTop: 22 }}>
+      <section className="fq-section fq-admin-list" style={{ marginTop: 22 }}>
         <span className="fq-eyebrow">내 드롭</span>
         {list.error ? (
           <LoadError error={list.error} backHref="/admin" />

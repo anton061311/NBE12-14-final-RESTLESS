@@ -294,6 +294,10 @@ textarea.fq-input {
   gap: 16px;
   grid-template-columns: 1fr 1fr;
 }
+/* 한쪽 칸에만 안내 문구가 있어도 입력칸이 같은 높이에 놓이도록 입력칸을 칸 아래로 붙인다 */
+.fq-form-2 > .fq-field > :is(.fq-input, .fq-slot) {
+  margin-top: auto;
+}
 @media (max-width: 640px) {
   .fq-form-2 {
     grid-template-columns: 1fr;

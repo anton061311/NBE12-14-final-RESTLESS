@@ -3,13 +3,13 @@
 import LineArt from "@/components/LineArt";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LoadError from "@/components/LoadError";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
-import type { OrganizerConcert, OrganizerConcertPage } from "@/lib/types";
+import type { OrganizerConcert, OrganizerConcertPage, OrganizerVenue } from "@/lib/types";
 import AdminGate from "../admin-gate";
 import { firstFieldError, iso, toLocal } from "../form-utils";
 import { SlotPicker } from "../slot-picker";
@@ -35,13 +35,22 @@ const tomorrowEvening = () => {
 function CreateConcert() {
   const toast = useToast();
   const router = useRouter();
-  const [f, setF] = useState({ venueId: 1, layoutId: 1, title: "", description: "", periodStartDate: day(14), periodEndDate: day(15), durationMinutes: 120, bookingOpensAt: tomorrowEvening() });
+  const [f, setF] = useState({ venueId: 0, layoutId: 0, title: "", description: "", periodStartDate: day(14), periodEndDate: day(15), durationMinutes: 120, bookingOpensAt: tomorrowEvening() });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const venues = useLoad(() => api<OrganizerVenue[]>("/api/organizer/venues"));
+  const venue = venues.data?.find((v) => v.venueId === f.venueId);
+
+  // 목록이 오면 첫 공연장과 첫 배치를 미리 골라 둔다
+  useEffect(() => {
+    const first = venues.data?.[0];
+    if (first && f.venueId === 0) setF((p) => ({ ...p, venueId: first.venueId, layoutId: first.layouts[0]?.layoutId ?? 0 }));
+  }, [venues.data, f.venueId]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.title.trim()) return setError("공연 제목을 입력해 주세요.");
+    if (!f.venueId || !f.layoutId) return setError("공연장과 좌석 배치를 골라 주세요.");
     if ((f.periodStartDate === "") !== (f.periodEndDate === "")) return setError("공연 기간은 시작일과 종료일을 함께 정해 주세요.");
     if (f.periodStartDate && f.periodStartDate > f.periodEndDate) return setError("공연 종료일은 시작일과 같거나 뒤여야 해요.");
     setError(null);
@@ -83,13 +92,35 @@ function CreateConcert() {
       </div>
       <div className="fq-form-2">
         <div className="fq-field">
-          <label htmlFor="c-venue">공연장 ID</label>
-          <input id="c-venue" className="fq-input" type="number" min={1} value={f.venueId} onChange={(e) => setF({ ...f, venueId: Number(e.target.value) })} />
+          <label htmlFor="c-venue">공연장</label>
+          <p className="fq-hint">{venue ? venue.address : "공연장을 골라 주세요"}</p>
+          {venues.error ? (
+            <p className="fq-err">공연장 목록을 불러오지 못했어요. {venues.error.message}</p>
+          ) : !venues.data ? (
+            <div className="fq-skel" style={{ height: 44 }} />
+          ) : venues.data.length === 0 ? (
+            <p className="fq-muted">등록된 공연장이 없어요.</p>
+          ) : (
+            <select id="c-venue" className="fq-input" value={f.venueId} onChange={(e) => { const v = venues.data?.find((x) => x.venueId === Number(e.target.value)); setF({ ...f, venueId: Number(e.target.value), layoutId: v?.layouts[0]?.layoutId ?? 0 }); }}>
+              {venues.data.map((v) => (
+                <option key={v.venueId} value={v.venueId}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="fq-field">
-          <label htmlFor="c-layout">좌석 배치 ID</label>
-          <p className="fq-hint">공연장에 속한 배치여야 해요. 만든 뒤 상세 화면에서 배치 목록을 보고 바꿀 수 있어요</p>
-          <input id="c-layout" className="fq-input" type="number" min={1} value={f.layoutId} onChange={(e) => setF({ ...f, layoutId: Number(e.target.value) })} />
+          <label htmlFor="c-layout">좌석 배치</label>
+          <p className="fq-hint">만든 뒤 상세 화면에서 바꿀 수 있어요</p>
+          <select id="c-layout" className="fq-input" value={f.layoutId} disabled={!venue || venue.layouts.length === 0} onChange={(e) => setF({ ...f, layoutId: Number(e.target.value) })}>
+            {venue?.layouts.length === 0 ? <option value={0}>등록된 배치가 없어요</option> : null}
+            {venue?.layouts.map((l) => (
+              <option key={l.layoutId} value={l.layoutId}>
+                {l.name}, {l.sellableSeats}석
+              </option>
+            ))}
+          </select>
         </div>
       </div>
       <div className="fq-form-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
@@ -126,7 +157,7 @@ function CreateConcert() {
 function MyConcerts() {
   const { data, error } = useLoad(() => api<OrganizerConcertPage>("/api/organizer/concerts?size=100"));
   return (
-    <section className="fq-section" style={{ marginTop: 22 }}>
+    <section className="fq-section fq-admin-list" style={{ marginTop: 22 }}>
       <span className="fq-eyebrow">내 공연</span>
       {error ? (
         <LoadError error={error} backHref="/admin" />

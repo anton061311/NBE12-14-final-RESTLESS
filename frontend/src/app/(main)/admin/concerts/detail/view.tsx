@@ -10,7 +10,7 @@ import { ApiError, api } from "@/lib/api";
 import { burstFrom } from "@/lib/confetti";
 import { dateTime, won } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
-import type { OrganizerConcert, OrganizerLayout, PerformanceInfo, PerformanceSetup, SectionPrice } from "@/lib/types";
+import type { OrganizerConcert, OrganizerLayout, OrganizerVenue, PerformanceInfo, PerformanceSetup, SectionPrice } from "@/lib/types";
 import AdminGate from "../../admin-gate";
 import { firstFieldError, iso, isoToLocal, toLocal } from "../../form-utils";
 import { SlotPicker } from "../../slot-picker";
@@ -102,7 +102,7 @@ function Manage({ id }: { id: number }) {
       </section>
 
       <DetailsForm c={c} onSaved={(next) => concert.setData(next)} />
-      <VenueLayout c={c} layouts={layouts} onSaved={(next) => { concert.setData(next); void reloadAll(); }} />
+      <VenueLayout c={c} onSaved={(next) => { concert.setData(next); void reloadAll(); }} />
       <BookingOpens c={c} onSaved={(next) => { concert.setData(next); void perfs.reload().catch(() => undefined); }} />
       <SectionPrices c={c} layouts={layouts.data} onSaved={() => void concert.reload().catch(() => undefined)} />
       <Performances c={c} perfs={perfs} />
@@ -185,12 +185,14 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
   );
 }
 
-function VenueLayout({ c, layouts, onSaved }: { c: OrganizerConcert; layouts: { data: OrganizerLayout[] | null; error: ApiError | null }; onSaved: (c: OrganizerConcert) => void }) {
+function VenueLayout({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: OrganizerConcert) => void }) {
   const toast = useToast();
+  const venues = useLoad(() => api<OrganizerVenue[]>("/api/organizer/venues"));
   const [venueId, setVenueId] = useState(c.venueId);
   const [layoutId, setLayoutId] = useState(c.layoutId);
   const [saving, setSaving] = useState(false);
   const locked = c.published || !!c.publishedAt;
+  const venue = venues.data?.find((v) => v.venueId === venueId);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirm("공연장이나 배치를 바꾸면 이미 정한 구역 가격이 지워져요. 바꿀까요?")) return;
@@ -208,47 +210,46 @@ function VenueLayout({ c, layouts, onSaved }: { c: OrganizerConcert; layouts: { 
   return (
     <form className="fq-card is-pad fq-form fq-admin" style={{ marginTop: 18 }} onSubmit={submit}>
       <span className="fq-eyebrow">공연장, 좌석 배치</span>
-      <p className="fq-muted">
-        지금: {c.venueName} (공연장 #{c.venueId}), 배치 #{c.layoutId}
-      </p>
-      {layouts.error ? (
-        <p className="fq-err">배치 목록을 불러오지 못했어요. {layouts.error.message}</p>
-      ) : !layouts.data ? (
+      <p className="fq-muted">지금: {c.venueName}, 배치 #{c.layoutId}</p>
+      {venues.error ? (
+        <p className="fq-err">공연장 목록을 불러오지 못했어요. {venues.error.message}</p>
+      ) : !venues.data ? (
         <div className="fq-skel" style={{ height: 80 }} />
-      ) : layouts.data.length === 0 ? (
-        <p className="fq-muted">이 공연장에 등록된 배치가 없어요.</p>
       ) : (
-        <ul className="fq-list">
-          {layouts.data.map((l) => (
-            <li key={l.layoutId}>
-              <label className="fq-agree" style={{ width: "100%" }}>
-                <input type="radio" name="layout" checked={venueId === c.venueId && layoutId === l.layoutId} disabled={locked} onChange={() => { setVenueId(c.venueId); setLayoutId(l.layoutId); }} />
-                <span>
-                  <b>
-                    #{l.layoutId} {l.name}
-                  </b>{" "}
-                  <span className="fq-chip">{l.status}</span>
-                  <br />
-                  <span className="fq-muted">{l.sections.map((s) => `${s.sectionLabel} ${s.sellableSeats}석`).join(", ") || "판매 좌석 없음"}</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="fq-field">
+            <label htmlFor="vl-venue">공연장</label>
+            <select id="vl-venue" className="fq-input" disabled={locked} value={venueId} onChange={(e) => { const v = venues.data?.find((x) => x.venueId === Number(e.target.value)); setVenueId(Number(e.target.value)); setLayoutId(v?.layouts.find((l) => v.venueId === c.venueId && l.layoutId === c.layoutId)?.layoutId ?? v?.layouts[0]?.layoutId ?? 0); }}>
+              {venues.data.map((v) => (
+                <option key={v.venueId} value={v.venueId}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+            {venue ? <p className="fq-hint">{venue.address}</p> : null}
+          </div>
+          {!venue || venue.layouts.length === 0 ? (
+            <p className="fq-muted">이 공연장에 등록된 배치가 없어요.</p>
+          ) : (
+            <ul className="fq-list">
+              {venue.layouts.map((l) => (
+                <li key={l.layoutId}>
+                  <label className="fq-agree" style={{ width: "100%" }}>
+                    <input type="radio" name="layout" checked={layoutId === l.layoutId} disabled={locked} onChange={() => setLayoutId(l.layoutId)} />
+                    <span>
+                      <b>{l.name}</b> <span className="fq-chip">{l.status}</span>
+                      <br />
+                      <span className="fq-muted">판매 좌석 {l.sellableSeats}석</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
-      <div className="fq-form-2">
-        <div className="fq-field">
-          <label htmlFor="vl-venue">공연장 ID</label>
-          <p className="fq-hint">다른 공연장으로 옮길 때만 바꿔요. 목록은 지금 공연장의 배치예요</p>
-          <input id="vl-venue" className="fq-input" type="number" min={1} disabled={locked} value={venueId} onChange={(e) => setVenueId(Number(e.target.value))} />
-        </div>
-        <div className="fq-field">
-          <label htmlFor="vl-layout">배치 ID</label>
-          <input id="vl-layout" className="fq-input" type="number" min={1} disabled={locked} value={layoutId} onChange={(e) => setLayoutId(Number(e.target.value))} />
-        </div>
-      </div>
       {locked ? <p className="fq-hint">공개한 적이 있는 공연은 공연장과 배치를 바꿀 수 없어요.</p> : <p className="fq-hint">회차가 없을 때만 바꿀 수 있어요.</p>}
-      <button className="fq-btn is-ghost" disabled={saving || locked || (venueId === c.venueId && layoutId === c.layoutId)}>
+      <button className="fq-btn is-ghost" disabled={saving || locked || !layoutId || (venueId === c.venueId && layoutId === c.layoutId)}>
         {saving ? "바꾸는 중…" : "공연장, 배치 바꾸기"}
       </button>
     </form>

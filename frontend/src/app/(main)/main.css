@@ -607,7 +607,8 @@
 }
 
 /* ── 관리 ───────────────────────────────────── */
-.fq-admin {
+.fq-admin,
+.fq-admin-list {
   max-width: 860px;
 }
 .fq-variant-row {
@@ -618,6 +619,12 @@
 }
 .fq-variant-row .fq-input {
   min-width: 0;
+}
+/* 삭제 버튼은 옆 입력칸과 같은 높이로 맞춘다 */
+.fq-variant-row .fq-btn {
+  height: 48px;
+  width: 48px;
+  padding: 0;
 }
 @media (max-width: 640px) {
   .fq-variant-row {
