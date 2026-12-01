@@ -68,7 +68,7 @@ INSERT INTO drops (concert_id, organizer_id, title, description, image_url, open
                    created_at, cancelled_at)
 SELECT c.id, c.seller_id, CONCAT(@prefix, ' 드롭'),
        '서버 시작 워밍업 전용 드롭입니다. 구매 대상이 아닙니다.',
-       'https://cdn.fanq.com/drops/warmup.png',
+       '/drops/warmup.svg',
        @now - INTERVAL 1 HOUR, @now + INTERVAL 1 DAY, 'SCHEDULED', @now, NULL
 FROM concerts c WHERE c.id = @drop_concert_id;
 SET @drop_id = LAST_INSERT_ID();

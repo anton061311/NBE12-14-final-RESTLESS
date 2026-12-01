@@ -24,15 +24,15 @@ VALUES (2001, 2001, 901, 'NOVA:LINE 2026 TOUR <AFTERGLOW> IN SEOUL', 'SCHEDULED'
 INSERT INTO drops (id, concert_id, title, description, image_url, opens_at, closes_at, status, created_at)
 VALUES (1, 2001, 'NOVA:LINE <AFTERGLOW> 공식 응원봉 한정판',
         'NOVA:LINE 2026 투어 기념 한정 수량 응원봉. 1인 1개 구매.',
-        'https://cdn.fanq.local/drops/1.png',
+        '/drops/p-0.svg',
         @seed_now - INTERVAL 1 HOUR, @seed_now + INTERVAL 7 DAY, 'OPEN', @seed_now - INTERVAL 3 DAY),
        (2, 2001, 'NOVA:LINE <AFTERGLOW> 포토카드 세트',
         'NOVA:LINE 2026 투어 포토카드 세트. 판매 예정.',
-        'https://cdn.fanq.local/drops/2.png',
+        '/drops/p-2.svg',
         @seed_now + INTERVAL 1 DAY, @seed_now + INTERVAL 8 DAY, 'SCHEDULED', @seed_now - INTERVAL 1 DAY),
        (3, 2001, 'NOVA:LINE <AFTERGLOW> 투어 후드 티셔츠',
         'NOVA:LINE 2026 투어 후드 티셔츠. 판매 종료.',
-        'https://cdn.fanq.local/drops/3.png',
+        '/drops/p-1.svg',
         @seed_now - INTERVAL 10 DAY, @seed_now - INTERVAL 3 DAY, 'CLOSED', @seed_now - INTERVAL 14 DAY);
 
 INSERT INTO drop_variants (id, drop_id, sku_code, option_name, price_amount, is_active)
