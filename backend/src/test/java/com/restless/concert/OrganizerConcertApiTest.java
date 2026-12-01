@@ -49,6 +49,7 @@ class OrganizerConcertApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mockMvc;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired org.testcontainers.mysql.MySQLContainer mysql;
     private Long ownerId;
     private Long otherId;
     private Long adminId;
@@ -1004,6 +1005,7 @@ class OrganizerConcertApiTest {
         org.springframework.test.context.transaction.TestTransaction.end();
         var firstDone = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
+        var firstConnectionId = new java.util.concurrent.atomic.AtomicLong();
         var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
         java.util.concurrent.Callable<Integer> create = () -> mockMvc.perform(post("/api/organizer/concerts/{id}/performances", concertId)
                 .with(actor(ownerId, "ORGANIZER")).contentType("application/json")
@@ -1013,6 +1015,7 @@ class OrganizerConcertApiTest {
         try {
             var first = executor.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
                 try {
+                    firstConnectionId.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
                     int result = (creationFirst ? create : remove).call();
                     firstDone.countDown();
                     if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("선행 트랜잭션 대기 초과");
@@ -1023,8 +1026,19 @@ class OrganizerConcertApiTest {
             var secondStarted = new java.util.concurrent.CountDownLatch(1);
             var second = executor.submit(() -> { secondStarted.countDown(); return (creationFirst ? remove : create).call(); });
             assertThat(secondStarted.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> second.get(500, java.util.concurrent.TimeUnit.MILLISECONDS))
-                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            try (var root = java.sql.DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
+                 var statement = root.prepareStatement("""
+                         SELECT COUNT(*) FROM performance_schema.data_lock_waits w
+                         JOIN performance_schema.data_locks blocking ON blocking.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                         JOIN performance_schema.threads holder ON holder.THREAD_ID = blocking.THREAD_ID
+                         WHERE blocking.OBJECT_SCHEMA = DATABASE() AND blocking.OBJECT_NAME = 'concerts'
+                           AND holder.PROCESSLIST_ID = ?
+                         """)) {
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).until(() -> {
+                    statement.setLong(1, firstConnectionId.get());
+                    try (var rows = statement.executeQuery()) { return rows.next() && rows.getInt(1) > 0; }
+                });
+            }
             release.countDown();
             assertThat(first.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(creationFirst ? 201 : 204);
             assertThat(second.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(creationFirst ? 204 : 404);
