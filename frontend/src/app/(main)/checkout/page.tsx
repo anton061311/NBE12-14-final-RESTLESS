@@ -19,7 +19,7 @@ export default function Page() {
               title: q.get("title") ?? undefined,
               amount: q.get("amount") ? Number(q.get("amount")) : undefined,
               expires: q.get("expires") ?? undefined,
-              back: back?.startsWith("/") ? back : undefined,
+              back: back && back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/\\") ? back : undefined,
               eventId: eventId ? Number(eventId) : undefined,
               expired: q.get("expired") === "1",
             }}

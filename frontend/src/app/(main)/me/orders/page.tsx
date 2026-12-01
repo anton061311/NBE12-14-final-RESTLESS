@@ -16,7 +16,7 @@ type F = "ALL" | "ACTIVE" | "DONE" | "ENDED";
 const GROUP: Record<Exclude<F, "ALL">, string[]> = {
   ACTIVE: ["PENDING_PAYMENT", "PAYMENT_CONFIRMING", "PAYMENT_REVIEW", "REFUND_PENDING", "REFUND_REVIEW"],
   DONE: ["PAID"],
-  ENDED: ["CANCELLED", "REFUNDED"],
+  ENDED: ["CANCELLED", "REFUNDED", "EXPIRED"],
 };
 
 /** 입찰은 경매가 열려 있으면 진행 중, 낙찰이면 확정, 마감 뒤 낙찰을 못 받았으면 종료 */
@@ -43,12 +43,16 @@ export default function OrdersPage() {
 
 function Orders() {
   const [f, setF] = useState<F>("ALL");
-  const { data, error } = useLoad(() =>
-    Promise.all([
+  const { data: loaded, error } = useLoad(async () => {
+    const [orders, bids] = await Promise.allSettled([
       api<OrderPage>("/api/me/orders?size=100").then((page) => page.items),
       api<MyBidPage>("/api/me/bids?size=100").then((page) => page.items),
-    ]).then(([orders, bids]) => activityFeed(orders, bids)),
-  );
+    ]);
+    // 주문을 못 읽으면 화면 전체가 오류다. 입찰만 실패하면 주문은 보여 주고 알린다.
+    if (orders.status === "rejected") throw orders.reason;
+    return { feed: activityFeed(orders.value, bids.status === "fulfilled" ? bids.value : []), bidsFailed: bids.status === "rejected" };
+  });
+  const data = loaded?.feed ?? null;
   const all = data ?? [];
   const list = f === "ALL" ? all : all.filter((a) => group(a) === f);
   const count = (k: Exclude<F, "ALL">) => all.filter((a) => group(a) === k).length;
@@ -70,6 +74,7 @@ function Orders() {
           { value: "ENDED", label: "종료", count: count("ENDED") },
         ]}
       />
+      {loaded?.bidsFailed ? <p className="fq-muted" role="status">경매 입찰 내역을 불러오지 못했어요. 주문 내역만 보여 드려요.</p> : null}
       <div className="fq-section" style={{ marginTop: 22 }}>
         {error ? <LoadError error={error} /> : !data ? (
           <div className="fq-skel" style={{ height: 240 }} />
