@@ -109,4 +109,27 @@ WHERE r.status = 'CANCELLED'
   AND o.status = 'REFUNDED'
   AND o.updated_at >= @notification_enabled_at
   AND o.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'DROP_CANCELLED', CAST(r.id AS CHAR), r.user_id
+FROM drop_reservations r
+JOIN drops d ON d.id = r.drop_id
+JOIN orders o ON o.id = r.order_id
+LEFT JOIN notifications n ON n.user_id = r.user_id
+    AND n.event_key = CONCAT('DROP_CANCELLED:', r.id)
+WHERE d.status = 'CANCELLED'
+  AND r.status = 'CONFIRMED'
+  AND o.status = 'PAID'
+  AND r.updated_at <= d.cancelled_at
+  AND d.cancelled_at >= @notification_enabled_at
+  AND d.cancelled_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
+  AND n.notification_id IS NULL
+UNION ALL
+SELECT 'DROP_REFUNDED', CAST(r.id AS CHAR), r.user_id
+FROM drop_reservations r
+LEFT JOIN notifications n ON n.user_id = r.user_id
+    AND n.event_key = CONCAT('DROP_REFUNDED:', r.id)
+WHERE r.status = 'RESTORED'
+  AND r.updated_at >= @notification_enabled_at
+  AND r.updated_at >= UTC_TIMESTAMP(6) - INTERVAL 90 DAY
   AND n.notification_id IS NULL;

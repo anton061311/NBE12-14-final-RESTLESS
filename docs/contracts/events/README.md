@@ -33,6 +33,13 @@
 | `TicketPerformanceCancelledEvent(performanceId, cancelledAt, recipients)` | 주최 측 취소 트랜잭션. 회차마다 하나. `recipients`는 이번에 처음 취소된 예약의 예약 ID, 회원, 환불 확인 필요 여부. 비어 있으면 발행하지 않는다 | 티켓팅 알림 리스너 |
 | `TicketReservationResultEvent(result, reservationId, performanceId, orderId, userId, paymentId, retryable, occurredAt)` | 결제·환불 결과 반영 트랜잭션. `result`는 `CANCELLED`, `REFUNDED`, `REFUND_REJECTED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED` | 티켓팅 알림 리스너 |
 
+드롭 (#685):
+
+| 이벤트 | 발행 | 받는 쪽 |
+|---|---|---|
+| `DropCancelledEvent(dropId, cancelledAt)` | 드롭 삭제 트랜잭션 | 드롭 알림 리스너. 커밋 뒤 구매자를 나눠 읽는다 |
+| `DropReservationResultEvent(result, reservationId, dropId, orderId, userId, paymentId, retryable, occurredAt)` | 결제·환불 결과 반영 트랜잭션. `result`는 `REFUNDED`, `REFUND_REJECTED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED` | 드롭 알림 리스너 |
+
 팬미팅 당첨·승격은 이벤트 대신 커밋 뒤 부르는 `NotificationRequestPort`를 쓴다 ([팬미팅 transactions.md](../../domains/fanmeeting/transactions.md) 11절).
 
 알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).
@@ -43,7 +50,7 @@
 
 | 문서 | 상태 |
 |---|---|
-| [drop.md](drop.md) | 후보. 코드에 드롭 이벤트는 아직 없다 |
+| [drop.md](drop.md) | 주문 이벤트 후보. 코드에는 알림용 이벤트(#685)만 있다 |
 | [fanmeeting.md](fanmeeting.md) | 초안. 발행 이벤트(2절)는 P2이고 아직 코드에 없다 |
 
 다른 모듈이 받는 이벤트를 새로 만들면 이 표와 해당 도메인 문서에 추가한다.

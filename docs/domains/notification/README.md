@@ -1,6 +1,6 @@
 # 알림
 
-> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `TicketNotificationListener`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
+> 관련 코드: `backend/src/main/java/com/restless/notification/`, `AuctionNotificationListener`, `CreditRefundNotificationListener`, `FanMeetingNotificationListener`, `FanMeetingNotificationAdapter`, `TicketNotificationListener`, `DropNotificationListener`, `frontend/src/components/NotificationBell.tsx`, `frontend/src/app/(main)/me/notifications/`
 >
 > 상태: 구현 (2026-11-30, #626)
 
@@ -15,7 +15,7 @@
 | 경매, 크레딧 | 구현 (#626) |
 | 팬미팅 | 구현 (#683) |
 | 티켓팅 | 구현 (#684) |
-| 드롭 | 예정 (#685) |
+| 드롭 | 구현 (#685) |
 
 회원이 화면에서 바로 본 결과(결제 완료, 포기)는 알리지 않는다. 환불은 돈이 오간 기록이라 본인이 신청해 바로 끝나도 알린다. 결제가 "확인 중"이었다가 나중에 확정·실패한 경우는 알린다. 이메일, 푸시, 알림용 SSE, 관심 경매의 시작·마감, 응모 탈락, 기한 임박 알림은 범위 밖이다.
 
@@ -63,6 +63,22 @@
 - 확인 중이던 결제가 실패했을 때 다시 결제할 수 있으면 재결제를, 좌석이 반환됐거나 회차가 취소됐으면 예매가 되지 않았음을 안내한다.
 - 결제하지 않아 좌석이 풀린 것과 상태를 바꾸지 못한 환불은 알리지 않는다. 같은 예약의 환불이 다시 거절되면 새로 알린다.
 
+드롭 (#685). 모두 주문 내역(`/me/orders`)으로 이동한다. `target_type`은 `ORDER`, `target_id`는 주문 ID다. 점유 ID는 `drop_reservations.id`다.
+
+| type | 사건 | `event_key` |
+|---|---|---|
+| `DROP_CANCELLED` | 판매 취소(드롭 삭제) | `DROP_CANCELLED:<점유 ID>` |
+| `DROP_REFUNDED` | 환불 완료 | `DROP_REFUNDED:<점유 ID>` |
+| `DROP_REFUND_REJECTED` | 환불 거절, 확인 필요 | `DROP_REFUND_REJECTED:<점유 ID>:<거절 시각 epoch 마이크로초>` |
+| `DROP_PAYMENT_CONFIRMED` | 확인 중이던 결제가 확정 | `DROP_PAYMENT_CONFIRMED:<결제 ID>` |
+| `DROP_PAYMENT_FAILED` | 확인 중이던 결제가 실패 | `DROP_PAYMENT_FAILED:<결제 ID>` |
+| `DROP_PAYMENT_REFUNDED` | 확정하지 못한 결제의 자동 환불(보상 취소) 완료 | `DROP_PAYMENT_REFUNDED:<점유 ID>` |
+
+- 판매 취소는 커밋 뒤 알림 스레드가 결제 완료(`CONFIRMED`) 점유를 나눠 읽어 보낸다. 주문이 환불 진행 중(`REFUND_PENDING`)이거나 이미 환불됐으면 뺀다. 환불 확인 필요(`REFUND_REVIEW`)인 주문은 00:30 환불 대상이므로 함께 보낸다.
+- 확인 중이던 결제의 결과를 알릴 때 드롭이 이미 취소됐으면, 확정은 `DROP_CANCELLED`로 바꿔 보내고 실패는 재결제 대신 판매 취소로 구매가 완료되지 않았음을 안내한다. 기한이 지나 점유가 풀린 실패도 재결제를 안내하지 않는다. 판정은 알림 스레드가 하므로 결제 트랜잭션에 조회를 더하지 않는다.
+- 취소와 거의 동시에 바로 승인된 구매는 취소 알림을 받지 못할 수 있다. 취소된 드롭의 환불 완료 알림은 판매 취소로 환불했다고 안내한다.
+- 결제하지 않아 점유가 풀린 것과 상태를 바꾸지 못한 환불은 알리지 않는다.
+
 ## 3. 규칙
 
 | 항목 | 결정 |
@@ -72,7 +88,7 @@
 | 읽음 | 알림함에서 항목을 누르거나 "모두 읽음"을 누를 때. 되돌리지 않는다 |
 | 보관 | 생긴 지 90일이 지나면 읽음과 상관없이 지운다. 매일 03:00(KST) |
 | 유실 | 허용한다. 알림 실패가 입찰, 낙찰, 추첨, 결제, 환불을 되돌리지 않는다 |
-| 여러 명에게 보내기 | 한 사건의 받는 사람이 여러 명이면 **대기열에는 작업 하나만** 넣고 그 작업이 한 명씩 차례로 저장한다. 한 명의 저장이 실패해도 다음 사람을 계속 저장하고, 실패한 사람마다 로그와 메트릭을 남긴다. 대기열이 차서 작업을 버리면 받는 사람 수만큼 센다 |
+| 여러 명에게 보내기 | 한 사건의 받는 사람이 여러 명이면 **대기열에는 작업 하나만** 넣고 그 작업이 한 명씩 차례로 저장한다. 받는 사람을 DB에서 찾아야 하면 같은 작업 안에서 나눠 읽는다. 한 명의 저장이 실패해도 다음 사람을 계속 저장하고, 실패한 사람마다 로그와 메트릭을 남긴다. 대기열이 차서 작업을 버리면 받는 사람 수만큼 센다 |
 
 ## 4. 화면
 
@@ -114,7 +130,7 @@
 ## 6. 관측
 
 - `notification.saved{type}`, `notification.failure{stage}` (`stage` = `rejected` 대기열 초과, `save` 저장 실패, `cleanup` 삭제 실패), 저장 대기열 길이 `notification.queue.length`. 중복이거나 지난 사건이라 바꾸지 않았으면 `saved`를 올리지 않는다
-- 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불, 티켓팅 취소(아직 확정 상태인 예약)·환불 완료를 센다. 티켓팅의 환불 거절, 확인 중 결제의 결과, 보상 취소는 세지 않는다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
+- 결과 수와 알림 수를 비교하는 누락 확인 쿼리(`backend/src/test/resources/harness/notification-missing-events.sql`)를 둔다. 낙찰·판매·유찰·크레딧 환불과 팬미팅 당첨·승격·만료·환불, 티켓팅 취소(아직 확정 상태인 예약)·환불 완료, 드롭 취소(취소 전에 확정됐고 아직 환불 전인 구매)·환불 완료를 센다. 티켓팅과 드롭의 환불 거절, 확인 중 결제의 결과, 보상 취소는 세지 않는다. 팬미팅의 확인 중 결제 확정·실패는 확인 중이었던 기록이 남지 않아 셀 수 없다. 실행 전에 `@notification_enabled_at`에 기능 배포 시각(UTC)을 넣는다. 추월은 묶여서 수를 비교할 수 없으므로 실패 메트릭으로 본다. 쿼리가 세지 못하는 유실도 있다 (서버가 커밋 직후 종료된 추월 알림)
 
 ## 7. 부하 (예측, 측정 전)
 
@@ -139,8 +155,10 @@
 | 팬미팅 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `FanMeetingNotificationTest` |
 | 티켓팅 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `TicketCheckoutServiceTest` |
 | 예매자가 대기열보다 많은 취소, 공연 조회 실패 뒤 재시도 | `TicketNotificationListenerTest` |
+| 드롭 사건별 알림과 알림이 없어야 하는 경우, 롤백, 저장 실패, 누락 쿼리 | `DropPaymentLifecycleIntegrationTest`, `DropCancelRefundIntegrationTest` |
+| 구매자가 대기열보다 많은 드롭 취소, 상품 조회 실패 뒤 재시도, 환불 중 제외 | `DropNotificationListenerTest` |
 | 당첨자가 대기열보다 많아도 전원 저장 | `FanMeetingNotificationBatchTest` |
-| 대기열 초과, 여러 명 저장 중 일부 실패 | `NotificationDispatcherTest` |
+| 대기열 초과, 여러 명 저장 중 일부 실패, 나눠 읽기 | `NotificationDispatcherTest` |
 | 권한, 정렬, 페이지 | `NotificationApiTest` |
 | 90일 경계와 묶음 삭제 | `NotificationCleanupTest` |
 

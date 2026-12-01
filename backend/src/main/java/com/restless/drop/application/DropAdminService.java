@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.HashSet;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
@@ -39,6 +40,7 @@ public class DropAdminService {
     private final DropQueueGateRepository queueGates;
     private final DropInventorySettings inventorySettings;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     /** 관리자 등록. 주최자가 없는 드롭이 되고 관리자만 관리한다. 권한은 {@code /api/admin/**} 경로가 막는다. */
     @Transactional
@@ -140,7 +142,9 @@ public class DropAdminService {
         Drop drop = drops.findByIdForUpdate(dropId)
                 .filter(d -> d.isManageableBy(actorId, admin))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        drop.cancel(clock.instant());
+        Instant cancelledAt = clock.instant();
+        drop.cancel(cancelledAt);
+        events.publishEvent(new DropCancelledEvent(dropId, cancelledAt));
         return new Admin(drop.getId(), drop.getStatus());
     }
 

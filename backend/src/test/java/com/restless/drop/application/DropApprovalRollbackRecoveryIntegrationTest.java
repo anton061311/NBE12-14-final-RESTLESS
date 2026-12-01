@@ -7,6 +7,7 @@ import com.restless.drop.application.DropPaymentTestClockConfig.MutableClock;
 import com.restless.common.error.BusinessException;
 import com.restless.drop.application.dto.CreateDropRequest;
 import com.restless.drop.application.dto.CreateDropReservationRequest;
+import com.restless.notification.application.NotificationWriter;
 import com.restless.payment.application.*;
 import com.restless.payment.domain.*;
 import com.restless.payment.application.pg.PgQueryResult;
@@ -41,6 +42,8 @@ class DropApprovalRollbackRecoveryIntegrationTest {
     @Autowired PaymentReconciler reconciler;
     @Autowired FakePgClient pg;
     @MockitoSpyBean DropReservationSettlement settlement;
+    // Shares one Spring context with DropPaymentLifecycleIntegrationTest. It is never stubbed here.
+    @MockitoSpyBean NotificationWriter writer;
     @Autowired DropReservationLifecycleService lifecycle;
     @Autowired DropReservationExpiryJob job;
     @Autowired MutableClock clock;

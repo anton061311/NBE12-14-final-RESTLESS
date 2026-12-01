@@ -101,9 +101,16 @@ class DropCancelRefundIntegrationTest {
         assertThat(orderStatus(reservation)).isEqualTo("REFUNDED");
         assertThat(reservationStatus(reservation)).isEqualTo("RESTORED");
         assertThat(refundCount(payment)).isEqualTo(1);
+        awaitNotification(buyer, "DROP_REFUNDED", 1);
+        var restoredNotification = jdbc.queryForMap("SELECT target_type, target_id, event_key, body FROM notifications "
+                + "WHERE user_id = ? AND type = 'DROP_REFUNDED'", buyer);
+        assertThat(restoredNotification.get("target_type")).isEqualTo("ORDER");
+        assertThat(restoredNotification.get("event_key")).isEqualTo("DROP_REFUNDED:" + reservation);
+        assertThat(restoredNotification.get("body").toString()).contains("삭제 드롭").contains("판매 취소");
 
         job.run(FAR_FUTURE);
         assertThat(refundCount(payment)).as("환불된 점유는 다시 고르지 않는다").isEqualTo(1);
+        assertThat(notificationCount(buyer, "DROP_REFUNDED")).isEqualTo(1);
     }
 
     @Test
@@ -230,6 +237,15 @@ class DropCancelRefundIntegrationTest {
         assertThat(reservationStatus(reservation)).isEqualTo("CONFIRMED");
         assertThat(paymentStatus(payment)).isEqualTo("APPROVED");
         assertThat(stock()).isEqualTo("5/4/0/1");
+        awaitNotification(buyer, "DROP_REFUND_REJECTED", 1);
+        var rejectedNotification = jdbc.queryForMap("SELECT target_type, target_id, event_key, body FROM notifications "
+                + "WHERE user_id = ? AND type = 'DROP_REFUND_REJECTED'", buyer);
+        assertThat(rejectedNotification.get("target_type")).isEqualTo("ORDER");
+        assertThat(((Number) rejectedNotification.get("target_id")).longValue()).isEqualTo(orderId(reservation));
+        assertThat(rejectedNotification.get("event_key").toString()).startsWith("DROP_REFUND_REJECTED:" + reservation + ":");
+        assertThat(rejectedNotification.get("body").toString()).contains("삭제 드롭");
+        job.run(FAR_FUTURE);
+        assertThat(notificationCount(buyer, "DROP_REFUND_REJECTED")).isEqualTo(1);
     }
 
     @Test
@@ -338,6 +354,19 @@ class DropCancelRefundIntegrationTest {
 
     private Integer refundCount(Long payment) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM payment_refunds WHERE payment_id = ?", Integer.class, payment);
+    }
+
+    private void awaitNotification(Long user, String type, int expected) {
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(notificationCount(user, type)).isEqualTo(expected));
+    }
+
+    private long notificationCount(Long user, String type) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = ?", Long.class, user, type);
+    }
+
+    private Long orderId(Long reservation) {
+        return jdbc.queryForObject("SELECT order_id FROM drop_reservations WHERE id = ?", Long.class, reservation);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, Long actor, String role) {
