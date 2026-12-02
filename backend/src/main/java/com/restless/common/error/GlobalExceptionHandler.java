@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -124,8 +125,11 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> respond(ErrorCode code, String message, Map<String, Object> details) {
-        return ResponseEntity.status(code.getHttpStatus())
-                .contentType(MediaType.APPLICATION_JSON)
+        var response = ResponseEntity.status(code.getHttpStatus());
+        if (code == ErrorCode.APPLICATION_BUSY) {
+            response.header(HttpHeaders.RETRY_AFTER, "1");
+        }
+        return response.contentType(MediaType.APPLICATION_JSON)
                 .body(ErrorResponse.of(code, message, details, clock.instant()));
     }
 }

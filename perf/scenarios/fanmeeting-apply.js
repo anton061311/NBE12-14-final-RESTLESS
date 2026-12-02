@@ -9,6 +9,7 @@
 //   G  게릴라 오픈.   MODE=open,  기본 START_OFFSET=-60s. 오픈 시각을 모르는 회원들이 상세를 새로고침하다가(POLL_MIN~POLL_MAX
 //                     간격) OPEN이 보이는 순간 한 번 응모한다. 회원마다 VU 하나. 판정은 A와 같고(전원 201, 거절 0),
 //                     상세 조회 오류 0, OPEN을 끝내 못 본 회원 0을 더 본다. 행사는 OPENS_AT_PUBLIC=false로 만든다.
+// APPLY_RETRY=1이면 APPLICATION_BUSY/SERVER_BUSY에 Retry-After + 0~50% 지터를 더해 최대 5회 다시 보낸다.
 // SCENARIO를 비우면 MODE와 시작 시각으로 정한다: close면 C, open이면 시작 시각이 오픈 전이면 B, 아니면 A.
 // 기준 시각은 MODE=open이면 오픈(entryOpensAt), close면 마감(entryClosesAt)이다.
 import http from 'k6/http';
@@ -21,6 +22,10 @@ const SEED_OUT = __ENV.SEED_OUT || '../seed/out';
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const MANAGEMENT_URL = (__ENV.MANAGEMENT_URL || 'http://localhost:8081').replace(/\/$/, '');
 const SUMMARY_PATH = __ENV.SUMMARY_PATH || '';
+const APPLY_RETRY_ENV = __ENV.APPLY_RETRY || '0';
+if (APPLY_RETRY_ENV !== '0' && APPLY_RETRY_ENV !== '1') throw new Error(`APPLY_RETRY must be 0 or 1: ${APPLY_RETRY_ENV}`);
+const APPLY_RETRY = APPLY_RETRY_ENV === '1';
+const APPLY_MAX_RETRIES = 5;
 const SCENARIO_ENV = (__ENV.SCENARIO || '').toUpperCase();
 if (SCENARIO_ENV && !['A', 'B', 'C', 'G'].includes(SCENARIO_ENV)) throw new Error(`SCENARIO must be A, B, C or G: ${__ENV.SCENARIO}`);
 const MODE = __ENV.MODE || (SCENARIO_ENV === 'C' ? 'close' : 'open');
@@ -183,6 +188,8 @@ const applied = new Counter('fm_applied');
 const alreadyApplied = new Counter('fm_already_applied');
 const windowClosed = new Counter('fm_window_closed');
 const busy = new Counter('fm_busy');
+const applyRetries = new Counter('fm_apply_retries');
+const retryFinalFailures = new Counter('fm_retry_final_failures');
 // 공통 동시 처리 상한(ADR-0011)의 503 SERVER_BUSY. 처리 전 거절이라 오류가 아니라 혼잡 안내로 따로 센다. 임계값 없음.
 const serverBusy = new Counter('fm_server_busy');
 const notFound = new Counter('fm_not_found');
@@ -212,6 +219,8 @@ const THRESHOLD_COUNTERS = [requests, applied, windowClosed, alreadyApplied, bus
 
 export function setup() {
   for (const c of THRESHOLD_COUNTERS) c.add(0);
+  applyRetries.add(0);
+  retryFinalFailures.add(0);
   for (const b of BUCKETS) { appliedBy[b].add(0); closedBy[b].add(0); }
   // perf 프로필만 관리 포트에 prometheus를 연다. 응답하지 않으면 perf 앱이 아니므로 멈춘다.
   const metrics = http.get(`${MANAGEMENT_URL}/actuator/prometheus`, { tags: { name: 'setup' } });
@@ -261,13 +270,67 @@ export default function () {
 function apply(user) {
   requests.add(1);
   const sentAt = Date.now();
-  const res = http.post(`${BASE_URL}/api/fan-meetings/${EVENT_ID}/applications`, null, {
-    headers: { Authorization: `Bearer ${user.token}` },
-    tags: { name: 'POST /api/fan-meetings/{eventId}/applications' },
-  });
-  const outcome = classify(res, bucketOf(sentAt - REF_MS));
-  duration.add(res.timings.duration, { outcome });
+  const startedAt = Date.now();
+  const bucket = bucketOf(sentAt - REF_MS);
+  let retries = 0;
+  let res;
+  for (;;) {
+    res = http.post(`${BASE_URL}/api/fan-meetings/${EVENT_ID}/applications`, null, {
+      headers: { Authorization: `Bearer ${user.token}` },
+      tags: { name: 'POST /api/fan-meetings/{eventId}/applications' },
+    });
+    if (!APPLY_RETRY || !isApplyBusy(res) || retries >= APPLY_MAX_RETRIES) break;
+    retries++;
+    applyRetries.add(1);
+    sleep(retryAfterWithJitterMs(res) / 1000);
+  }
+
+  let outcome;
+  if (retries > 0 && res.status === 409 && responseCode(res) === 'ALREADY_APPLIED') {
+    const mine = http.get(`${BASE_URL}/api/fan-meetings/${EVENT_ID}/applications/me`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+      tags: { name: 'GET /api/fan-meetings/{eventId}/applications/me' },
+    });
+    let myStatus = '';
+    if (mine.status === 200) {
+      try { myStatus = mine.json('status'); } catch (e) { /* 응답 형식 오류는 ALREADY_APPLIED로 남긴다 */ }
+    }
+    if (myStatus === 'APPLIED') {
+      appliedBy[bucket].add(1);
+      outcome = count(applied, 'applied');
+    } else {
+      outcome = classify(res, bucket);
+    }
+  } else {
+    outcome = classify(res, bucket);
+  }
+  if (retries > 0 && outcome !== 'applied') retryFinalFailures.add(1);
+  duration.add(retries > 0 ? Date.now() - startedAt : res.timings.duration, { outcome });
   return outcome;
+}
+
+function responseCode(res) {
+  try { return res.json('code') || ''; } catch (e) { return ''; }
+}
+
+function isApplyBusy(res) {
+  if (res.status !== 503) return false;
+  const code = responseCode(res);
+  return code === 'APPLICATION_BUSY' || code === 'SERVER_BUSY';
+}
+
+function retryAfterWithJitterMs(res) {
+  const header = (res.headers || {})['Retry-After'];
+  let base = 1000;
+  if (header !== undefined && header !== null && String(header).trim() !== '') {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) base = seconds * 1000;
+    else {
+      const at = Date.parse(header);
+      if (!Number.isNaN(at)) base = Math.max(0, at - Date.now());
+    }
+  }
+  return base * (1 + Math.random() * 0.5);
 }
 
 const pollPause = () => (POLL_MIN_MS + Math.random() * (POLL_MAX_MS - POLL_MIN_MS)) / 1000;
@@ -367,6 +430,10 @@ export function handleSummary(data) {
       + `peak ${PEAK_RATE}/s (ramp ${RAMP}, hold ${HOLD}), start ${new Date(START_MS).toISOString()}`,
     ...OUTCOME_METRICS.map((m) => `  ${m.padEnd(26)} ${value(m)}`),
     `  requests sent              ${value('fm_requests')} (must equal participants ${PARTICIPANTS}; outcomes add up to ${requested})`,
+    ...(APPLY_RETRY ? [
+      `  apply retries sent         ${value('fm_apply_retries')}`,
+      `  final failures after retry ${value('fm_retry_final_failures')}`,
+    ] : []),
     `  by time since ${ref} (laptop clock, server offset ~${clockOffsetMs}ms)`,
     `    ${'applied'.padEnd(16)} ${BUCKETS.map((b) => `${b} ${value(`fm_applied_${b}`)}`).join('  ')}`,
     `    ${'window_closed'.padEnd(16)} ${BUCKETS.map((b) => `${b} ${value(`fm_window_closed_${b}`)}`).join('  ')}`,

@@ -75,13 +75,19 @@ COMMIT
        APPLIED            → 409 ALREADY_APPLIED
        없음 또는 WITHDRAWN → 위 기존 경로 흐름
   → 최대 3회 (빠른 경로의 이 실패도 1회로 센다). 모두 실패하면 503 APPLICATION_BUSY
+DB 전환 중 쓰기 불가: 1290 읽기 전용 / SQLState 08 연결 끊김·연결 실패 (#717)
+  → 서버 안에서 다시 시도하지 않고 바로 503 APPLICATION_BUSY + Retry-After: 1
 ```
+
+- **DB 전환 중 쓰기 불가는 서버가 기다리지 않는다 (#717).** 복제본 전환(ADR-0012) 동안 약 3초 쓰기가 막힌다. 서버가 기다리면 그동안 요청 스레드와 DB 연결을 잡으므로 바로 503을 주고 클라이언트가 다시 보낸다. 2026-12-01 전환 시험(앱 1대, 부하 0.2배)에서 응모 73건이 500으로 실패했고, 커밋된 데이터의 손실과 중복은 0건이었다.
+- 다시 보내도 안전하다. `(event_id, user_id)` 고유 키가 중복을 막는다. 커밋은 됐는데 응답 전에 연결이 끊긴 경우도 다시 보내면 409 `ALREADY_APPLIED`다. 연결을 얻다가 실패한 경우(트랜잭션 시작 전)도 원인을 끝까지 따라가 같은 처리를 한다.
+- 다른 탭에서 취소한 뒤 늦게 도착한 재시도는 다시 응모가 된다. 요청 키가 필요해 이번 범위에서 뺐다.
 
 - 같은 회원의 첫 응모가 동시에 여러 건이면 하나만 INSERT에 성공하고 나머지는 고유 키 위반으로 기존 경로로 가서 409 `ALREADY_APPLIED`다. 같은 키 INSERT가 셋 이상 겹치고 먼저 들어간 트랜잭션이 롤백되면 InnoDB가 교착(1213)을 낼 수 있는데, 위 재시도로 처리한다.
 
 - **쿼리 시간 초과도 재시도한다.** 트랜잭션 timeout(5초, 1절 12번)이 MySQL `innodb_lock_wait_timeout`(기본 50초)보다 짧아서, 잠금을 오래 기다리면 1205보다 쿼리 시간 초과(`MySQLTimeoutException`)가 먼저 난다. DB 설정은 팀 공용이라 바꾸지 않는다. 최악이면 5초씩 3회, 약 15초 뒤 503이다. 잠금을 받은 직후 다음 쿼리 전에 5초가 이미 지난 경우(Spring `TransactionTimedOutException`)도 같은 이유로 재시도한다.
 - 재시도는 이전 시도의 결과를 따로 재조회하지 않고 기존 경로로 응모 시도를 처음부터 다시 한다. 기존 경로가 Event 잠금·시각 확인 뒤 내 응모를 다시 읽으므로 위 흐름(APPLIED면 409)과 같다.
-- 재시도와 최종 실패는 로그 `FANMEETING_APPLY_RETRY`, `FANMEETING_APPLY_BUSY`에 이유(오류 번호 또는 `QUERY_TIMEOUT`)를 남긴다. 측정(C46)에서 건수를 센다.
+- 재시도와 최종 실패는 로그 `FANMEETING_APPLY_RETRY`, `FANMEETING_APPLY_BUSY`에 이유(오류 번호, `QUERY_TIMEOUT`, DB 전환 중이면 `DB_READ_ONLY`·`DB_CONNECTION`)를 남긴다. 메트릭 `fanmeeting.apply.busy{reason}`도 올린다 (#717). 측정(C46)에서 건수를 센다.
 
 - **마감 판정은 커밋 기준.** 커밋돼야 성공 응답. 서버 도착 시각으로 소급하지 않는다. 정확히는 "공유 잠금 안에서 확인한 `now < entry_closes_at`이고, 마감 Worker의 CLOSED 전환보다 먼저 커밋된 응모"다. 시각 확인 뒤 잠금 대기로 커밋이 마감 시각을 조금 넘겨도, 공유 잠금 때문에 마감 Worker가 그 커밋을 기다리므로 성공이고 추첨 후보다.
 - 재시도 사이에 마감 시각이 지나면 재시도는 `APPLICATION_WINDOW_CLOSED`다(커밋 기준 마감과 같다).

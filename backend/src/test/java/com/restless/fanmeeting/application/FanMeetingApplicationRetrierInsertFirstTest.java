@@ -13,12 +13,15 @@ import static org.mockito.Mockito.when;
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
 import com.restless.fanmeeting.domain.FanMeetingApplication;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.SQLException;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
  * 첫 시도는 신규 응모 빠른 경로(applyNew), 실패 뒤에는 기존 경로(apply) (transactions.md 3절).
@@ -30,7 +33,8 @@ class FanMeetingApplicationRetrierInsertFirstTest {
 
     final FanMeetingApplicationService service = mock(FanMeetingApplicationService.class);
     final FanMeetingApplicationEligibility eligibility = mock(FanMeetingApplicationEligibility.class);
-    final FanMeetingApplicationRetrier retrier = new FanMeetingApplicationRetrier(service, eligibility);
+    final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    final FanMeetingApplicationRetrier retrier = new FanMeetingApplicationRetrier(service, eligibility, meters);
     final FanMeetingApplication applied = FanMeetingApplication.apply(1L, 2L, Instant.parse("2026-11-28T00:00:00Z"));
 
     @Test
@@ -57,6 +61,32 @@ class FanMeetingApplicationRetrierInsertFirstTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.APPLICATION_BUSY));
         verify(service, times(1)).applyNew(2L, 1L);
         verify(service, times(FanMeetingApplicationRetrier.MAX_ATTEMPTS - 1)).apply(2L, 1L);
+        assertThat(meters.get("fanmeeting.apply.busy").tag("reason", "1205").counter().count()).isEqualTo(1);
+    }
+
+    @Test
+    void DB_전환_중_읽기전용과_연결실패는_재시도나_대기없이_한번만_시도한다() {
+        assertImmediateDatabaseBusy(new DataAccessResourceFailureException("read only",
+                new RuntimeException(new SQLException("read only", "HY000", 1290))), "DB_READ_ONLY");
+
+        resetService();
+        assertImmediateDatabaseBusy(new CannotCreateTransactionException("cannot begin",
+                new RuntimeException(new SQLException("connection lost", "08006", 0))), "DB_CONNECTION");
+    }
+
+    private void assertImmediateDatabaseBusy(RuntimeException failure, String reason) {
+        when(service.applyNew(anyLong(), anyLong())).thenThrow(failure);
+
+        assertThatThrownBy(() -> retrier.apply(2L, 1L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.APPLICATION_BUSY));
+        verify(service, times(1)).applyNew(2L, 1L);
+        verify(service, never()).apply(2L, 1L);
+        assertThat(meters.get("fanmeeting.apply.busy").tag("reason", reason).counter().count()).isEqualTo(1);
+    }
+
+    private void resetService() {
+        org.mockito.Mockito.reset(service);
     }
 
     @Test

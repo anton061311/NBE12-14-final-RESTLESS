@@ -79,7 +79,7 @@
 
 - 응모·취소는 `OPEN`이고 `entry_opens_at <= now < entry_closes_at`일 때만. 아니면 409 `APPLICATION_WINDOW_CLOSED`.
 - 행사가 없으면 세 요청 모두 404 `FAN_MEETING_NOT_FOUND`.
-- 응모가 동시에 몰려 서버가 3번 다시 시도해도 처리하지 못하면 503 `APPLICATION_BUSY`. 같은 회원의 중복 요청은 재시도 뒤 409 `ALREADY_APPLIED`가 된다. 클라이언트는 503이면 잠시 뒤 다시 보내고, 409면 `GET .../applications/me`로 상태를 확인한다.
+- 응모가 동시에 몰려 서버가 3번 다시 시도해도 처리하지 못하면 503 `APPLICATION_BUSY`. 같은 회원의 중복 요청은 재시도 뒤 409 `ALREADY_APPLIED`가 된다. DB 전환으로 쓰기가 잠깐 막혀도 바로 503 `APPLICATION_BUSY`다 (#717). 503에는 `Retry-After: 1`(초)이 붙는다. 클라이언트는 503이면 `Retry-After`만큼(1~1.5초) 기다렸다가 최대 5번 다시 보내고, 다시 보내는 중 409 `ALREADY_APPLIED`면 `GET .../applications/me`로 확인해 `APPLIED`면 성공으로 본다. 같은 요청을 다시 보내도 중복 응모는 생기지 않는다.
 
 ## 내 결과 `GET /api/fan-meetings/{eventId}/result/me`
 
@@ -191,7 +191,7 @@
 | 이미 응모 | 409 | `ALREADY_APPLIED` |
 | 가입 기준 시각 이후 가입 | 403 | `APPLICATION_NOT_ELIGIBLE` |
 | 가입 시각 조회 실패 | 503 | `MEMBER_LOOKUP_FAILED` |
-| 응모 재시도 모두 실패 | 503 | `APPLICATION_BUSY` |
+| 응모 재시도 모두 실패, DB 전환 중 쓰기 불가 (`Retry-After: 1`) | 503 | `APPLICATION_BUSY` |
 | 취소할 응모 없음 | 409 | `APPLICATION_NOT_ACTIVE` |
 | 주문 없음·다른 행사·다른 회원 | 404 | `ORDER_NOT_FOUND` |
 | 결제 대기가 아닌 주문의 포기·확정, 0원이 아닌 주문의 확정 | 409 | `ORDER_NOT_PAYABLE` |

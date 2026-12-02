@@ -16,6 +16,16 @@ import type { FanMeetingDetail, MyApplication } from "@/lib/types";
 import "./fanmeeting.css";
 
 const AFTER_DRAW = ["CLOSED", "DRAWING", "PAYMENT_IN_PROGRESS", "RECRUITMENT_COMPLETED"];
+const APPLY_MAX_RETRIES = 5;
+
+function retryPauseMs(error: ApiError): number {
+  const base = error.retryAfterMs ?? 1000;
+  return Math.round(Math.max(0, base) * (1 + Math.random() * 0.5));
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
 
 export default function FanMeetingView({ id }: { id: number }) {
   const now = useNow();
@@ -29,6 +39,7 @@ export default function FanMeetingView({ id }: { id: number }) {
 
   const mine = realMine;
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const ctaRef = useRef<HTMLButtonElement>(null);
 
   // 내 응모 상태 (응모하지 않았으면 404)
@@ -41,20 +52,55 @@ export default function FanMeetingView({ id }: { id: number }) {
 
   const apply = async () => {
     setBusy(true);
+    let retryingCount = 0;
     try {
-      const application = await api<MyApplication>(`/api/fan-meetings/${id}/applications`, { method: "POST" });
-      setMine(application);
-      burstFrom(ctaRef.current);
-      toast("응모했어요. 결과는 추첨 후 확인할 수 있어요.", "ok");
-    } catch (e) {
-      const err = e as ApiError;
-      if (err.code === "ALREADY_APPLIED") {
-        api<MyApplication>(`/api/fan-meetings/${id}/applications/me`).then((value) => setMine(value.status === "NONE" ? null : value)).catch(() => undefined);
-        toast("이미 응모한 팬미팅이에요.", "info");
-      } else if (err.code === "APPLICATION_BUSY") toast("응모 요청이 몰리고 있어요. 잠시 후 다시 시도해 주세요.", "err");
-      else toast(err.message, "err");
+      for (;;) {
+        try {
+          const application = await api<MyApplication>(`/api/fan-meetings/${id}/applications`, { method: "POST" });
+          setMine(application);
+          burstFrom(ctaRef.current);
+          toast("응모했어요. 결과는 추첨 후 확인할 수 있어요.", "ok");
+          return;
+        } catch (e) {
+          const err = e as ApiError;
+          if (retryingCount > 0 && err.status === 409 && err.code === "ALREADY_APPLIED") {
+            try {
+              const application = await api<MyApplication>(`/api/fan-meetings/${id}/applications/me`);
+              setMine(application.status === "NONE" ? null : application);
+              if (application.status === "APPLIED") {
+                burstFrom(ctaRef.current);
+                toast("응모했어요. 결과는 추첨 후 확인할 수 있어요.", "ok");
+              } else {
+                toast("이미 응모한 팬미팅이에요.", "info");
+              }
+            } catch {
+              toast("이미 응모한 팬미팅이에요.", "info");
+            }
+            return;
+          }
+
+          const retryable = err.status === 503 && (err.code === "APPLICATION_BUSY" || err.code === "SERVER_BUSY");
+          if (retryable && retryingCount < APPLY_MAX_RETRIES) {
+            setRetrying(true);
+            await pause(retryPauseMs(err));
+            retryingCount++;
+            continue;
+          }
+          if (err.code === "ALREADY_APPLIED") {
+            api<MyApplication>(`/api/fan-meetings/${id}/applications/me`)
+              .then((value) => setMine(value.status === "NONE" ? null : value)).catch(() => undefined);
+            toast("이미 응모한 팬미팅이에요.", "info");
+          } else if (retryable) {
+            toast("응모 요청이 몰리고 있어요. 잠시 후 다시 시도해 주세요.", "err");
+          } else {
+            toast(err.message, "err");
+          }
+          return;
+        }
+      }
     } finally {
       setBusy(false);
+      setRetrying(false);
     }
   };
 
@@ -181,17 +227,20 @@ export default function FanMeetingView({ id }: { id: number }) {
                     </button>
                   ) : null
                 ) : (
-                  <button ref={ctaRef} className="fq-btn is-hot is-block fq-big" disabled={f.status !== "OPEN" || busy} onClick={apply}>
-                    {f.status === "OPEN"
-                      ? busy
-                        ? "응모 중…"
-                        : `응모하기 (마감 ${countdown(f.entryClosesAt ?? "", now)})`
-                      : hidden
-                        ? "응모 시작 전이에요"
-                        : f.status === "SCHEDULED"
-                        ? `응모 시작까지 ${countdown(f.entryOpensAt ?? "", now)}`
-                        : "응모 기간이 아니에요"}
-                  </button>
+                  <>
+                    <button ref={ctaRef} className="fq-btn is-hot is-block fq-big" disabled={f.status !== "OPEN" || busy} onClick={apply}>
+                      {f.status === "OPEN"
+                        ? busy
+                          ? retrying ? "잠시 후 다시 시도 중…" : "응모 중…"
+                          : `응모하기 (마감 ${countdown(f.entryClosesAt ?? "", now)})`
+                        : hidden
+                          ? "응모 시작 전이에요"
+                          : f.status === "SCHEDULED"
+                          ? `응모 시작까지 ${countdown(f.entryOpensAt ?? "", now)}`
+                          : "응모 기간이 아니에요"}
+                    </button>
+                    {retrying ? <p role="status" className="fq-muted">잠시 후 다시 시도하고 있어요.</p> : null}
+                  </>
                 )}
               </div>
             </>
