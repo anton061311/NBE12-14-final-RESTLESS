@@ -58,11 +58,11 @@ run_mysql < "$seed_dir/common/users.sql"
 for domain in "${domains[@]}"; do
   dir="$seed_dir/$domain"
   if [[ "$domain" == ticketing && -f "$dir/seed.py" ]]; then
-    # 티켓팅 seed.sql은 seed.py가 layout.json을 변수로 붙여야 실행된다. 같은 함수로 SQL을 만들어 같은 DB에 넣는다.
+    # 티켓팅 전용 진입점에서 기본 배치와 대규모 배치를 순서대로 적재한다.
     # 티켓팅 시드는 자동 증가 ID를 쓴다. 공유 테이블에서 티켓팅 구역(1000번대)을 받도록 시작값을 옮긴다.
     echo "[$domain]"
     echo "ALTER TABLE users AUTO_INCREMENT = 1000; ALTER TABLE venues AUTO_INCREMENT = 1000; ALTER TABLE concerts AUTO_INCREMENT = 1000;" | run_mysql
-    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import seed; sys.stdout.write(seed.seed_sql())' "$dir" | run_mysql
+    SEED_DB="$db" bash "$dir/seed.sh"
   elif [[ -f "$dir/seed.sql" ]]; then
     echo "[$domain]"
     run_mysql < "$dir/seed.sql" >/dev/null

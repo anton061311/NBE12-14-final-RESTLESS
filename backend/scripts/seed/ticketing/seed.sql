@@ -19,24 +19,29 @@ START TRANSACTION;
 -- 공통 로컬 시드의 첫 주최자 계정을 재사용한다.
 SET @sample_seller_id = (SELECT id FROM users WHERE id = 901 AND role = 'ORGANIZER');
 
+SET @sample_venue_id = (SELECT id FROM venues WHERE name = '올림픽홀 참고 가상 공연장' AND address = '공식 시설과 무관한 개발용 가상 배치' AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1);
 INSERT INTO venues (name, address, timezone, status, created_at)
-VALUES ('올림픽홀 참고 가상 공연장', '공식 시설과 무관한 개발용 가상 배치', 'Asia/Seoul', 'ACTIVE', @sample_now);
-SET @sample_venue_id = LAST_INSERT_ID();
+SELECT '올림픽홀 참고 가상 공연장', '공식 시설과 무관한 개발용 가상 배치', 'Asia/Seoul', 'ACTIVE', @sample_now WHERE @sample_venue_id IS NULL;
+SET @sample_venue_id = COALESCE(@sample_venue_id, LAST_INSERT_ID());
 
 INSERT INTO venue_sections (venue_id, code, name, floor, status)
-VALUES (@sample_venue_id, 'A', 'A구역', '1F', 'ACTIVE'),
-       (@sample_venue_id, 'B', 'B구역', '1F', 'ACTIVE'),
-       (@sample_venue_id, 'C', 'C구역', '1F', 'ACTIVE');
+SELECT @sample_venue_id, sample.code, CONCAT(sample.code, '구역'), '1F', 'ACTIVE'
+FROM (SELECT 'A' AS code UNION ALL SELECT 'B' UNION ALL SELECT 'C') sample
+WHERE NOT EXISTS (SELECT 1 FROM venue_sections section WHERE section.venue_id = @sample_venue_id AND section.code = sample.code);
 
 INSERT INTO venue_seats (venue_id, section_id, row_label, seat_number, is_accessible, status)
 SELECT @sample_venue_id, section.id, sample.row_label, sample.seat_number, sample.is_accessible, 'ACTIVE'
 FROM sample_ticketing_seats sample
 JOIN venue_sections section ON section.venue_id = @sample_venue_id AND section.code = sample.section_code
+WHERE NOT EXISTS (SELECT 1 FROM venue_seats old WHERE old.section_id = section.id AND old.row_label = sample.row_label AND old.seat_number = sample.seat_number)
 ORDER BY CAST(sample.row_label AS UNSIGNED), sample.section_code, CAST(sample.seat_number AS UNSIGNED);
 
+SET @sample_layout_id = (SELECT l.id FROM venue_layouts l WHERE l.venue_id = @sample_venue_id AND l.layout_code = 'LOCAL-ARC-100' AND (SELECT COUNT(*) FROM layout_seats s WHERE s.layout_id = l.id) = 100 ORDER BY l.version DESC LIMIT 1);
+SET @sample_layout_version = COALESCE((SELECT MAX(version) + 1 FROM venue_layouts WHERE venue_id = @sample_venue_id AND layout_code = 'LOCAL-ARC-100'), 1);
 INSERT INTO venue_layouts (venue_id, layout_code, version, name, status, published_at)
-VALUES (@sample_venue_id, 'LOCAL-ARC-100', 1, '반원형 100석 가상 배치', 'PUBLISHED', @sample_now);
-SET @sample_layout_id = LAST_INSERT_ID();
+SELECT @sample_venue_id, 'LOCAL-ARC-100', @sample_layout_version, '올림픽홀 반원형 100석', 'PUBLISHED', @sample_now WHERE @sample_layout_id IS NULL;
+SET @sample_layout_id = COALESCE(@sample_layout_id, LAST_INSERT_ID());
+UPDATE venue_layouts SET name = '올림픽홀 반원형 100석' WHERE id = @sample_layout_id;
 
 INSERT INTO layout_seats (layout_id, venue_seat_id, venue_id, section_label,
                           row_label, seat_number, pos_x, pos_y, is_sellable)
@@ -46,18 +51,18 @@ FROM venue_seats seat
 JOIN venue_sections section ON section.id = seat.section_id
 JOIN sample_ticketing_seats sample ON sample.section_code = section.code
     AND sample.row_label = seat.row_label AND sample.seat_number = seat.seat_number
-WHERE seat.venue_id = @sample_venue_id;
+WHERE seat.venue_id = @sample_venue_id
+  AND NOT EXISTS (SELECT 1 FROM layout_seats old WHERE old.layout_id = @sample_layout_id AND old.venue_seat_id = seat.id);
 
-INSERT INTO concerts (venue_id, seller_id, title, status, created_at)
-VALUES (@sample_venue_id, @sample_seller_id, CONCAT('[로컬 샘플] 티켓팅 ', LEFT(@sample_key, 8)),
-        'SCHEDULED', @sample_now);
+INSERT INTO concerts (venue_id, seller_id, title, description, status, created_at)
+VALUES (@sample_venue_id, @sample_seller_id, '별빛 아래 라이브', '작은 무대에서 만나는 따뜻한 음악의 밤입니다.', 'SCHEDULED', @sample_now);
 SET @sample_concert_id = LAST_INSERT_ID();
 
 INSERT INTO performances (concert_id, venue_id, layout_id, starts_at, booking_opens_at,
                            booking_closes_at, max_tickets_per_user, status)
 VALUES (@sample_concert_id, @sample_venue_id, @sample_layout_id,
-        @sample_now + INTERVAL 8 DAY, @sample_now - INTERVAL 1 HOUR,
-        @sample_now + INTERVAL 7 DAY, 4, 'SCHEDULED');
+        @sample_now - INTERVAL 1 DAY, @sample_now - INTERVAL 9 DAY,
+        @sample_now - INTERVAL 2 DAY, 4, 'SCHEDULED');
 SET @sample_performance_id = LAST_INSERT_ID();
 
 INSERT INTO performance_seats (performance_id, layout_id, venue_seat_id, grade, price, status, current_hold_id)

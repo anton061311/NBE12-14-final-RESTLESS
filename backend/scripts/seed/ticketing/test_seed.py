@@ -1,24 +1,26 @@
 import unittest
+import subprocess
+import sys
+from pathlib import Path
 
 import seed
 
 
 class ExtraVenueSeedTest(unittest.TestCase):
-    def test_adds_extra_venues_and_layouts_without_example_concerts(self):
-        sql = seed.extra_venues_sql()
+    def test_default_seed_does_not_add_unrequested_extra_venues(self):
+        sql = seed.seed_sql()
+        self.assertNotIn('아담 소극장 (가상)', sql)
+        self.assertIn('올림픽홀 참고 가상 공연장', sql)
 
-        self.assertEqual(len(seed.EXTRA_VENUES), 4)
-        expected_layouts = sum(len(venue[-1]) for venue in seed.EXTRA_VENUES)
-        self.assertEqual(expected_layouts, 6)
-        self.assertEqual(sql.count("INSERT INTO venue_layouts"), expected_layouts)
-        self.assertEqual(sql.count("INSERT INTO layout_seats"), expected_layouts)
-        self.assertNotIn("INSERT INTO concerts", sql)
-        self.assertNotIn("INSERT INTO performances", sql)
 
-    def test_does_not_create_a_ticketing_only_organizer(self):
-        sql = seed.extra_venues_sql()
 
-        self.assertNotIn("INSERT INTO users", sql)
+class LegacyVenueSeedTest(unittest.TestCase):
+    def test_legacy_seed_exits_without_running_and_points_to_replacement(self):
+        script = Path(__file__).with_name("seed_venues.py")
+        result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend/scripts/seed/ticketing/seed.sh", result.stderr)
 
 if __name__ == "__main__":
     unittest.main()
