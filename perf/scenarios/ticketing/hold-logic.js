@@ -1,6 +1,6 @@
-import http from 'k6/http';
 import exec from 'k6/execution';
 import { sleep } from 'k6';
+import { reserveWithRetry } from './reservation-retry.js';
 
 export function runHold(data, context) {
   const { base, performanceId, users, mode, participants, holdParticipants, entry, origin, mixedHold, hotSeats, runId, headers, holdAttempts, holdCompleted, replayCompleted, holdErrors, count, holdLatency, startOffset, arrival, arrivalRate, arrivalLag, arrivalIndex, holdOrdinal } = context;
@@ -13,8 +13,7 @@ export function runHold(data, context) {
   if (!arrival && mode === 'mixed' && entry === 'spread') sleep(3 * n / holdParticipants);
   let ids = (mode === 'hot' || (mode === 'mixed' && mixedHold === 'hot')) ? [data.ids[n % hotSeats]] : mode === 'overlap' ? (n % 2 ? [data.ids[1], data.ids[2]] : [data.ids[0], data.ids[1]]) : [data.ids[n]];
   const key = `perf-${runId}-${user.id}`;
-  const body = JSON.stringify({ performanceId, seatIds: ids });
-  const request = () => http.post(`${base}/api/ticket-reservations`, body, { headers: headers(user, key), tags: { name: 'POST reservation' } });
+  const request = () => reserveWithRetry({ base, userId: user.id, performanceId, seatIds: ids, key, requestHeaders: headers(user, key) });
   holdAttempts.add(1);
   startOffset.add(Date.now() - (origin || exec.scenario.startTime), { phase: 'hold' });
   const res = request();
