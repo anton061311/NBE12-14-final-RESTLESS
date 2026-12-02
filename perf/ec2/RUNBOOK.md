@@ -1,7 +1,7 @@
 # EC2 부하 테스트 런북
 
 EC2 담당자는 `~/restless`에서 `perf/ec2/perf-ec2.sh <명령>`으로 실행한다. 팀원은 각자 계정으로 SSH 접속해 `$R <명령>`으로 실행한다. 팀원용 절차는 [팀원 계정으로 실행](#팀원-계정으로-실행)에 있다.
-2026-11-18부터 perf 전용 기간이다. 종료일은 아직 정하지 않았다 ([perf 전용 기간](../README.md#perf-전용-기간)). 테스트가 끝나도 `finish`를 하지 않는다.
+이 런북은 고정 배포 서버 기준이다. 그 서버는 2026-12-01에 정리했고(#672), 2026-11-18부터 이어진 perf 전용 기간도 함께 끝났다 ([perf 전용 기간](../README.md#perf-전용-기간)). 지금 데모 백엔드는 ASG `fanq-asg`이고 DB는 EC2 MySQL `fanq-db-ec2`다. ASG 서버에 맞춘 런북은 아직 없다.
 
 ## 팀원 계정으로 실행
 
@@ -17,7 +17,7 @@ EC2 담당자는 `~/restless`에서 `perf/ec2/perf-ec2.sh <명령>`으로 실행
 | perf 서버 로그 | `$R logs <시작 UTC> <종료 UTC>` |
 | perf 컨테이너 이미지와 재시작 상태 | `$R status` |
 | perf 컨테이너 TCP listen 큐 넘침 누적값 | `$R tcpstats` |
-| RDS 최대 연결 수와 현재 연결 수 | `$R dbconns` |
+| DB 최대 연결 수와 현재 연결 수 | `$R dbconns` |
 | 서버 안에서 지표 수집 | `$R sample <초> [간격 초]` |
 | 서버 안에서 전체 지표 한 번 | `$R prom` |
 
@@ -81,7 +81,7 @@ tar -xzf perf/seed/out/seed-out.tar.gz -C perf/seed/out && rm perf/seed/out/seed
 
 ```bash
 $R start sha-<태그> && $R lockstats      # 서버, 측정 전 값
-# 노트북에서 부하 발생기 사전 검사를 통과한 뒤 k6 실행
+# 부하 발생기에서 사전 검사를 통과한 뒤 k6 실행. 판정 회차는 같은 서브넷 EC2, 노트북은 진단만
 $R lockstats                             # 서버, 측정 후 값
 $R verify <스케일>                       # 서버
 ```
@@ -156,13 +156,13 @@ sudo groupdel perf-runners
 
 ### `lockstats`: DB 잠금 대기 누적값
 - MySQL 전체 행 잠금 통계를 보여 준다. 대기 횟수, 대기 시간 합, 최대 대기 시간, 현재 대기 수가 나온다.
-- RDS가 켜진 뒤로 계속 쌓이는 값이다. 측정 전후 차이만 의미가 있다.
+- MySQL이 켜진 뒤로 계속 쌓이는 값이다. 측정 전후 차이만 의미가 있다.
 - 언제: k6 직전과 직후에 한 번씩.
 
-### `dbconns`: RDS 연결 수
+### `dbconns`: DB 연결 수
 - 읽기만 한다. 세 가지를 보여 준다.
-  - `max_connections`: RDS가 받는 최대 연결 수
-  - `Threads_connected`, `Max_used_connections`(와 그 시각), `Connection_errors_max_connections`: 지금 연결 수, RDS가 켜진 뒤 최대 연결 수, 상한 때문에 거절된 연결 수
+  - `max_connections`: MySQL이 받는 최대 연결 수
+  - `Threads_connected`, `Max_used_connections`(와 그 시각), `Connection_errors_max_connections`: 지금 연결 수, MySQL이 켜진 뒤 최대 연결 수, 상한 때문에 거절된 연결 수
   - 접속한 곳(IP)과 DB 계정별 연결 수. DB 계정에 PROCESS 권한이 없으면 그 계정의 연결만 보인다. 전체 수는 `Threads_connected`로 본다.
 - 언제: 앱 서버를 여러 대 띄우기 전. 앱 서버 수 × 연결 풀 크기(perf 기본 20)에 시드·검증 도구와 다른 사람의 연결을 더해도 `max_connections` 아래여야 한다. 측정 뒤 `Connection_errors_max_connections`가 늘었으면 DB 연결 상한에 걸린 것이다.
 
@@ -190,17 +190,17 @@ ssh fanq-perf 'sudo -u ubuntu /home/ubuntu/restless/perf/ec2/perf-ec2.sh sample 
 | `reset-db` | perf DB를 지우고 빈 DB로 다시 만든다. 앱이 꺼져 있어야 하고 DB 이름을 입력해 확인한다 |
 | `serve-tokens` | 토큰 압축 파일을 8080으로 한 번만 내보낸다. 받으면 바로 끝나고 5분이 지나면 닫힌다 |
 | `verify <scale>` | 불변식, 금액, FK를 검사한다. 부하 뒤 `seed baseline` 검사 실패는 정상이다 |
-| `finish` | perf 앱을 지우고 자동 배포를 다시 켠다. 기간 중에는 하지 않는다 |
+| `finish` | perf 앱을 지우고 자동 배포를 다시 켠다. 고정 서버용이라 그 서버가 없는 지금은 대상이 없다 |
 
 ## 도메인 A → B → C 순서
 
 공통 전제
 - 같은 `perf-restless` DB를 쓰면 도메인마다 `reset-db`를 한다.
-- 도메인끼리 시간이 겹치면 안 된다. 앱 컨테이너와 RDS가 하나라 결과가 섞인다.
+- 도메인끼리 시간이 겹치면 안 된다. 앱 컨테이너와 DB가 하나라 결과가 섞인다.
 
 ### 기간 시작에 한 번 (콘솔)
 - CPU 크레딧을 무제한으로 바꾸고 `CPUCreditBalance` 시작값을 적는다.
-- EC2 세부 모니터링과 RDS 향상된 모니터링을 켠다.
+- 앱 서버와 DB 서버(EC2 MySQL)의 EC2 세부 모니터링을 켠다.
 
 ### 각 도메인 차례
 
@@ -223,7 +223,7 @@ perf/ec2/perf-ec2.sh serve-tokens       # 담당자 노트북에서 curl로 받�
 
 # 4. 측정
 perf/ec2/perf-ec2.sh start sha-<태그> && perf/ec2/perf-ec2.sh lockstats   # 측정 전 값
-#    → 팀원 노트북에서 k6 실행
+#    → 부하 발생기에서 k6 실행. 판정 회차는 같은 서브넷 EC2, 노트북은 진단만
 perf/ec2/perf-ec2.sh lockstats                                            # 측정 후 값
 perf/ec2/perf-ec2.sh verify <스케일> | awk '$1=="check" && $NF!=0'
 #    결제가 있는 시나리오면 reset 전에 결제 확인 쿼리를 돌린다
@@ -235,7 +235,7 @@ sudo vi /opt/restless/perf.env          # 내가 바꾼 값 되돌리기. 대기
 perf/ec2/perf-ec2.sh check              # 앱은 그대로 둔다. finish 하지 않는다
 ```
 
-노트북 쪽 토큰 받기
+부하 발생기 쪽 토큰 받기
 
 ```bash
 mkdir -p perf/seed/out && curl -fo perf/seed/out/seed-out.tar.gz http://perf-app:8080/seed-out.tar.gz
@@ -251,6 +251,8 @@ tar -xzf perf/seed/out/seed-out.tar.gz -C perf/seed/out && rm perf/seed/out/seed
 | 태그 | 각자 고정 | 각자 고정 | 각자 고정 |
 
 ### 기간 종료
+
+고정 서버를 쓰던 때의 마지막 단계다. 그 서버는 2026-12-01에 정리했다(#672).
 
 ```bash
 perf/ec2/perf-ec2.sh finish             # 3분 안에 배포 컨테이너가 다시 뜬다

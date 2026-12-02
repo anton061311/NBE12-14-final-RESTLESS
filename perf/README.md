@@ -6,7 +6,7 @@ EXP-01~04([성능 실험 계획](../docs/testing/performance.md))를 실행하�
 |---|---|
 | [seed/](seed/README.md) | 실험 입력 데이터. 빈 스키마에 대량 시드, 토큰 CSV, 정합성 점검 |
 | [scenarios/](scenarios/README.md) | k6 시나리오. EXP-01 드롭 재고 점유 스파이크, 계단식 용량 측정 |
-| [ec2/](ec2/README.md) | 배포 서버를 perf로 빌리는 순서와 명령. 시드, 토큰 전달, 정리, DB 프로브 (`db-probe.sh`). 서버 두 대 측정은 [실행 절차 7절](../docs/testing/drop-performance-procedure.md#7-alb-멀티-인스턴스-측정) |
+| [ec2/](ec2/README.md) | 고정 배포 서버를 perf로 빌리던 순서와 명령(그 서버는 2026-12-01 정리, #672). 시드, 토큰 전달, 정리, DB 프로브 (`db-probe.sh`). 서버 두 대 측정은 [실행 절차 7절](../docs/testing/drop-performance-procedure.md#7-alb-멀티-인스턴스-측정) |
 | [warmup/](warmup/README.md) | ASG 새 서버가 수명 주기 훅 안에서 스스로 하는 JVM 워밍업. 대상 만들기와 숨기기 SQL, k6 스크립트 |
 | [asg/](asg/README.md) | 데모 ASG 시작 템플릿 user-data 원본, 무중단 배포(instance refresh), 배포 중 중단 측정 |
 | [db-switchover/](db-switchover/README.md) | 앱이 떠 있는 날 DB 타입 교체: DB VIP, GTID 복제본, 전환 스크립트 |
@@ -20,35 +20,33 @@ EXP-01~04([성능 실험 계획](../docs/testing/performance.md))를 실행하�
 
 ## 실행 환경
 
-팀 AWS 한도는 승인 없이 EC2 1대(medium 이하)와 RDS 1대(small 이하)다. 부하 테스트 전용 서버를 따로 두지 않고 배포 서버를 테스트 시간에만 빌려 쓴다. 판정 회차의 k6는 앱 서버와 같은 리전, 같은 서브넷의 EC2에서 보낸다. 노트북 k6는 축소 시드 진단에만 쓴다.
+팀 AWS 한도는 승인 없이 EC2 1대(medium 이하)와 RDS 1대(small 이하)다. 2026-12-01까지는 고정 배포 서버를 테스트 시간에만 빌려 썼다. 그 서버는 정리했고(#672), 지금 데모 백엔드는 ASG `fanq-asg`, DB는 EC2 MySQL `fanq-db-ec2`다([ADR-0012](../docs/decisions/0012-event-time-scaling.md)). 판정 회차의 k6는 앱 서버와 같은 리전, 같은 서브넷의 EC2에서 보낸다. 노트북 k6는 축소 시드 진단에만 쓴다.
 
 | 구성 | 테스트 중 | 평소 |
 |---|---|---|
-| 앱 (EC2 t3.small) | `SPRING_PROFILES_ACTIVE=perf`. 가짜 PG, 관리 포트 8081 | `prod` |
-| DB (RDS MySQL small) | 같은 인스턴스의 `perf-restless` 데이터베이스 | 배포 데이터베이스 |
+| 앱 | ASG 서버. user-data가 `/opt/restless/perf.env`를 바탕으로 띄운다. 가짜 PG, 관리 포트 8081 ([asg/](asg/README.md)) | 서비스 전제 1대, 부트캠프 비용 예외 0대(평일 9~18시, SSM `baseline` 0) |
+| DB | EC2 MySQL 8.4 `fanq-db-ec2`. 앱은 DB VIP(10.0.8.50)로 붙고 스키마는 `perf-bucket16-h` | t3.small. 행사 날 필요하면 t3.xlarge로 올린다 |
 | 부하 발생기 | 같은 서브넷 EC2의 k6. 노트북은 축소 시드 진단만 | 없음 |
 
-- 배포 서버는 실제 운영이 아닌 포트폴리오 데모라서 테스트 시간 동안 느려져도 된다.
-- 시드는 `perf-restless`에만 넣는다. 배포 데이터베이스와 섞지 않는다.
+- 데모는 실제 운영이 아닌 포트폴리오 데모라서 테스트 시간 동안 느려져도 된다.
+- 시드는 `perf-`로 시작하는 스키마에만 넣는다. 데모 ASG도 `perf-bucket16-h`에 붙으므로, 그 스키마를 다시 시드하면 데모 데이터가 바뀐다.
 - `prod` 프로필은 토스를 호출하므로 그대로 부하를 주지 않는다. 테스트 중에는 반드시 `perf` 프로필로 띄운다.
 - 시나리오는 `perf-`로 시작하는 호스트만 허용한다. 부하 발생기 `/etc/hosts`에 `perf-app`을 EC2 주소로 등록하고 `BASE_URL=http://perf-app:8080`, `PERF_ALLOWED_APP_HOSTS=perf-app`으로 실행한다.
-- 시드는 호스트나 DB 이름에 prod가 들어 있으면 멈춘다. RDS 식별자에 prod를 넣지 않는다.
-- 보안 그룹은 8080과 8081을 부하 발생기 IP에만 연다. 부하 발생기 EC2의 공인 IP는 시작할 때마다 바뀌므로 시작한 뒤 규칙을 확인한다. RDS 3306은 EC2 보안 그룹에만 열고, 시드를 넣을 때만 내 IP를 잠시 추가한다.
+- 시드는 호스트나 DB 이름에 prod가 들어 있으면 멈춘다. DB 인스턴스 이름에 prod를 넣지 않는다.
+- 보안 그룹은 8080과 8081을 부하 발생기 IP에만 연다. 부하 발생기 EC2의 공인 IP는 시작할 때마다 바뀌므로 시작한 뒤 규칙을 확인한다. DB 3306은 앱 서버와 DB 운영(복제, 전환 Lambda)에 필요한 보안 그룹에만 열고, 시드를 넣을 때만 내 IP를 잠시 추가한다.
 - t3는 버스터블이다. 테스트하는 동안만 크레딧 사양을 무제한으로 두고 끝나면 표준으로 되돌린다. 보고서에 CPU 크레딧 잔량을 함께 기록한다.
-- 테스트 중에는 자동 배포를 멈추고 perf 컨테이너를 `restless-perf` 이름으로 띄운다 ([deploy/ec2](../deploy/ec2/README.md#부하-테스트와-함께-쓰기)).
+- 고정 서버에서는 자동 배포를 멈추고 perf 컨테이너를 `restless-perf` 이름으로 띄웠다 ([deploy/ec2](../deploy/ec2/README.md#부하-테스트와-함께-쓰기)). ASG 서버는 user-data가 앱 컨테이너를 띄우고 배포는 instance refresh로 해서 이 절차가 없다.
 
 ### perf 전용 기간
 
-2026-11-18에 시작했다. 처음에는 2026-11-30에 끝낼 계획이었지만 연장했고, 종료일은 아직 정하지 않았다.
+2026-11-18부터 고정 배포 서버를 배포로 되돌리지 않고 perf로 쓰던 운영 규칙이다. 대상 서버를 2026-12-01에 정리해(#672) 이 기간은 끝났다. ASG 서버 기준의 측정 운영 규칙을 따로 둘지는 결정 필요다.
 
-이 기간에는 EC2를 배포 서버로 되돌리지 않는다. 테스트가 끝날 때마다 prod로 바꾸는 절차를 없애려는 운영 규칙이다. 프로필, yml, 스크립트는 그대로다.
+기간이 끝난 뒤에도 남는 규칙:
 
-- 테스트가 끝나도 `perf-ec2.sh finish`를 실행하지 않는다. 자동 배포는 멈춘 채로 둔다.
 - 끝낸 사람은 perf.env에서 실험용으로 바꾼 값을 되돌리고 추가한 줄은 지운다. 대기열(`RESTLESS_DROP_QUEUE_REQUIRED`)은 운영과 같게 `true`로 둔다.
 - 예약 경로 용량 측정과 순간 몰림 측정(`drop-reservation-capacity.js`, `drop-reservation-spike.js`)만 대기열을 끄고 돌린다. 끝나면 `true`로 되돌린다.
-- 다음 사람은 자기 perf.env 값과 DB로 `start`부터 한다. `start`가 남아 있는 `restless-perf`를 바꿔 띄운다.
-- 기간 중에는 데모 사이트가 열리지 않고 dev 머지가 서버에 반영되지 않는다.
-- 기간이 끝나는 날에 `finish`를 한 번 실행해 배포 컨테이너로 되돌린다. 종료일이 정해지면 이 절에 적는다.
+
+데모는 CloudFront, ALB, ASG로 연다. 부트캠프 계정은 평소 앱이 0대라 행사 구간에만 백엔드가 뜬다. dev 머지는 `perf/asg/deploy.sh`로 배포해야 서버에 반영된다.
 
 ### 이 환경에서 믿을 수 있는 것
 

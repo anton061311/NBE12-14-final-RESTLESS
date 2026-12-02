@@ -1,5 +1,9 @@
 # EC2 자동 배포
 
+> 지금 이 문서를 적용할 서버가 없다. 이 자동 배포를 돌리던 고정 EC2 데모 서버는 2026-12-01에 정리했다(#672).
+> 데모 백엔드는 ASG `fanq-asg`가 맡고, 배포는 [perf/asg](../../perf/asg/README.md)의 instance refresh로 한다.
+> 아래는 고정 EC2에 설치하던 방법의 기록이다.
+
 dev에 머지되면 [backend-image 워크플로](../../.github/workflows/backend-image.yml)가 GHCR에 `:dev` 이미지를 올린다.
 EC2의 systemd 타이머가 3분마다 [restless-deploy.sh](restless-deploy.sh)를 실행해 이미지가 바뀌었을 때만 컨테이너를 교체한다.
 EC2가 직접 가져오는 방식이라 GitHub에 AWS 키나 SSH 키를 두지 않고, 서버에 들어오는 포트도 더 열지 않는다.
@@ -50,7 +54,7 @@ sudo systemctl enable --now restless-deploy.timer
 부하 테스트는 같은 서버의 8080을 쓰므로 배포 컨테이너를 멈추고 perf 컨테이너를 `restless-perf` 이름으로 띄운다.
 아래 단계는 [perf/ec2/perf-ec2.sh](../../perf/ec2/perf-ec2.sh)의 `start`, `finish`가 대신한다.
 그 이름의 컨테이너가 돌고 있는 동안 이 스크립트는 교체하지 않는다.
-perf 전용 기간에는 자동 배포가 멈춰 있다. 2026-11-18에 시작했고 종료일은 아직 정하지 않았다 ([perf/README](../../perf/README.md#perf-전용-기간)).
+2026-11-18부터 perf 전용 기간에는 자동 배포를 멈춰 두었다. 대상 서버를 2026-12-01에 정리해 그 기간도 끝났다 ([perf/README](../../perf/README.md#perf-전용-기간)).
 
 ```bash
 sudo touch /opt/restless/deploy.paused      # 멈추는 사이에 타이머가 배포 컨테이너를 다시 띄우지 않게 한다

@@ -17,7 +17,7 @@
 ![Next.js](https://img.shields.io/badge/Next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 <br>
-![AWS](https://img.shields.io/badge/AWS_EC2_RDS-FF9900?style=for-the-badge&logo=amazonwebservices&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS_EC2_ASG_CloudFront-FF9900?style=for-the-badge&logo=amazonwebservices&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![Toss Payments](https://img.shields.io/badge/Toss_Payments-0064FF?style=for-the-badge&logo=toss&logoColor=white)
@@ -148,14 +148,28 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    DEV[🌿 dev 브랜치 커밋] --> CI[⚙️ GitHub Actions<br>빌드와 테스트]
-    CI --> IMG[📦 GHCR 이미지]
-    IMG -->|3분마다 새 이미지 확인| EC2[🖥️ EC2 Docker]
-    EC2 --> RDS[(🐬 RDS MySQL)]
-    EC2 -.->|health가 UP이 아니면| BACK[↩️ 직전 이미지로 복구]
+    U([👤 사용자]) --> CF[🌐 CloudFront]
+    CF -->|화면| S3[🪣 S3 정적 프론트엔드]
+    CF -->|/api| ALB[⚖️ ALB]
+    ALB --> ASG[🖥️ ASG 앱 서버<br>Docker]
+    ASG -->|DB VIP| DB[(🐬 EC2 MySQL)]
 ```
 
-자세한 내용은 [아키텍처 개요](docs/architecture/overview.md)와 [EC2 배포](deploy/ec2/README.md)에 있습니다.
+```mermaid
+flowchart LR
+    DEV[🌿 dev 브랜치 커밋] --> CI[⚙️ GitHub Actions<br>빌드와 테스트]
+    CI --> IMG[📦 GHCR 이미지]
+    IMG -->|perf/asg/deploy.sh| REF[🔄 instance refresh<br>새 서버가 뜬 뒤 옛 서버를 내림]
+    REF --> ASG[🖥️ ASG 앱 서버]
+    CI -->|frontend-deploy| S3[🪣 S3 업로드와<br>CloudFront 캐시 무효화]
+```
+
+- 백엔드 배포는 사람이 `perf/asg/deploy.sh <커밋 SHA>`로 합니다. 새 시작 템플릿 판을 만들고 instance refresh로 서버를 바꾸며, 실패하면 옛 판으로 되돌립니다.
+- 프론트는 dev의 CI가 성공하면 워크플로가 S3에 올리고 CloudFront 캐시를 비웁니다.
+- 평소 앱 대수는 서비스 전제로 1대입니다. 부트캠프 계정은 비용 예외로 0대(평일 9~18시, SSM `baseline` 0)이고, 행사 전에 용량 Lambda가 앱을 늘리고, 필요하면 DB 사양을 올립니다.
+- 고정 EC2 한 대가 3분마다 이미지를 확인하던 자동 배포는 그 서버를 2026-12-01에 정리하면서 쓰지 않습니다(#672).
+
+자세한 내용은 [아키텍처 개요](docs/architecture/overview.md), [ADR-0012 이벤트 시각 기반 확장](docs/decisions/0012-event-time-scaling.md), [ASG 배포](perf/asg/README.md), [프론트 배포](deploy/frontend/README.md)에 있습니다.
 
 <br>
 
@@ -168,7 +182,7 @@ flowchart LR
 | ⚛️ 프론트엔드 | Next.js, React, TypeScript |
 | 💳 결제 | 토스페이먼츠 테스트 환경 |
 | 🧪 테스트 | JUnit, Testcontainers, ArchUnit, k6 |
-| ☁️ 인프라 | AWS EC2, RDS, Docker, GitHub Actions, GHCR |
+| ☁️ 인프라 | AWS EC2 Auto Scaling, ALB, EC2 MySQL, S3, CloudFront, Lambda, Docker, GitHub Actions, GHCR |
 
 <br>
 
@@ -200,7 +214,7 @@ cd backend && ./gradlew build
 | 🧩 | [도메인 문서](docs/domains/) | 도메인별 정책, 불변식, 상태 머신, 트랜잭션 |
 | 🗺️ | [통합 ERD](docs/architecture/erd.md) | 도메인 사이 테이블 연결 |
 | 🔌 | [API 계약](docs/contracts/api/README.md) | API 목록과 공통 규칙 |
-| 🧭 | [ADR](docs/decisions/) | 이벤트 처리, 공통 규약, 결제 모듈 경계, 요청 횟수 제한, 드롭 재고 분할, 드롭 대기실 |
+| 🧭 | [ADR](docs/decisions/) | 13개. 이벤트 처리, 공통 규약, 결제 모듈 경계, 요청 횟수 제한, 드롭 재고 분할, 드롭 대기실 Redis, 경매 실시간 전달, 좌석 조회 응답 캐시, 좌석 상태 응답 캐시, 티켓팅 대기열, 도메인별 동시 처리 상한, 이벤트 시각 기반 확장, 알림 |
 | 🚨 | [장애 처리](docs/operations/failure-handling.md) | PG 장애, 결과 불명확, 재시도 |
 | 🧪 | [테스트 전략](docs/testing/strategy.md) | 테스트 종류와 실행 명령 |
 
@@ -209,15 +223,15 @@ cd backend && ./gradlew build
 
 ```text
 .
-├── AGENTS.md        # AI 코딩 에이전트 공통 규칙 (Codex, Claude Code)
-├── CLAUDE.md        # Claude Code용, AGENTS.md를 불러옴
 ├── CONTRIBUTING.md  # 브랜치, PR, 커밋 규칙, 로컬 실행
 ├── backend/         # Spring Boot 애플리케이션, 모듈마다 api, application, domain, infrastructure
 ├── frontend/        # Next.js (App Router), React, TypeScript
-├── deploy/          # EC2 배포 스크립트
-├── perf/            # 부하 테스트 시드 데이터와 k6 시나리오
+├── deploy/          # ec2: 고정 EC2 자동 배포(서버 정리로 지금 안 씀), frontend: S3와 CloudFront 배포
+├── perf/            # 부하 테스트 시드와 k6 시나리오, 데모 ASG 배포(asg), 워밍업, DB 전환
 └── docs/            # 설계 문서. 시작은 docs/README.md
 ```
+
+루트 `AGENTS.md`, `CLAUDE.md`는 저장소에 두지 않는 개인 파일입니다([CONTRIBUTING.md](CONTRIBUTING.md#ai-결과물)).
 
 </details>
 
