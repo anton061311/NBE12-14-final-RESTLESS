@@ -79,7 +79,7 @@ macOS에서 실행하면 같은 폴더에 `mac-<UTC 날짜시간>.csv`도 자동
 |---|---|---|
 | [drop-reservation-spike.js](drop-reservation-spike.js) | EXP-01 쓰기 기준선 | 판매 시작 순간 핫 드롭 재고 점유 스파이크. 대기열 없음 |
 | [drop-reservation-step.js](drop-reservation-step.js) | EXP-01 용량 측정 | 도착률을 계단식으로 올려 포화 시작점과 최대 지속 처리량을 찾는다. 대기열 없음 |
-| [drop-sale.js](drop-sale.js) | 드롭 대표 판매 측정, EXP-02 | 한정 재고 판매. 대기열 off/on을 같은 도착 시간표로 비교하고 결제까지 잇는다 |
+| [drop-sale.js](drop-sale.js) | 드롭 대표 판매 측정, EXP-02 | 한정 재고 판매. 대표 판매는 대기열 on이고, off는 같은 도착 시간표로 비교할 때만 쓴다. 결제까지 잇는다 |
 | [drop-reservation-capacity.js](drop-reservation-capacity.js) | 드롭 용량 측정, EXP-01, 04 | 성공 점유 경로의 연속 증가 탐색과 고정 도착률 유지 |
 | [drop-queue-poll.js](drop-queue-poll.js) | 드롭 대기열 폴링 측정 | 대기자 N명을 고정하고 상태 조회 비용을 잰다 |
 | [prom-collect.sh](prom-collect.sh) | 드롭 성능 측정 전부 | 관리 포트의 Prometheus 텍스트를 5초 간격으로 파일에 남긴다 |
@@ -250,13 +250,13 @@ k6 run perf/scenarios/drop-reservation-step.js
 ### drop-sale.js (대표 판매 측정)
 
 회원 한 명이 iteration 하나다. off는 도착 즉시 재고를 점유한다. on은 대기 진입 뒤 `POLL_SECONDS`마다 상태를 조회하고 입장하면 점유한다. 점유에 성공하면 결제 준비와 승인까지 보낸다.
-앱의 `RESTLESS_DROP_QUEUE_REQUIRED`가 `QUEUE`와 같아야 한다. 시드는 sale이다. base로도 돌지만 워밍업이 없다.
+앱의 `RESTLESS_DROP_QUEUE_REQUIRED`가 `QUEUE`와 같아야 한다. 스크립트 기본값은 `QUEUE=off`지만 앱 기본(`RESTLESS_DROP_QUEUE_REQUIRED=true`)과 대표 판매 관행은 켬이므로 대표 판매는 `QUEUE=on`을 넘긴다. 시드는 sale이다. base로도 돌지만 워밍업이 없다.
 on은 회원마다 SKU 하나를 계정 순서대로 돌아가며 정하고 진입, 조회, 점유에 같은 SKU를 쓴다. off의 점유와 같은 배정이다. 입장 허가는 진입한 SKU의 점유에만 통한다.
 시드에 워밍업 드롭이 있으면 판매 전에 그 드롭으로 같은 흐름을 먼저 보낸다. 워밍업은 핫 드롭 재고와 참여 계정을 쓰지 않고 요약의 판매 결과에서 빠진다.
 
 | 변수 | 기본값 | 뜻 |
 |---|---|---|
-| `QUEUE` | off | off 또는 on |
+| `QUEUE` | off | off 또는 on. 대표 판매는 on을 넘긴다 |
 | `PARTICIPANTS` / `RATIO` | 총재고 x manifest 경쟁률 | 참여자 수. base는 1,000 x 10 |
 | `PEAK_RATE`, `RAMP` | 1000, 5s | 최고 도착률과 0에서 오르는 시간. 유지 시간은 참여자 수에 맞춰 계산한다. 기본값이면 7.5초 |
 | `MARGIN` | 200ms | 마지막 몇 명이 빠지지 않게 유지 구간에 더하는 시간. 넘친 작업은 `skipped_no_account`로 끝난다 |
@@ -271,11 +271,12 @@ on은 회원마다 SKU 하나를 계정 순서대로 돌아가며 정하고 진�
 
 - 축소 조건은 시드 스케일과 `PEAK_RATE`를 함께 바꾼다. 500명 축소는 `--scale sale_small`에 `PEAK_RATE=500`, 200명 축소는 `--scale sale_mini`에 `PEAK_RATE=200`이다.
 - 요약의 `member results`가 회원별 최종 결과다. `paid`, `sold_out`, `unavailable`, `unfinished`, `queue_closed`, `admission_expired`, `payment_pending`, `payment_failed`, `error`로 나뉜다.
-- on의 `sold_out`에는 점유 품절과 진입 거절(그 SKU의 `available = 0`, 409 `DROP_SOLD_OUT`)이 함께 들어간다. `unavailable`은 대기 중 재고가 0이 되어 조회가 `UNAVAILABLE`을 받은 회원이다. 최종 매진은 아니다.
+- on의 `sold_out`에는 점유 품절과 진입 거절(409 `DROP_SOLD_OUT`)이 함께 들어간다. 진입 거절은 그 SKU의 `available = 0`일 때와, 진입 마감일 때 나온다. 진입 마감은 대기와 미사용 유효 허가가 재고 x 배수를 넘을 때이고 perf와 prod 프로필의 배수는 1.2다 (#660). `unavailable`은 대기 중 재고가 0이 되어 조회가 `UNAVAILABLE`을 받은 회원이다. 최종 매진은 아니다.
 - 점유 지연 판정은 요약의 `reserve created` 줄(`drop_reservation_duration{outcome:created,scenario:sale}`)로 본다. 위쪽 `reservation responses` 줄과 태그 없는 `drop_reservation_duration{outcome:created}`에는 워밍업 점유가 섞여 판매 p95보다 낮게 나온다 (#650). `reserve created`의 n이 판매 점유 수와 같은지 함께 본다.
 - `first response`는 도착 뒤 첫 API의 평가 지연이다. `queue wait`는 진입 응답부터 입장을 확인한 시각까지다. `arrival to paid`는 도착부터 결제 승인까지다.
 - 대기 중 회원은 조회 응답의 `pollAfterMs`만큼 쉬고 다시 조회한다. 값이 없으면 `POLL_SECONDS`를 쓴다 (2026-11-24 서버 제안 간격, #390).
 - 503 `DROP_QUEUE_BUSY`는 서버가 동시 처리 상한을 넘겨 일찍 거절한 응답이다. 오류로 세지 않고 `Retry-After`에 최대 50% 지터를 더해 쉰 뒤 다시 보낸다. 요약의 `queue busy` 줄과 `drop_queue_busy` 카운터(태그 `api`는 enter, poll)에서 건수를, `drop_queue_busy_latency`에서 503 응답의 지연을 본다. 빠른 거절이 enter와 poll의 평가 지연이나 `first response`에 섞이지 않고 `unexpected` 비율에도 들어가지 않는다. 포화 구간의 p95는 busy 건수와 함께 읽는다.
+- 503 `SERVER_BUSY`는 공통 동시 처리 상한([ADR-0011](../../docs/decisions/0011-domain-concurrency-limit.md))이 일찍 거절한 응답이다. `DROP_QUEUE_BUSY`와 같이 오류로 세지 않고 `Retry-After` 뒤 다시 보낸다. 요약의 `server busy` 줄과 `drop_server_busy` 카운터(태그 `api`는 enter, poll, reserve)에서 건수를, `drop_server_busy_latency`에서 지연을 따로 본다 (#612). 혼잡 거절 기준은 `DROP_QUEUE_BUSY`만 센다.
 - 재시도: 실제 앱처럼 점유, 결제 준비, 결제 승인이 시간 초과, 연결 오류, 5xx(503 `DROP_QUEUE_BUSY` 포함)를 받으면 같은 `Idempotency-Key`와 같은 본문으로 다시 보낸다. 점유 키는 회원과 드롭마다 하나로 고정이고 서버는 같은 `reservationId`와 `orderId`를 200으로 돌려준다 (INV-07). 4xx 업무 오류(품절, 입장 허가 없음 등)는 다시 보내지 않는다. 간격은 `Retry-After`가 있으면 그 값, 없으면 200ms부터 2배씩 늘려 2s까지이며 둘 다 최대 50% 지터를 더한다.
 - 결제 승인은 서버가 READY가 아닌 시도에는 PG를 다시 부르지 않으므로 같은 키로 다시 보내도 안전하다. 승인 202(처리 중, 불명확)는 다시 승인하지 않고 `payment_pending`으로 끝낸다. 승인 요청이 응답 없이 끝나고 재시도로도 확인하지 못한 경우도 결과 불명이라 실패가 아니라 `payment_pending`으로 센다.
 - 재시도 지표: 요약의 `retry` 줄에 api별(reserve, prepare, confirm) 재시도 요청 수, 재시도로 회복된 회원 수, 재시도 뒤에도 실패한 회원 수, 재시도 끝에 4xx 업무 응답(품절 등)을 받은 회원 수가 나온다 (`drop_retry_attempts`, `drop_retry_recovered`, `drop_retry_exhausted`, `drop_retry_answered`). 재시도가 받은 200은 `drop_reservation_replayed`가 아니라 `drop_reservation_created`로 센다. 첫 시도의 지연만 `eval` 줄과 `first response`에 들어간다. 재시도 응답은 `drop_retry_eval_latency`, 첫 시도 시작부터 최종 성공까지는 `drop_time_to_final`(태그 `retried`가 true, false)로 따로 본다. 대기열 진입과 조회의 503은 위 `queue busy` 규칙을 그대로 따른다.
