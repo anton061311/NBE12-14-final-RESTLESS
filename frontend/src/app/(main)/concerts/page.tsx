@@ -23,16 +23,6 @@ function splitTitle(title: string) {
 
 type F = "ALL" | "ON_SALE" | "UPCOMING";
 
-/** 공연 기간 마지막 날이 오늘(이 기기 날짜)보다 앞이면 지난 공연이다 */
-function isPast(c: ConcertDetail, today: string) {
-  return !!c.periodEndDate && c.periodEndDate < today;
-}
-/** 이 기기 기준 오늘 날짜 (YYYY-MM-DD) */
-function localToday() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 export default function ConcertsPage() {
   const [f, setF] = useState<F>("ALL");
   const [showPast, setShowPast] = useState(false);
@@ -43,17 +33,17 @@ export default function ConcertsPage() {
   // 예매 오픈과 마감은 시각으로 바로 바꾸고, 그 뒤 서버 판매 상태를 다시 읽는다
   const sale = (c: ConcertDetail) => concertSale(c, now);
   useRefreshAt(nextBoundary((data ?? []).flatMap((c) => (c.saleStatus === "ENDED" ? [] : [c.saleStatus === "UPCOMING" ? c.bookingOpensAt : c.bookingClosesAt])), now), () => load().then(setData));
-  const today = localToday();
-  const live = (data ?? []).filter((c) => !isPast(c, today));
-  const past = (data ?? []).filter((c) => isPast(c, today));
+  const isPast = (c: ConcertDetail) => sale(c) === "ENDED";
+  const live = (data ?? []).filter((c) => !isPast(c));
+  const past = (data ?? []).filter(isPast);
   // 연출에 세울 대표 공연: 예매 중인 공연이 있으면 그 공연, 없으면 끝나지 않은 첫 공연
-  const star = live.find((c) => sale(c) === "ON_SALE") ?? live[0] ?? data?.[0];
+  const star = live.find((c) => sale(c) === "ON_SALE") ?? live[0];
   const perfs = useLoad<PerformanceInfo[]>(() => (star ? api<PerformanceInfo[]>(`/api/concerts/${star.concertId}/performances`) : Promise.resolve([])), [star?.concertId]);
   const starList = [...(perfs.data ?? [])].sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt));
   const starName = star ? splitTitle(star.title) : null;
   const match = (x: F, c: ConcertDetail) => x === "ALL" || sale(c) === x;
   // 지난 공연은 전체 탭에서만, 체크했을 때 같은 최신순 자리에 어둡게 섞여 보인다
-  const list = (data ?? []).filter((c) => (isPast(c, today) ? showPast && f === "ALL" : match(f, c)));
+  const list = (data ?? []).filter((c) => (isPast(c) ? showPast && f === "ALL" : match(f, c)));
   const count = (x: F) => (data ? live.filter((c) => match(x, c)).length + (x === "ALL" && showPast ? past.length : 0) : undefined);
   return (
     <>
@@ -81,7 +71,7 @@ export default function ConcertsPage() {
         ) : list.length === 0 ? (
           <div className="fq-card is-pad fq-empty"><LineArt kind="card" /><p>해당하는 공연이 없어요.</p></div>
         ) : (
-          <div className="fq-grid">{list.map((c) => <ConcertCard key={c.concertId} c={c} past={isPast(c, today)} />)}</div>
+          <div className="fq-grid">{list.map((c) => <ConcertCard key={c.concertId} c={c} past={isPast(c)} />)}</div>
         )}
       </div>
       <DomainBox domain="concert" />
