@@ -3,7 +3,7 @@
 import LineArt from "@/components/LineArt";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadError from "@/components/LoadError";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
@@ -15,6 +15,8 @@ import AdminGate from "../../admin-gate";
 import { firstFieldError, iso, isoToLocal, toLocal } from "../../form-utils";
 import { SlotPicker } from "../../slot-picker";
 import { PRICING_STATUS, concertStage } from "../status";
+import { LayoutPreview, sectionColorFor } from "../create-view";
+import { numberedSectionNames } from "../../../performances/seat-map";
 
 const errText = (err: unknown) => {
   const ex = err as ApiError;
@@ -24,14 +26,10 @@ const errText = (err: unknown) => {
 };
 
 export default function ConcertManageView({ id }: { id: number }) {
-  return (
-    <AdminGate lead={<>공연 정보, 좌석 배치, 예매 오픈, 구역 가격, 회차 순서로 정하고 공개해요. 가격과 예매 오픈은 회차를 추가하기 전에 정해야 하고, 공개한 뒤에는 일정과 가격을 바꿀 수 없어요.</>}>
-      <Manage id={id} />
-    </AdminGate>
-  );
+  return <AdminGate lead={<>공연 정보와 예매 설정을 관리해요.</>}><OrganizerConcertEditor id={id} /></AdminGate>;
 }
 
-function Manage({ id }: { id: number }) {
+export function OrganizerConcertEditor({ id, onDeleted }: { id: number; onDeleted?: () => void }) {
   const toast = useToast();
   const router = useRouter();
   const publishBtn = useRef<HTMLButtonElement>(null);
@@ -66,7 +64,8 @@ function Manage({ id }: { id: number }) {
     try {
       await api(`/api/organizer/concerts/${id}`, { method: "DELETE" });
       toast(`공연 #${id}을 삭제했어요`, "ok");
-      router.push("/admin/concerts");
+      if (onDeleted) onDeleted();
+      else router.push("/admin/concerts");
     } catch (err) {
       toast(errText(err), "err");
       setBusy(false);
@@ -74,8 +73,7 @@ function Manage({ id }: { id: number }) {
   };
 
   return (
-    <>
-      <section className="fq-card is-pad">
+    <section className="fq-card is-pad fq-form fq-admin fq-concert-manage">
         <div className="fq-between">
           <span className="fq-eyebrow">공연 #{c.concertId}</span>
           <span className={`fq-chip ${stage.tone}`}>{stage.label}</span>
@@ -99,14 +97,12 @@ function Manage({ id }: { id: number }) {
           </button>
         </div>
         {!c.published ? <p className="fq-hint" style={{ marginTop: 10 }}>공개하려면 기간, 공연 시간, 예매 오픈, 모든 구역 가격, 회차가 하나 이상 있어야 하고, 예매 오픈 전이어야 해요.</p> : null}
-      </section>
-
-      <DetailsForm c={c} onSaved={(next) => concert.setData(next)} />
+      <div className="fq-concert-manage-sections"><DetailsForm c={c} onSaved={(next) => concert.setData(next)} />
       <VenueLayout c={c} onSaved={(next) => { concert.setData(next); void reloadAll(); }} />
       <BookingOpens c={c} onSaved={(next) => { concert.setData(next); void perfs.reload().catch(() => undefined); }} />
       <SectionPrices c={c} layouts={layouts.data} onSaved={() => void concert.reload().catch(() => undefined)} />
-      <Performances c={c} perfs={perfs} />
-    </>
+      <Performances c={c} perfs={perfs} /></div>
+    </section>
   );
 }
 
@@ -148,7 +144,7 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
     }
   };
   return (
-    <form className="fq-card is-pad fq-form fq-admin" style={{ marginTop: 18 }} onSubmit={submit} noValidate>
+    <form className="fq-concert-manage-section fq-form" onSubmit={submit} noValidate>
       <span className="fq-eyebrow">공연 정보</span>
       <div className="fq-field">
         <label htmlFor="cd-title">공연 제목</label>
@@ -187,12 +183,13 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
 
 function VenueLayout({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: OrganizerConcert) => void }) {
   const toast = useToast();
-  const venues = useLoad(() => api<OrganizerVenue[]>("/api/organizer/venues"));
+  const venueList = useLoad(() => api<OrganizerVenue[]>("/api/organizer/venues"));
   const [venueId, setVenueId] = useState(c.venueId);
   const [layoutId, setLayoutId] = useState(c.layoutId);
+  const selectedVenue = venueList.data?.find((venue) => venue.venueId === venueId) ?? null;
+  const availableLayouts = selectedVenue?.layouts.filter((layout) => layout.status !== "ARCHIVED" || (selectedVenue.venueId === c.venueId && layout.layoutId === c.layoutId)) ?? [];
   const [saving, setSaving] = useState(false);
   const locked = c.published || !!c.publishedAt;
-  const venue = venues.data?.find((v) => v.venueId === venueId);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirm("공연장이나 배치를 바꾸면 이미 정한 구역 가격이 지워져요. 바꿀까요?")) return;
@@ -208,46 +205,31 @@ function VenueLayout({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
     }
   };
   return (
-    <form className="fq-card is-pad fq-form fq-admin" style={{ marginTop: 18 }} onSubmit={submit}>
+    <form className="fq-concert-manage-section fq-form" onSubmit={submit}>
       <span className="fq-eyebrow">공연장, 좌석 배치</span>
-      <p className="fq-muted">지금: {c.venueName}, 배치 #{c.layoutId}</p>
-      {venues.error ? (
-        <p className="fq-err">공연장 목록을 불러오지 못했어요. {venues.error.message}</p>
-      ) : !venues.data ? (
-        <div className="fq-skel" style={{ height: 80 }} />
-      ) : (
-        <>
-          <div className="fq-field">
-            <label htmlFor="vl-venue">공연장</label>
-            <select id="vl-venue" className="fq-input" disabled={locked} value={venueId} onChange={(e) => { const v = venues.data?.find((x) => x.venueId === Number(e.target.value)); setVenueId(Number(e.target.value)); setLayoutId(v?.layouts.find((l) => v.venueId === c.venueId && l.layoutId === c.layoutId)?.layoutId ?? v?.layouts[0]?.layoutId ?? 0); }}>
-              {venues.data.map((v) => (
-                <option key={v.venueId} value={v.venueId}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-            {venue ? <p className="fq-hint">{venue.address}</p> : null}
-          </div>
-          {!venue || venue.layouts.length === 0 ? (
-            <p className="fq-muted">이 공연장에 등록된 배치가 없어요.</p>
-          ) : (
-            <ul className="fq-list">
-              {venue.layouts.map((l) => (
-                <li key={l.layoutId}>
-                  <label className="fq-agree" style={{ width: "100%" }}>
-                    <input type="radio" name="layout" checked={layoutId === l.layoutId} disabled={locked} onChange={() => setLayoutId(l.layoutId)} />
-                    <span>
-                      <b>{l.name}</b> <span className="fq-chip">{l.status}</span>
-                      <br />
-                      <span className="fq-muted">판매 좌석 {l.sellableSeats}석</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      {venueList.error ? <p className="fq-err" role="alert">공연장 목록을 불러오지 못했어요. {venueList.error.message}</p> : null}
+      <div className="fq-form-2">
+        <div className="fq-field">
+          <label htmlFor="vl-venue">공연장</label>
+          <select id="vl-venue" className="fq-input" value={venueId} disabled={locked || !venueList.data} onChange={(e) => {
+            const nextVenueId = Number(e.target.value);
+            const nextVenue = venueList.data?.find((venue) => venue.venueId === nextVenueId);
+            setVenueId(nextVenueId);
+            setLayoutId(nextVenue?.layouts.find((layout) => layout.status !== "ARCHIVED")?.layoutId ?? 0);
+          }}>
+            {venueList.data?.filter((venue) => venue.venueId === c.venueId || venue.layouts.some((layout) => layout.status !== "ARCHIVED")).map((venue) => <option key={venue.venueId} value={venue.venueId}>{venue.name} · {venue.address}</option>)}
+          </select>
+        </div>
+        <div className="fq-field">
+          <label htmlFor="vl-layout">좌석 배치</label>
+          <select id="vl-layout" className="fq-input" value={layoutId || ""} disabled={locked || availableLayouts.length === 0} onChange={(e) => setLayoutId(Number(e.target.value))}>
+            <option value="" disabled>좌석 배치를 선택해 주세요</option>
+            {availableLayouts.map((layout) => <option key={layout.layoutId} value={layout.layoutId}>{layout.name} · {layout.sellableSeats.toLocaleString()}석 · {layout.status}</option>)}
+          </select>
+          {selectedVenue && !availableLayouts.length ? <p className="fq-hint">선택한 공연장에 등록된 배치가 없어요.</p> : null}
+        </div>
+      </div>
+      {selectedVenue && layoutId ? <LayoutPreview key={`${venueId}-${layoutId}`} venueId={venueId} layoutId={layoutId} layoutName={availableLayouts.find((layout) => layout.layoutId === layoutId)?.name ?? ""} /> : null}
       {locked ? <p className="fq-hint">공개한 적이 있는 공연은 공연장과 배치를 바꿀 수 없어요.</p> : <p className="fq-hint">회차가 없을 때만 바꿀 수 있어요.</p>}
       <button className="fq-btn is-ghost" disabled={saving || locked || !layoutId || (venueId === c.venueId && layoutId === c.layoutId)}>
         {saving ? "바꾸는 중…" : "공연장, 배치 바꾸기"}
@@ -259,15 +241,20 @@ function VenueLayout({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
 function SectionPrices({ c, layouts, onSaved }: { c: OrganizerConcert; layouts: OrganizerLayout[] | null; onSaved: () => void }) {
   const toast = useToast();
   const layout = layouts?.find((l) => l.layoutId === c.layoutId) ?? null;
+  const orderedSections = [...(layout?.sections ?? [])].sort((a, b) => a.sectionLabel.localeCompare(b.sectionLabel, "ko", { numeric: true, sensitivity: "base" }));
+  const sectionNames = numberedSectionNames(orderedSections.map((section) => section.sectionLabel));
   const [rows, setRows] = useState<Record<string, { grade: string; price: number }>>({});
   const [saved, setSaved] = useState<SectionPrice[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const sectionTitle = (label: string) => sectionNames.get(label) ?? "구역";
   const row = (label: string) => rows[label] ?? { grade: "R", price: 110000 };
+  const sectionLabels = orderedSections.map((section) => section.sectionLabel);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!layout) return;
-    const sections = layout.sections.map((s) => ({ sectionLabel: s.sectionLabel, grade: row(s.sectionLabel).grade.trim(), price: row(s.sectionLabel).price }));
-    if (sections.some((s) => !s.grade || s.price < 1)) return toast("모든 구역에 등급과 1원 이상의 가격을 입력해 주세요.", "err");
+    const sections = orderedSections.map((s) => ({ sectionLabel: s.sectionLabel, grade: row(s.sectionLabel).grade.trim(), price: row(s.sectionLabel).price }));
+    if (sections.some((s) => !s.grade || s.price < 1))
+      return toast("모든 구역에 등급과 1원 이상의 가격을 입력해 주세요.", "err");
     setSaving(true);
     try {
       setSaved(await api<SectionPrice[]>(`/api/organizer/concerts/${c.concertId}/section-prices`, { method: "PUT", body: { sections } }));
@@ -280,7 +267,7 @@ function SectionPrices({ c, layouts, onSaved }: { c: OrganizerConcert; layouts: 
     }
   };
   return (
-    <form className="fq-card is-pad fq-form fq-admin" style={{ marginTop: 18 }} onSubmit={submit}>
+    <form className="fq-concert-manage-section fq-form" onSubmit={submit}>
       <div className="fq-between">
         <span className="fq-eyebrow">구역별 가격</span>
         <span className={`fq-chip ${c.pricingConfigured ? "is-mint" : "is-mute"}`}>{c.pricingConfigured ? "설정됨" : "미설정"}</span>
@@ -293,17 +280,21 @@ function SectionPrices({ c, layouts, onSaved }: { c: OrganizerConcert; layouts: 
       ) : layout.sections.length === 0 ? (
         <p className="fq-muted">이 배치에는 판매할 수 있는 좌석이 없어요.</p>
       ) : (
-        layout.sections.map((s) => (
-          <div key={s.sectionLabel} className="fq-variant-row" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-            <span>
-              <b>{s.sectionLabel.endsWith("구역") ? s.sectionLabel : `${s.sectionLabel}구역`}</b> <small className="fq-muted">{s.sellableSeats}석</small>
+        <>
+          <div className="fq-hint">이 배치의 {layout.sections.length}개 판매 구역에 맞춰 가격을 입력해요.</div>
+          {orderedSections.map((s) => (
+          <div key={s.sectionLabel} className="fq-variant-row" style={{ gridTemplateColumns: "minmax(120px, 1.1fr) minmax(100px, 1fr) minmax(110px, .9fr)", borderRadius: 12 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <i aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: sectionColorFor(s.sectionLabel, sectionLabels) }} />
+              <span><b>{sectionTitle(s.sectionLabel)}</b> <small className="fq-muted">{s.sellableSeats.toLocaleString()}석</small></span>
             </span>
-            <input className="fq-input" aria-label={`${s.sectionLabel} 등급`} maxLength={20} disabled={c.published} value={row(s.sectionLabel).grade} onChange={(e) => setRows({ ...rows, [s.sectionLabel]: { ...row(s.sectionLabel), grade: e.target.value } })} />
-            <input className="fq-input" aria-label={`${s.sectionLabel} 가격`} type="number" min={1} step={1} disabled={c.published} value={row(s.sectionLabel).price} onChange={(e) => setRows({ ...rows, [s.sectionLabel]: { ...row(s.sectionLabel), price: Number(e.target.value) } })} />
+            <input className="fq-input" aria-label={`${s.sectionLabel} 가격 등급`} placeholder="가격 등급" maxLength={20} disabled={c.published} value={row(s.sectionLabel).grade} onChange={(e) => setRows({ ...rows, [s.sectionLabel]: { ...row(s.sectionLabel), grade: e.target.value } })} />
+            <input className="fq-input" aria-label={`${s.sectionLabel} 가격`} placeholder="가격" type="number" min={1} step={1} disabled={c.published} value={row(s.sectionLabel).price} onChange={(e) => setRows({ ...rows, [s.sectionLabel]: { ...row(s.sectionLabel), price: Number(e.target.value) } })} />
           </div>
-        ))
+          ))}
+        </>
       )}
-      {saved ? <p className="fq-muted">저장됨: {saved.map((p) => `${p.sectionLabel} ${p.grade} ${won(p.price)}`).join(", ")}</p> : null}
+      {saved ? <p className="fq-muted">저장됨: {saved.map((p) => `${sectionTitle(p.sectionLabel)} ${p.grade} ${won(p.price)}`).join(", ")}</p> : null}
       <button className="fq-btn is-grad" disabled={saving || c.published || !layout?.sections.length}>
         {saving ? "저장 중…" : "가격 저장"}
       </button>
@@ -359,7 +350,7 @@ function BookingOpens({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organi
     }
   };
   return (
-    <form className="fq-card is-pad fq-form" style={{ marginTop: 18 }} onSubmit={submit} noValidate>
+    <form className="fq-concert-manage-section fq-form" onSubmit={submit} noValidate>
       <span className="fq-eyebrow">예매 오픈</span>
       <p className="fq-muted">
         {c.bookingOpensAt ? `${dateTime(c.bookingOpensAt)}에 모든 회차 예매가 열려요.` : "아직 정하지 않았어요. 회차를 추가하기 전에 정해 주세요."}
@@ -441,7 +432,7 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
   };
 
   return (
-    <section className="fq-card is-pad fq-form" style={{ marginTop: 18 }}>
+    <section className="fq-concert-manage-section fq-form">
       <span className="fq-eyebrow">회차</span>
       {perfs.error ? (
         <LoadError error={perfs.error} backHref="/admin/concerts" />
@@ -454,7 +445,7 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
         </div>
       ) : (
         <ul className="fq-orders">
-          {list.map(({ performance: p, pricingStatus, sellableSeatCount, configuredSeatCount, sections }) => {
+          {list.map(({ performance: p, pricingStatus, sellableSeatCount, configuredSeatCount }) => {
             const ps = PRICING_STATUS[pricingStatus] ?? { label: pricingStatus, tone: "" };
             const isEditing = editing?.id === p.performanceId;
             return (
@@ -469,7 +460,6 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
                   </h3>
                   <small>
                     예매 {dateTime(p.bookingOpensAt)} ~ {dateTime(p.bookingClosesAt)}, 1인 {p.maxTicketsPerUser}장, 좌석 {configuredSeatCount}/{sellableSeatCount}
-                    {sections.length ? `, ${sections.map((s) => (s.uniform ? `${s.sectionLabel} ${s.grade} ${won(s.price ?? 0)}` : `${s.sectionLabel} 가격 불일치`)).join(", ")}` : ""}
                   </small>
                   {isEditing ? (
                     <div style={{ marginTop: 12 }}>

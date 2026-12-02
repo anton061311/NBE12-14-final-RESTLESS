@@ -611,6 +611,13 @@
 .fq-admin-list {
   max-width: 860px;
 }
+.fq-concert-create {
+  max-width: 1120px;
+  width: min(100%, 1120px);
+}
+@media (max-width: 640px) {
+  .fq-concert-create { width: 100%; }
+}
 .fq-variant-row {
   display: grid;
   grid-template-columns: 0.7fr 1.3fr 1fr 0.8fr auto;
@@ -631,3 +638,8 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.fq-concert-manage { max-width: 1240px; width: min(100%, 1240px); gap: 0; }
+.fq-concert-manage-sections { display: grid; gap: 0; }
+.fq-concert-manage-section { padding: 24px 0; border-top: 1px solid var(--ux-line-2); }
+@media (max-width: 640px) { .fq-concert-manage { width: 100%; } }
+.fq-concert-manage .fq-form-2 > .fq-field > :is(.fq-input, .fq-slot) { margin-top: 0; }
