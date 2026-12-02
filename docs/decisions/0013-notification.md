@@ -1,6 +1,6 @@
 # ADR-0013. 알림: 공통 모듈, 커밋 뒤 별도 스레드 저장, 주기 조회
 
-- 상태: DECIDED (구현, #626)
+- 상태: IMPLEMENTED (#626)
 - 날짜: 2026-11-30
 - 관련: [알림 정책](../domains/notification/README.md), [알림 API](../contracts/api/notification.md), [ADR-0001 이벤트 처리](0001-event-handling.md)
 

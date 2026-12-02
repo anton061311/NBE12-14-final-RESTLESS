@@ -1,6 +1,6 @@
 # 통합 ERD
 
-- 상태: Draft (2026-11-11)
+- 상태: Draft (2026-11-11). 드롭 부분은 2026-12-02에 마이그레이션과 대조해 고쳤다(#765).
 - 기준: MySQL 8, PK는 `BIGINT AUTO_INCREMENT`, 시각은 `DATETIME(6)` UTC ([ADR-0002](../decisions/0002-common-conventions.md))
 - 컬럼 정본은 아래 그림이다. 실제 DDL은 `backend/src/main/resources/db/migration/`에 있다.
 - 주문·결제·드롭 테이블은 그림 작성 뒤 마이그레이션으로 바뀌었다(결제의 `order_id` 제거, `payable_type`/`payable_id`/`idempotency_key` 등 추가, 드롭 입장 신청 테이블 추가). 이 테이블들은 마이그레이션이 정본이다.
@@ -21,7 +21,7 @@
 | 주문·결제 | 공통 | `orders`, `order_items`, `order_shipping_snapshots`, `payments`, `payment_refunds` |
 | 공연, 공연장 | 송혜민 | `venues`, `venue_sections`, `venue_seats`, `venue_layouts`, `layout_seats`, `concerts`, `performances` |
 | 티켓팅 | 송혜민 | `performance_seats`, `seat_holds`, `ticket_reservations`, `tickets`, `ticket_purchase_limits` |
-| 한정판 드롭 | 이태호 | `drops`, `drop_variants`, `drop_inventories`, `drop_inventory_buckets`, `drop_reservations`, `drop_purchase_slots`, `drop_queue_entries` |
+| 한정판 드롭 | 이태호 | `drops`, `drop_variants`, `drop_inventories`, `drop_inventory_buckets`, `drop_reservations`, `drop_purchase_slots`, `drop_queue_entries`, `drop_queue_gates` |
 | 팬미팅 추첨 | 홍승연 | `fan_meeting_events`, `fan_meeting_draw_runs`, `fan_meeting_applications`, `fan_meeting_selections`, `fan_meeting_orders` |
 | 경매 | 천종원 | `auctions`, `auction_bids`, `auction_results`, `auction_images` |
 | 크레딧 | 천종원 (`com.restless.credit` 패키지로 분리, 지금은 경매만 사용) | `credit_wallets`, `credit_holds`, `credit_transactions`, `credit_charges`, `credit_withdrawals` |
@@ -43,7 +43,6 @@ erDiagram
     TICKET_RESERVATIONS |o--o| ORDERS : pays_with
     USERS ||--o{ TICKET_RESERVATIONS : creates
 
-    CONCERTS ||--o{ DROPS : sells
     DROP_RESERVATIONS ||--|| ORDERS : creates
     USERS ||--o{ DROP_RESERVATIONS : makes
 
@@ -54,7 +53,7 @@ erDiagram
 ```
 
 - 회원 참조 컬럼 이름은 `user_id`로 통일한다 (경매 원본은 `member_id`).
-- 공연(`concerts`)은 티켓팅, 드롭, 경매가 함께 참조한다.
+- 공연(`concerts`)은 티켓팅과 경매가 참조한다. 드롭은 #740 이후 공연을 참조하지 않는다.
 - 경매의 `performance_id`, `required_performance_id`는 `concerts`(공연)를 가리킨다. 티켓팅의 `performances`(회차)와 다르다.
 - 팬미팅은 `users`, `payments`로 가는 물리 FK가 없다 (모듈 경계). `user_id`, `payment_id`는 논리 참조다.
 
@@ -80,7 +79,8 @@ erDiagram
 
 - 입장 신청은 `drop_queue_entries` 행이다 (V20261113_1800, [data-model.md](../domains/drop/data-model.md)). 그림에는 아직 없다.
 - 드롭 재고 버킷은 `drop_inventory_buckets` 행이다 (V20261122_1400, [ADR-0005](../decisions/0005-drop-inventory-buckets.md)). 그림에는 아직 없다. `drop_inventories`의 수량 컬럼은 폐기 예정이다.
-- `drops.concert_id`는 현재 필수(NOT NULL FK)로 구현돼 있다. NULL 허용 여부는 팀 확인 대상으로 남아 있다.
+- SKU별 입장 게이트는 `drop_queue_gates` 행이다 (V20261119_1800, 초당 입장 상한 열은 V20261128_1800, [data-model.md](../domains/drop/data-model.md)). 그림에는 아직 없다.
+- 드롭은 공연과 연결하지 않는다 (#740). `drops.concert_id`는 V20261201_1700에서 FK를 지우고 NULL 허용으로 바꿨고 앱은 쓰지 않는다. 삭제 예정이다. 그림에는 아직 공연 FK로 남아 있다.
 - 결제는 주문을 FK로 가리키지 않는다. `payments.payable_type`/`payable_id`로 결제 대상(드롭은 재고 점유 ID)을 가리킨다 ([ADR-0003](../decisions/0003-payment-module-boundary.md)).
 
 ### 팬미팅
@@ -119,4 +119,4 @@ erDiagram
 | 경매 입장 자격(`access_policy`, `required_performance_id`)을 티켓팅의 어떤 상태로 판단하는지 | 경매, 티켓팅 |
 | ~~크레딧을 공통 모듈로 둘지 경매가 소유할지~~ 결정: `com.restless.credit` 패키지로 분리. 드롭 구매에도 쓰는지는 미정 | 경매, 드롭, 공통 |
 | ~~팬미팅 결제(`fan_meeting_orders.payment_id`)를 공통 `payments`와 어떻게 연결하는지~~ 결정: `payments.(payable_type, payable_id)`로 연결, 물리 FK 없음 ([ADR-0003](../decisions/0003-payment-module-boundary.md)) | 팬미팅, 공통 결제 |
-| 공연 취소 시 연결된 드롭, 경매 처리 | 전체 |
+| 공연 취소 시 연결된 경매 처리. 드롭은 #740 이후 공연과 연결하지 않아 해당 없다 | 경매, 티켓팅 |

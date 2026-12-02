@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/java/com/restless/drop/domain/`, `backend/src/main/java/com/restless/order/domain/`, `backend/src/main/java/com/restless/payment/domain/`
 >
-> 마지막 확인: 2026-11-25 (#446 `RESERVED`, `CONFIRMING`, 결제 `READY`의 뜻을 결제 준비와 승인 시작으로 나눠 적음. 상태와 전이는 그대로. #430 삭제 전환 추가. #429 Drop에 주최자와 소유자 확인 추가와 대조. 상태 전이와 불변식 영향 없음. 이전: 2026-11-24 (#388 만료 ADMITTED를 입장 허가 작업이 EXPIRED로 닫음. INV-16 계산은 그대로. #330 `DropReservation`에 재고 버킷 번호가 생겼다. 상태와 전이는 바뀌지 않았다. 2026-11-20 #285 용어 정리, 2절은 #254에서 구현됐다. 2026-11-19 #253 SKU별 입장 제어 정책 반영. 나머지는 2026-11-14 #92 구현과 대조)
+> 마지막 확인: 2026-12-02 (#765 2절 NONE → WAITING 조건에 #660 진입 마감을 더함. 상태와 전이는 그대로). 이전: 2026-11-25 (#446 `RESERVED`, `CONFIRMING`, 결제 `READY`의 뜻을 결제 준비와 승인 시작으로 나눠 적음. 상태와 전이는 그대로. #430 삭제 전환 추가. #429 Drop에 주최자와 소유자 확인 추가와 대조. 상태 전이와 불변식 영향 없음. 이전: 2026-11-24 (#388 만료 ADMITTED를 입장 허가 작업이 EXPIRED로 닫음. INV-16 계산은 그대로. #330 `DropReservation`에 재고 버킷 번호가 생겼다. 상태와 전이는 바뀌지 않았다. 2026-11-20 #285 용어 정리, 2절은 #254에서 구현됐다. 2026-11-19 #253 SKU별 입장 제어 정책 반영. 나머지는 2026-11-14 #92 구현과 대조)
 
 Order, Payment, Reservation 상태는 따로 저장하고, 조합 간 정합성을 검증한다.
 
@@ -32,7 +32,7 @@ ADMITTED → UNAVAILABLE
 
 | 전이 | 조건 |
 |---|---|
-| NONE → WAITING | 판매 중이고 그 SKU의 `available > 0`일 때 SKU를 골라 진입. `variant_id` 저장. `available = 0`이면 진입을 거절하고 행을 만들지 않는다 |
+| NONE → WAITING | 판매 중이고 그 SKU의 `available > 0`이며 진입 마감이 아닐 때 SKU를 골라 진입. `variant_id` 저장. `available = 0`이면 진입을 거절하고 행을 만들지 않는다. 진입 마감(#660)은 그 SKU의 `WAITING`(이탈 기준 안)과 미사용 유효 `ADMITTED` 수가 `available x 배수`를 넘은 상태다. 이때도 409로 거절하고 행을 만들지 않는다. 배수는 `restless.drop.queue.entry-demand-ratio`이고 0이면 끈다(설정 기본 0, prod와 perf 1.2). [policy.md 7-1절](policy.md#7-1-sku별-구매-입장-제어-decided-2026-11-19-253) 규칙 3 |
 | WAITING → ADMITTED | 같은 SKU의 추가 허가 가능 수 `max(0, available - 미사용 유효 ADMITTED 수)`가 1 이상이고 배치 제한 안일 때, 같은 SKU의 입장 순번(`id`)대로 |
 | ADMITTED → CONSUMED | 그 SKU의 재고 점유 성공과 같은 트랜잭션 (TX1) |
 | ADMITTED → EXPIRED | `now >= admitted_until`. 조회는 응답만 EXPIRED로 하고, 행은 입장 허가 작업이 닫는다. 품절 종료 때도 기한이 지난 행은 UNAVAILABLE이 아니라 EXPIRED다 |
