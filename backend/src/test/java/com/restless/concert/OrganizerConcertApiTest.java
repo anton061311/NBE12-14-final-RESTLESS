@@ -100,12 +100,14 @@ class OrganizerConcertApiTest {
 
     @Test
     void listsVenuesAndTheirLayoutsForOrganizers() throws Exception {
+        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES ('Archived Hall', 'address', 'Asia/Seoul', 'ARCHIVED', UTC_TIMESTAMP(6))");
         Long first = layoutFor(venueId);
         Long second = layoutFor(venueId);
         addSellableSeat(first);
         entityManager.flush();
         mockMvc.perform(get("/api/organizer/venues").with(actor(ownerId, "ORGANIZER")))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.name == 'Archived Hall')]").isEmpty())
                 .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].name").value(org.hamcrest.Matchers.hasItem("Hall")))
                 .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[0].layoutId").value(org.hamcrest.Matchers.hasItem(first.intValue())))
                 .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[1].layoutId").value(org.hamcrest.Matchers.hasItem(second.intValue())))

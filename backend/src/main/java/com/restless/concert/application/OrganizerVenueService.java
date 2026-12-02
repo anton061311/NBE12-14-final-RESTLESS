@@ -31,7 +31,8 @@ public class OrganizerVenueService {
                 .collect(Collectors.toMap(row -> (Long) row[0], row -> (Long) row[1]));
         var byVenue = layouts.findAll().stream().sorted(Comparator.comparing(layout -> layout.getId()))
                 .collect(Collectors.groupingBy(layout -> layout.getVenueId()));
-        return venues.findAll().stream().sorted(Comparator.comparing(venue -> venue.getName()))
+        return venues.findAll().stream().filter(venue -> "ACTIVE".equals(venue.getStatus()))
+                .sorted(Comparator.comparing(venue -> venue.getName()))
                 .map(venue -> new VenueInfo(venue.getId(), venue.getName(), venue.getAddress(),
                         byVenue.getOrDefault(venue.getId(), List.of()).stream()
                                 .map(layout -> new LayoutInfo(layout.getId(), layout.getName(), layout.getStatus(),
