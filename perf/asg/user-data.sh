@@ -50,6 +50,13 @@ ENV=$W/measurement.env
     'RESTLESS_CONCURRENCY_ENABLED=true' >> $ENV )
 chown ubuntu:ubuntu $ENV
 grep -q '^DB_URL=jdbc:mysql://[^/]*/perf-bucket16-h?' $ENV || finish ABANDON env-bad-db-url
+# DB 연결 시간 제한(#760). 복제본 전환 때 VIP 이동 직후 패킷이 버려진 연결을 드라이버가 끝없이 기다려 풀이 0개가 됐다.
+# socketTimeout은 관측된 가장 긴 잠금 대기(1.85초)보다 넉넉하다. Flyway는 긴 마이그레이션 문장이 끊기지 않게
+# 시간 제한 없는 원래 URL로 따로 접속한다. URL을 주면 Flyway는 앱 풀의 계정을 물려받지 않으므로 계정도 함께 준다.
+fw=$(sed -n 's/^DB_URL=/SPRING_FLYWAY_URL=/p; s/^DB_USERNAME=/SPRING_FLYWAY_USER=/p; s/^DB_PASSWORD=/SPRING_FLYWAY_PASSWORD=/p' $ENV)
+printf '%s\n' "$fw" >> $ENV; unset fw
+sed -i -E '/^DB_URL=/{ /[?&]$/! s/$/\&/; s/$/connectTimeout=3000\&socketTimeout=10000/ }' $ENV
+grep -q '^DB_URL=.*[?&]connectTimeout=3000&socketTimeout=10000$' $ENV && [[ $(grep -c '^SPRING_FLYWAY_' $ENV) == 3 ]] || finish ABANDON env-no-db-timeout
 mark env-ready
 
 # DB가 켜지고 스키마가 읽힐 때까지 기다린다. 아침에 DB와 ASG를 함께 켜면 DB가 늦을 수 있다. 최대 20분
