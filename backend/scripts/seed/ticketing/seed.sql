@@ -16,11 +16,8 @@ SELECT * FROM JSON_TABLE(@sample_layout_json, '$.seats[*]' COLUMNS (
 
 START TRANSACTION;
 
--- 로그인할 수 없는 시드 전용 주최자. 구매자는 회원가입/로그인 API로 준비한다.
-INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at)
-VALUES (CONCAT('ticketing-', @sample_key, '@example.invalid'), '!login-disabled',
-        '로컬 샘플 주최자', 'ORGANIZER', 'ACTIVE', @sample_now, @sample_now);
-SET @sample_seller_id = LAST_INSERT_ID();
+-- 공통 로컬 시드의 첫 주최자 계정을 재사용한다.
+SET @sample_seller_id = (SELECT id FROM users WHERE id = 901 AND role = 'ORGANIZER');
 
 INSERT INTO venues (name, address, timezone, status, created_at)
 VALUES ('올림픽홀 참고 가상 공연장', '공식 시설과 무관한 개발용 가상 배치', 'Asia/Seoul', 'ACTIVE', @sample_now);
