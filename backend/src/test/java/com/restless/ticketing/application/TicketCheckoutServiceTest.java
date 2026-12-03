@@ -2078,6 +2078,41 @@ class TicketCheckoutServiceTest {
     @Nested
     @DisplayName("손님 환불 공통 결제 연동")
     class CustomerRefundResult {
+        @ParameterizedTest(name = "주최자 {0} 취소 후 환불과 삭제")
+        @ValueSource(strings = {"concert", "performance"})
+        void organizerHttpCancellationRefundAndDeletion(String target) throws Exception {
+            var reservation = reserve();
+            checkout(reservation);
+            var payment = commonPayments.prepare(new PreparePaymentCommand(fixture.firstUserId(), PayableType.TICKET,
+                    reservation.reservationId(), "http-organizer-refund-prepare"));
+            fakePg.willApprove(payment.pgOrderId());
+            commonPayments.confirm(new ConfirmPaymentCommand(fixture.firstUserId(), "http-organizer-refund-confirm",
+                    payment.pgOrderId(), payment.amount()));
+            jdbc.update("UPDATE users SET role='ORGANIZER' WHERE id=?", fixture.firstUserId());
+            Long concertId = jdbc.queryForObject("SELECT concert_id FROM performances WHERE id=?", Long.class, fixture.performanceId());
+            var organizer = jwt().jwt(token -> token.subject(fixture.firstUserId().toString()))
+                    .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ORGANIZER"));
+            if (target.equals("concert")) {
+                mockMvc.perform(post("/api/organizer/concerts/{id}/unpublish", concertId).with(organizer))
+                        .andExpect(status().isOk());
+            }
+            String path = target.equals("concert") ? "/api/organizer/concerts/{id}" : "/api/organizer/performances/{id}";
+            Long targetId = target.equals("concert") ? concertId : fixture.performanceId();
+            mockMvc.perform(post(path + "/cancel", targetId).with(organizer)).andExpect(status().isNoContent());
+            assertThat(tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.reservationId()))
+                    .allSatisfy(ticket -> assertThat(ticket.getStatus()).isEqualTo("CANCELLED"));
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path, targetId).with(organizer))
+                    .andExpect(status().isConflict());
+
+            organizerRefundJob.run(databaseNow().plusSeconds(1));
+            assertThat(commonPayments.get(payment.paymentId(), fixture.firstUserId()).status()).isEqualTo(PaymentStatus.CANCELLED);
+            assertThat(reservationStatus(reservation.reservationId())).isEqualTo("CANCELLED");
+            org.mockito.Mockito.verify(fakePg, org.mockito.Mockito.times(1)).cancel(any(PgCancelCommand.class));
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path, targetId).with(organizer))
+                    .andExpect(status().isNoContent());
+            assertThat(tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.reservationId())).hasSize(2);
+        }
+
         @Test
         @DisplayName("고객 환불한 예약 이력이 삭제 회차에 있어도 공연 전체 취소 전에는 삭제할 수 없다")
         void concertWithDeletedPerformanceHistoryRequiresConcertCancellation() {
