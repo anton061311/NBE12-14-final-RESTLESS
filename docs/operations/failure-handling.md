@@ -209,3 +209,19 @@ UNKNOWN 나이를 제공한다. **운영 확인 등록 여부 저장, 중복 없
 | `toss.base-url` | `https://api.tosspayments.com` | 결제 승인·조회·취소 호출 대상 |
 | `toss.connect-timeout`, `toss.read-timeout` | 3초, 30초 | 읽기 타임아웃이면 결과를 UNKNOWN으로 두고 미완료 결제 재확인 작업이 확인한다 |
 | `pg.fake.*` | perf: 승인 지연 `PG_FAKE_APPROVE_DELAY` 300ms, 비율 `PG_FAKE_REJECT_RATE`·`PG_FAKE_UNKNOWN_RATE`·`PG_FAKE_LOST_RESPONSE_RATE` 0 | Fake PG 응답 설정 (테스트·부하 테스트용). 300ms는 측정값이 아닌 가정이다 |
+
+## 승인 결과 처리 지연의 운영 확인
+
+2026-12-03 결정 및 구현. 공통 결제 DROP/TICKET/FAN_MEETING/CREDIT_CHARGE에 적용한다.
+
+- PROCESSING은 `approval_started_at`, UNKNOWN은 `unknown_since_at`부터 5분 경과 시 등록한다. 승인 시작 시각 없는 PROCESSING은 데이터 이상으로 즉시 등록한다. `updated_at`은 조회 주기용이므로 기준 시각으로 쓰지 않는다.
+- 기존 재확인 후보의 결과 반영 후 여전히 대기 중일 때 판정한다. 반영 트랜잭션 실패 시 기존 `recordApprovalCheck`에서 판정한다. 신규 스케줄러나 전체 결제 스캔은 없다. 후보 배치·PG 지연에 따라 실제 등록은 5분보다 늦을 수 있다.
+- `operation_review_at`은 최초 등록, `operation_review_open_at`은 현재 미해결, `operation_review_resolved_at`은 승인 결과 처리 지연 해소 시각이다. 결제당 한 번만 등록한다.
+- 등록은 결제 상태·좌석·재고·구매 제한 수량을 변경하지 않는다. UNKNOWN은 실패가 아니며 자동 재확인도 계속한다.
+- 승인 또는 최종 미승인 결과 반영 커밋 시 해결한다. 보상 취소 대기로 넘어가도 승인 지연은 해결이다. **해결은 보상 취소·자원 정리를 포함한 전체 복구 완료가 아니다.** 보상 취소 지연·최종 거절·자원 불일치는 기존 취소 경로와 운영 절차에서 별도로 확인한다.
+- 커밋 후 ERROR `event=payment.operation_review.registered paymentId=… status=… missingApprovalStartedAt=…`와 `payment.operation_review.registered{status}` 카운터를 남긴다. 승인 시작 시각 누락은 `payment.operation_review.anomaly{reason=missing_approval_started_at}`도 증가한다. 결제 ID를 메트릭 태그에 넣지 않는다.
+- `payment.operation_review.open.count`는 인스턴스마다 기존 재확인 실행에서 최대 60초에 한 번 인덱스 기반 집계로 갱신한다. 인스턴스별 전체 DB 건수이므로 여러 인스턴스 값을 합산하지 않는다. 시작 시 첫 관측 전 값은 0이며, 집계 실패 시 이전 값을 유지하고 `payment.reconcile.failure{stage=operation_review_count}`와 로그를 남긴다. 재확인 작업이 꺼져 있거나 멈추면 값도 갱신되지 않는다.
+- `GET /api/admin/payments/operation-reviews`로 미해결만 오래된 순 조회한다. 결제 ID로 기존 PG/서버 로그와 도메인 정보를 대조한다. 이 API는 복구·취소·강제 해결을 수행하지 않는다.
+- 최초 등록 트랜잭션이 커밋되면 `PaymentOperationReviewRegisteredEvent`로 활성 ADMIN에게 기존 사이트 알림을 한 번 요청한다. 수신자 조회·알림 저장은 기존 전용 실행기에서 수행한다. 일반 고객·주최자·탈퇴 관리자는 받지 않는다. `PAYMENT_REVIEW:<paymentId>` 사건 키와 기존 UNIQUE(user_id,event_key)로 중복 저장을 방지한다.
+- 알림 수신자가 0명이면 ERROR 로그와 `payment.operation_review.notification.failure{reason=no_admin}`을 남긴다. 큐 초과·수신자 조회·저장 실패는 기존 `notification.failure{stage=rejected|save}`와 로그로 관측하며 자동 재시도하지 않는다. 해결 알림도 없다. 커밋 후 저장 전 서버 종료 시 유실될 수 있으므로 사이트 알림은 전달을 보장하지 않는다.
+- 운영 콘솔(`/admin`)의 마지막 항목인 **결제 운영 확인**(`/admin/payment-reviews`)에서 미해결 목록 API를 조회한다. 관리자만 접근하며 오래된 순 목록·페이지 이동·수동 새로고침을 제공한다. 알림함과 상단 알림 종의 운영 확인 알림은 읽음 처리와 함께 이 화면으로 이동한다. 읽음 처리 실패는 이동을 막지 않는다. 알림 이후 해결된 결제는 목록에서 제외되므로 빈 목록일 수 있다.

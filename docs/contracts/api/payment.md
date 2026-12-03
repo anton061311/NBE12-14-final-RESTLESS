@@ -272,3 +272,19 @@ API 응답 횟수(멱등 재요청 포함)는 `payment.refund.request{result=com
 
 도메인 구매 확정은 같은 트랜잭션의 Handler가 담당한다([ADR-0003](../../decisions/0003-payment-module-boundary.md)).
 티켓팅의 주문·예매 확정 경계는 [티켓팅 트랜잭션 설계](../../domains/ticketing/transactions.md)를 따른다.
+
+## 관리자 승인 결과 처리 지연 목록
+
+`GET /api/admin/payments/operation-reviews?page=0&size=20`
+
+- 기존 `/api/admin/**` 인가 규칙을 적용한다. ADMIN만 허용하며 미인증은 401, USER/ORGANIZER는 403이다.
+- `page >= 0`, `1 <= size <= 100`. 잘못된 값은 400이다.
+- 현재 미해결만 등록 시각 오름차순, 동률이면 결제 ID 오름차순으로 반환한다. 상세·필터·복구 명령은 제공하지 않는다.
+- 응답: `{items: [...], page, size, totalElements}`.
+- 항목: `paymentId`, `payableType`, `payableId`, `status`, `approvalStartedAt`, `unknownSinceAt`, `registeredAt` (시각은 UTC ISO-8601, 없는 값은 null).
+- PG 키·멱등키·원문 오류는 노출하지 않는다. 현재 상태가 PROCESSING이면 승인 처리 지연, UNKNOWN이면 결과 모름 지속이다. 과거 사유 이력은 제공하지 않는다.
+- 처리 지연 해결 시 목록에서 제외된다. 보상 취소 대기로 넘어가도 제외될 수 있으며, 보상 취소·자원 정리 완료를 뜻하지 않는다.
+
+관리자 화면 `/admin/payment-reviews`는 운영 콘솔의 마지막 메뉴에서 열 수 있으며 위 목록 API를 그대로 사용한다. 관리자 전용, 수동 새로고침, 페이지 이동을 지원한다. 운영 확인 알림을 눌러도 같은 화면으로 이동한다. 해결된 결제는 표시하지 않는다. 화면에서 결제/예약 상태 변경이나 강제 해결은 수행하지 않는다.
+
+로컬 개발 환경에서는 운영 확인 화면의 ‘예시 보기’로 네 도메인의 가상 지연 사례를 볼 수 있다. 예시 모드는 목록 API를 호출하지 않고 DB·결제·알림을 변경하지 않는다. ‘실제 목록 보기’로 돌아갈 수 있으며 production에서는 예시 버튼을 제공하지 않는다.

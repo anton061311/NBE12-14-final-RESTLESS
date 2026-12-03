@@ -54,3 +54,7 @@
 | [fanmeeting.md](fanmeeting.md) | 초안. 발행 이벤트(2절)는 P2이고 아직 코드에 없다 |
 
 다른 모듈이 받는 이벤트를 새로 만들면 이 표와 해당 도메인 문서에 추가한다.
+
+## 결제 운영 확인 등록
+
+`PaymentOperationReviewRegisteredEvent(paymentId, payableType, payableId, status, occurredAt)`는 공통 결제의 운영 확인 최초 등록과 같은 트랜잭션에서 발행한다. 수신자는 `PaymentOperationReviewNotificationListener`이고 AFTER_COMMIT에서 기존 알림 전용 실행기에 작업 하나를 넘긴다. 롤백 시 알림은 없다. 운영 확인 상태 변경은 리스너에 맡기지 않는다. 수신자는 활성 관리자이며 실제 저장은 수신자별 `PAYMENT_REVIEW:<paymentId>` 사건 키로 멱등 처리한다. 별도 재시도·해결 이벤트는 추가하지 않는다.

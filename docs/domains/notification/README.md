@@ -186,3 +186,11 @@
 | 버그 주입 (팬미팅 17, 티켓팅 24, 드롭 26, 경매·크레딧·공통 12) | 79개 중 77개 감지 |
 
 잡지 못한 2개는 저장과 "모두 읽음"의 격리 수준을 REPEATABLE READ로 되돌린 것이다. 둘 다 잠금 안에서 PK로만 바꾸므로 지금은 테스트 결과가 같은 방어 설정이다. "모두 읽음"은 #683에서 PK로만 바꾸게 하기 전에는 잡혔다. 드롭 26개는 #685 검토에서 했고 처음 못 잡은 3개는 테스트를 보강해 잡았다. 운영 환경 부하 테스트는 하지 않았다.
+
+## 결제 운영 확인 알림 (2026-12-03)
+
+- `type=PAYMENT_OPERATION_REVIEW`, `event_key=PAYMENT_REVIEW:<결제 ID>`, `target_type=PAYMENT_OPERATION_REVIEW`, `target_id=결제 ID`.
+- 최초 운영 확인 등록 커밋 뒤 활성 ADMIN만 받는다. 회원 모듈의 공개 조회로 수신자 ID를 100명씩 읽고 기존 `submitPaged`와 `NotificationWriter`로 저장한다. 일반 회원·주최자·탈퇴 관리자는 제외한다.
+- 본문에 결제 ID, 도메인 및 대상 ID를 표시한다. 알림함과 상단 알림 종에서 항목 선택 시 읽음 처리하고 `/admin/payment-reviews`로 이동한다. 읽음 처리 실패에도 이동한다. 운영 콘솔의 마지막 관리자 전용 메뉴에서 같은 화면을 열 수 있다. 화면은 `/api/admin/payments/operation-reviews`를 호출하며 미해결만 표시한다.
+- 해결 시 추가 알림은 없다. 롤백·중복 등록은 새 알림을 요청하지 않고, 이벤트 중복 전달에도 기존 수신자별 사건 키 UNIQUE로 한 건만 저장한다.
+- 수신자 0명은 ERROR 및 `payment.operation_review.notification.failure{reason=no_admin}`으로 기록한다. 수신자 조회·저장·대기열 실패는 기존 로그·메트릭만 남기고 재시도하지 않는다. 커밋 후 서버 종료에 따른 유실 가능성은 ADR-0013과 같다.
