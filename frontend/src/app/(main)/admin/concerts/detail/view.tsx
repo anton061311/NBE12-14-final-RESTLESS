@@ -20,7 +20,7 @@ import { numberedSectionNames } from "../../../performances/seat-map";
 
 const errText = (err: unknown) => {
   const ex = err as ApiError;
-  if (ex.code === "CONCERT_DELETE_CONFLICT") return "공개한 적이 있거나 연결된 회차, 선점, 드롭, 경매가 있어 삭제할 수 없어요.";
+  if (ex.code === "CONCERT_DELETE_CONFLICT") return "삭제 조건을 충족하지 못했어요. 취소 여부와 진행 중인 예약·환불을 확인해 주세요.";
   if (ex.code === "TICKET_SCHEDULE_CHANGE_CLOSED") return "예매가 시작됐거나 선점 이력이 있는 회차가 있어 일정을 바꿀 수 없어요.";
   return firstFieldError(ex.details) ?? ex.message;
 };
@@ -42,6 +42,7 @@ export function OrganizerConcertEditor({ id, onDeleted }: { id: number; onDelete
   const c = concert.data;
   if (!c) return <div className="fq-skel" style={{ height: 300 }} />;
   const stage = concertStage(c);
+  const cancelled = c.status === "CANCELLED";
   const reloadAll = () => Promise.all([concert.reload(), layouts.reload(), perfs.reload()]).catch(() => undefined);
 
   const publish = async () => {
@@ -72,6 +73,28 @@ export function OrganizerConcertEditor({ id, onDeleted }: { id: number; onDelete
     }
   };
 
+  const unpublish = async () => {
+    if (!confirm("공연을 비공개로 전환할까요? 신규 예매가 중단되며 기존 예약과 결제는 유지돼요.")) return;
+    setBusy(true);
+    try {
+      concert.setData(await api<OrganizerConcert>(`/api/organizer/concerts/${id}/unpublish`, { method: "POST" }));
+      toast("공연을 비공개로 전환했어요", "ok");
+      void perfs.reload().catch(() => undefined);
+    } catch (err) { toast(errText(err), "err"); }
+    finally { setBusy(false); }
+  };
+
+  const cancel = async () => {
+    if (!confirm(`‘${c.title}’ 공연과 모든 회차를 취소할까요? 되돌릴 수 없으며 확정 예약은 전액 환불 대상이 됩니다.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/organizer/concerts/${id}/cancel`, { method: "POST" });
+      toast("공연을 취소했어요. 확정 예약은 전액 환불 처리돼요.", "ok");
+      await reloadAll();
+    } catch (err) { toast(errText(err), "err"); }
+    finally { setBusy(false); }
+  };
+
   return (
     <section className="fq-card is-pad fq-form fq-admin fq-concert-manage">
         <div className="fq-between">
@@ -84,20 +107,25 @@ export function OrganizerConcertEditor({ id, onDeleted }: { id: number; onDelete
           {c.publishedAt ? `, ${dateTime(c.publishedAt)} 공개` : ""}
         </p>
         <div className="fq-row" style={{ marginTop: 14 }}>
-          <button ref={publishBtn} type="button" className="fq-btn is-hot" disabled={busy || c.published} onClick={publish}>
-            {c.published ? "공개됨" : "공개하기"}
+          <button ref={publishBtn} type="button" className="fq-btn is-hot" disabled={busy || c.published || cancelled} onClick={publish}>
+            {c.published ? "공개됨" : c.publishedAt ? "재공개하기" : "공개하기"}
           </button>
           {c.published ? (
-            <Link className="fq-btn is-ghost" href={`/concerts/detail?id=${c.concertId}`}>
-              공개 화면 보기
-            </Link>
+            <><Link className="fq-btn is-ghost" href={`/concerts/detail?id=${c.concertId}`}>공개 화면 보기</Link>
+            <button type="button" className="fq-btn is-ghost" disabled={busy} onClick={unpublish}>비공개 전환</button></>
           ) : null}
-          <button type="button" className="fq-btn is-danger" disabled={busy || c.published || !!c.publishedAt} onClick={remove}>
+          <button type="button" className="fq-btn is-danger" disabled={busy || c.published || cancelled} onClick={cancel}>공연 취소</button>
+          <button type="button" className="fq-btn is-danger" disabled={busy || c.published} onClick={remove}>
             공연 삭제
           </button>
         </div>
-        {!c.published ? <p className="fq-hint" style={{ marginTop: 10 }}>공개하려면 기간, 공연 시간, 예매 오픈, 모든 구역 가격, 회차가 하나 이상 있어야 하고, 예매 오픈 전이어야 해요.</p> : null}
-      <div className="fq-concert-manage-sections"><DetailsForm c={c} onSaved={(next) => concert.setData(next)} />
+        {!c.published && !cancelled ? (
+          <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
+            <p className="fq-hint" style={{ margin: 0 }}>{c.publishedAt ? "재공개할 때 회차 일정과 좌석을 확인해요." : "공개하려면 기간, 공연 시간, 예매 오픈, 모든 구역 가격, 회차가 하나 이상 있어야 하고, 예매 오픈 전이어야 해요."}</p>
+            <p className="fq-hint" style={{ margin: 0 }}>공연 취소는 모든 회차에 적용돼요. 취소 후에는 재공개할 수 없어요.</p>
+          </div>
+        ) : null}
+      <div className="fq-concert-manage-sections" style={{ marginTop: 16 }}><DetailsForm c={c} onSaved={(next) => concert.setData(next)} />
       <VenueLayout c={c} onSaved={(next) => { concert.setData(next); void reloadAll(); }} />
       <BookingOpens c={c} onSaved={(next) => { concert.setData(next); void perfs.reload().catch(() => undefined); }} />
       <SectionPrices c={c} layouts={layouts.data} onSaved={() => void concert.reload().catch(() => undefined)} />
@@ -431,6 +459,17 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
     }
   };
 
+  const cancel = async (p: PerformanceInfo) => {
+    if (!confirm(`${dateTime(p.startsAt)} 회차를 취소할까요? 되돌릴 수 없으며 확정 예약은 전액 환불 대상이 됩니다.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/organizer/performances/${p.performanceId}/cancel`, { method: "POST" });
+      toast(`회차 #${p.performanceId}을 취소했어요. 확정 예약은 전액 환불 처리돼요.`, "ok");
+      reload();
+    } catch (err) { toast(errText(err), "err"); }
+    finally { setBusy(false); }
+  };
+
   return (
     <section className="fq-concert-manage-section fq-form">
       <span className="fq-eyebrow">회차</span>
@@ -485,12 +524,15 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
                     <button
                       type="button"
                       className="fq-btn is-ghost is-sm"
-                      disabled={busy || c.published}
+                      disabled={busy || c.published || !!c.publishedAt || p.status === "CANCELLED" || c.status === "CANCELLED"}
                       onClick={() => setEditing({ id: p.performanceId, form: { startsAt: isoToLocal(p.startsAt), bookingClosesAt: isoToLocal(p.bookingClosesAt), maxTicketsPerUser: p.maxTicketsPerUser } })}
                     >
                       고치기
                     </button>
-                    <button type="button" className="fq-btn is-danger is-sm" disabled={busy || c.published || !!c.publishedAt} onClick={() => remove(p)}>
+                    <button type="button" className="fq-btn is-danger is-sm" disabled={busy || p.status === "CANCELLED" || c.status === "CANCELLED"} onClick={() => cancel(p)}>
+                      회차 취소
+                    </button>
+                    <button type="button" className="fq-btn is-danger is-sm" disabled={busy} onClick={() => remove(p)}>
                       삭제
                     </button>
                   </div>
@@ -500,7 +542,7 @@ function Performances({ c, perfs }: { c: OrganizerConcert; perfs: { data: Perfor
           })}
         </ul>
       )}
-      {c.published ? <p className="fq-hint">공개한 공연에는 회차를 추가하거나 지울 수 없어요.</p> : <AddPerformances c={c} onAdded={reload} />}
+      {c.status === "CANCELLED" ? <p className="fq-hint">취소된 공연에는 회차를 추가할 수 없어요.</p> : <AddPerformances c={c} onAdded={reload} />}
     </section>
   );
 }
@@ -571,9 +613,12 @@ function AddPerformances({ c, onAdded }: { c: OrganizerConcert; onAdded: () => v
           </button>
         </div>
       </div>
-      <p className="fq-hint">
-        회차는 공연 기간 안이어야 하고, 앞 회차와 공연 시간({c.durationMinutes ?? "?"}분)만큼 떨어져 있어야 해요. 예매 시작은 공연 예매 오픈({c.bookingOpensAt ? dateTime(c.bookingOpensAt) : "미정"})을 따라요.
-      </p>
+      <div style={{ display: "grid", gap: 8, margin: "12px 0 16px" }}>
+        <p className="fq-hint" style={{ margin: 0 }}>
+          회차는 공연 기간 안이어야 하고, 앞 회차와 공연 시간({c.durationMinutes ?? "?"}분)만큼 떨어져 있어야 해요. 예매 시작은 공연 예매 오픈({c.bookingOpensAt ? dateTime(c.bookingOpensAt) : "미정"})을 따라요.
+        </p>
+        {c.publishedAt ? <p className="fq-hint" style={{ margin: 0 }}>공개 이력이 있는 공연에 추가하는 회차는 시작과 예매 마감이 현재보다 미래여야 하며, 추가 후 수정할 수 없어요.</p> : null}
+      </div>
       {mode === "one" ? (
         <form className="fq-form" onSubmit={addOne}>
           <PerfFields p={one} onChange={setOne} idPrefix="pa" />
