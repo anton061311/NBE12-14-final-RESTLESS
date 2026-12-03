@@ -32,6 +32,7 @@ function NotificationsInner() {
     if (item.targetType === "FAN_MEETING") return `/fan-meetings/result?id=${item.targetId}`;
     if (item.targetType === "TICKET") return "/me/tickets";
     if (item.targetType === "ORDER") return "/me/orders";
+    if (item.targetType === "PAYMENT_OPERATION_REVIEW") return "/admin/payment-reviews";
     return null;
   };
   const openItem = (item: NotificationItem) => {

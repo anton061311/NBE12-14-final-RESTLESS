@@ -49,7 +49,7 @@ export type NotificationItem = {
   type: string;
   title: string;
   body: string;
-  targetType: "AUCTION" | "CREDIT_CHARGE" | "FAN_MEETING" | "TICKET" | "ORDER" | (string & {});
+  targetType: "AUCTION" | "CREDIT_CHARGE" | "FAN_MEETING" | "TICKET" | "ORDER" | "PAYMENT_OPERATION_REVIEW" | (string & {});
   targetId: number;
   read: boolean;
   occurredAt: string;
@@ -379,3 +379,20 @@ export type PreparedPayment = { paymentId: number; pgOrderId: string; amount: nu
 export type ConfirmedPayment = { paymentId: number; status: string };
 export type PaymentDetail = { paymentId: number; payableType: string; payableId: number; pgOrderId: string; status: string; amount: number; approvalStartedAt: string | null; approvedAt: string | null; failureCode: string | null; refund: { refundId: number; kind: string; status: string; requestedAt: string; completedAt: string | null } | null };
 export type RefundResult = { refundId: number; status: "REQUESTED" | "COMPLETED" | "UNKNOWN" | "FAILED" };
+
+// 관리자 승인 결과 처리 지연 목록. 민감한 PG 정보는 포함하지 않는다.
+export type PaymentOperationReview = {
+  paymentId: number;
+  payableType: "DROP" | "TICKET" | "FAN_MEETING" | "CREDIT_CHARGE";
+  payableId: number;
+  status: "PROCESSING" | "UNKNOWN";
+  approvalStartedAt: string | null;
+  unknownSinceAt: string | null;
+  registeredAt: string;
+};
+export type PaymentOperationReviewPage = {
+  items: PaymentOperationReview[];
+  page: number;
+  size: number;
+  totalElements: number;
+};

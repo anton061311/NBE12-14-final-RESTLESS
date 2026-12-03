@@ -145,7 +145,15 @@ export default function NotificationBell() {
           {loading ? <p className="fq-muted">불러오는 중…</p> : error ? <p className="fq-err" role="alert">{error}</p> : items.length === 0 ?
             <p className="fq-muted">새 알림이 없어요.</p> : items.map((item) => (
               <Link className={`notification-recent-item${item.read ? " is-read" : ""}`} key={item.notificationId}
-                href="/me/notifications" onClick={() => setOpen(false)}>
+                href={item.targetType === "PAYMENT_OPERATION_REVIEW" ? "/admin/payment-reviews" : "/me/notifications"}
+                onClick={() => {
+                  setOpen(false);
+                  if (item.targetType === "PAYMENT_OPERATION_REVIEW" && !item.read) {
+                    api(`/api/me/notifications/${item.notificationId}/read`, { method: "POST" })
+                      .then(() => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED)))
+                      .catch(() => {});
+                  }
+                }}>
                 <b>{item.title}</b><span>{item.body}</span><small>{dateTime(item.occurredAt)}</small>
               </Link>
             ))}
