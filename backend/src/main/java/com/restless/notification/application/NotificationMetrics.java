@@ -13,7 +13,7 @@ public class NotificationMetrics {
             "FANMEETING_PAYMENT_FAILED", "FANMEETING_REFUNDED", "TICKET_CANCELLED", "TICKET_REFUNDED",
             "TICKET_REFUND_REJECTED", "TICKET_PAYMENT_CONFIRMED", "TICKET_PAYMENT_FAILED",
             "TICKET_PAYMENT_REFUNDED", "DROP_CANCELLED", "DROP_REFUNDED", "DROP_REFUND_REJECTED",
-            "DROP_PAYMENT_CONFIRMED", "DROP_PAYMENT_FAILED", "DROP_PAYMENT_REFUNDED");
+            "DROP_PAYMENT_CONFIRMED", "DROP_PAYMENT_FAILED", "DROP_PAYMENT_REFUNDED", "PAYMENT_OPERATION_REVIEW");
     private final MeterRegistry registry;
 
     public NotificationMetrics(@Qualifier("notificationExecutor") NotificationExecutor executor, MeterRegistry registry) {

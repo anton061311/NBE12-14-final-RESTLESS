@@ -35,6 +35,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
         Instant getOldest();
     }
 
+    org.springframework.data.domain.Page<Payment> findByOperationReviewOpenAtIsNotNullOrderByOperationReviewOpenAtAscIdAsc(
+            Pageable page);
+
+    long countByOperationReviewOpenAtIsNotNull();
+
     Optional<Payment> findByPgOrderId(String pgOrderId);
 
     /** 결제 대상의 가장 최근 시도. 시도 ID가 클수록 최근이다. */

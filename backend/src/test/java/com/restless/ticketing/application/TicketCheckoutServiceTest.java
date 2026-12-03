@@ -21,6 +21,7 @@ import com.restless.order.application.CreateOrderCommand;
 import com.restless.order.application.OrderPayable;
 import com.restless.order.domain.OrderStatus;
 import com.restless.order.domain.OrderType;
+import com.restless.payment.application.pg.PgQueryResult;
 import com.restless.payment.application.payable.ApprovalDecision;
 import com.restless.payment.application.payable.ApprovedPayment;
 import com.restless.payment.application.payable.PayableSnapshot;
@@ -3015,6 +3016,17 @@ class TicketCheckoutServiceTest {
                 fakePg.willLoseResponse(payment.pgOrderId());
                 assertThat(commonPayments.confirm(command).status()).isEqualTo(PaymentStatus.UNKNOWN);
                 assertThat(reservationStatus(reservation.reservationId())).isEqualTo("RECONCILING");
+                var protectedResources = new AcceptedReservation(reservation, checkout,
+                        new PaymentAttemptContext(payment.paymentId(), databaseNow()));
+                var beforeReview = compensationSnapshot(protectedResources);
+                jdbc.update("UPDATE payments SET unknown_since_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 301 SECOND), updated_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 31 SECOND) WHERE id=?", payment.paymentId());
+                doAnswer(invocation -> new PgQueryResult.Unknown("still unresolved")).when(fakePg).query(payment.pgOrderId());
+                reconciler.runOnce();
+                assertThat(jdbc.queryForObject("SELECT operation_review_open_at IS NOT NULL FROM payments WHERE id=?",
+                        Boolean.class, payment.paymentId())).isTrue();
+                assertThat(compensationSnapshot(protectedResources)).isEqualTo(beforeReview);
+                doAnswer(invocation -> invocation.callRealMethod()).when(fakePg).query(payment.pgOrderId());
+                jdbc.update("UPDATE payments SET updated_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 31 SECOND) WHERE id=?", payment.paymentId());
                 jdbc.update("UPDATE ticket_reservations SET payment_expires_at=UTC_TIMESTAMP(6) WHERE id=?", reservation.reservationId());
                 assertThat(paymentService.expirePayment(reservation.reservationId())).isFalse();
                 reconciler.runOnce();
@@ -3023,6 +3035,10 @@ class TicketCheckoutServiceTest {
                 assertThat(commonPayments.confirm(command).status()).isEqualTo(PaymentStatus.APPROVED);
             }
             assertThat(commonPayments.get(payment.paymentId(), fixture.firstUserId()).status()).isEqualTo(PaymentStatus.APPROVED);
+            if (outcome.equals("UNKNOWN")) {
+                assertThat(jdbc.queryForObject("SELECT operation_review_open_at IS NULL AND operation_review_resolved_at IS NOT NULL FROM payments WHERE id=?",
+                        Boolean.class, payment.paymentId())).isTrue();
+            }
             assertThat(reservationStatus(reservation.reservationId())).isEqualTo("CONFIRMED");
             assertThat(orders.find(checkout.orderId()).orElseThrow().status()).isEqualTo(OrderStatus.PAID);
             var numbers = tickets.findAllByReservationIdOrderByPerformanceSeatIdAsc(reservation.reservationId()).stream().map(Ticket::getTicketNo).toList();
