@@ -55,9 +55,9 @@
 
 ## 주최자 공연 등록과 관리 조회
 
-`POST /api/organizer/concerts`는 로그인한 ORGANIZER 또는 ADMIN이 공연을 등록한다. 본문은 `venueId`, `layoutId`(각각 양수), `title`(공백만 제외, 최대 200자), 선택 항목 `description`(최대 5,000자), `periodStartDate`, `periodEndDate`, `durationMinutes`, `bookingOpensAt`(공연 예매 오픈 시각)이다. 기간은 공연장 기준 날짜 `YYYY-MM-DD`로 시작일과 종료일을 함께 입력하며 시작일은 종료일보다 늦을 수 없다. 소요 시간은 분 단위 양수다. 미입력 상세 정보는 null이다. 주최자는 요청의 값이 아니라 인증된 회원으로 지정한다. 등록자는 활성 회원이어야 한다. 공연장은 기존에 등록돼 있어야 하며 이 단계에서 공연장 상태별 등록 정책은 추가하지 않는다. 없는 공연장과 선택한 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
+`POST /api/organizer/concerts`는 로그인한 ORGANIZER 또는 ADMIN이 공연을 등록한다. 본문은 `venueId`, `layoutId`(각각 양수), `title`(공백만 제외, 최대 200자), 선택 항목 `description`(최대 5,000자), `periodStartDate`, `periodEndDate`, `durationMinutes`, `bookingOpensAt`(공연 예매 오픈 시각), `imageUrl`(대표 이미지 URL)이다. 기간은 공연장 기준 날짜 `YYYY-MM-DD`로 시작일과 종료일을 함께 입력하며 시작일은 종료일보다 늦을 수 없다. 소요 시간은 분 단위 양수다. 미입력 상세 정보는 null이다. `imageUrl`은 업로드 없이 URL 문자열만 저장하며, 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 빈 문자열은 이미지 없음(null)으로 저장한다. 이미지가 없으면 화면이 기본 포스터를 보여 준다. 주최자는 요청의 값이 아니라 인증된 회원으로 지정한다. 등록자는 활성 회원이어야 한다. 공연장은 기존에 등록돼 있어야 하며 이 단계에서 공연장 상태별 등록 정책은 추가하지 않는다. 없는 공연장과 선택한 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
 
-성공하면 `201 Created`와 공연 ID, 공연장 ID·이름·주소, 공통 배치 ID(`layoutId`), 주최자 ID, 제목, 상태, 등록 시각, 입력한 상세 정보, 공개 여부(`published`), 최초 공개 시각(`publishedAt`, 공개 전 null), 공통 가격 설정 여부(`pricingConfigured`), 공연 예매 오픈 시각(`bookingOpensAt`, 회차별 값이 다른 기존 공연은 null)을 반환한다. 등록된 공연은 비공개 초안이며 공개 전까지 고객 공연 목록·상세와 예매 경로에서 조회되지 않는다. 공연 등록은 회차나 판매 좌석을 생성하지 않는다.
+성공하면 `201 Created`와 공연 ID, 공연장 ID, 이름, 주소, 공통 배치 ID(`layoutId`), 주최자 ID, 제목, 상태, 등록 시각, 입력한 상세 정보, 공개 여부(`published`), 최초 공개 시각(`publishedAt`, 공개 전 null), 공통 가격 설정 여부(`pricingConfigured`), 공연 예매 오픈 시각(`bookingOpensAt`, 회차별 값이 다른 기존 공연은 null), 대표 이미지 URL(`imageUrl`, 없으면 null)을 반환한다. 등록된 공연은 비공개 초안이며 공개 전까지 고객 공연 목록, 상세와 예매 경로에서 조회되지 않는다. 공연 등록은 회차나 판매 좌석을 생성하지 않는다.
 
 `GET /api/organizer/concerts/{concertId}`는 같은 응답을 반환한다. ORGANIZER는 본인 공연만 조회할 수 있고 ADMIN은 다른 주최자의 공연도 조회할 수 있다. ORGANIZER의 타인 공연과 없는 공연은 모두 404다. 인증 실패는 401, 역할이 없으면 403, 잘못된 입력은 400, 존재하지 않는 공연장은 404다.
 
@@ -65,7 +65,7 @@
 
 ### 공연과 회차 정보 수정
 
-`PUT /api/organizer/concerts/{concertId}`의 본문은 `title`, `description`, `periodStartDate`, `periodEndDate`, `durationMinutes`다. 전체 교체 방식으로 선택 항목을 생략하거나 null로 보내면 지워진다. 입력 제약과 응답은 공연 등록과 같다. 활성 주최자는 본인 공연을, 관리자는 모든 공연을 수정할 수 있으며, 공연장·소유자·상태·예매 오픈 시각은 바꾸지 않는다.
+`PUT /api/organizer/concerts/{concertId}`의 본문은 `title`, `description`, `periodStartDate`, `periodEndDate`, `durationMinutes`, `imageUrl`이다. 전체 교체 방식으로 선택 항목을 생략하거나 null로 보내면 지워진다. `imageUrl`도 생략, null, 빈 문자열이면 이미지를 지우므로 화면은 기존 값을 다시 보낸다. 대표 이미지는 공개 여부와 관계없이 바꿀 수 있다. 입력 제약과 응답은 공연 등록과 같다. 활성 주최자는 본인 공연을, 관리자는 모든 공연을 수정할 수 있으며, 공연장, 소유자, 상태, 예매 오픈 시각은 바꾸지 않는다.
 
 공연 제목과 소개는 예매 시작 또는 선점 이력과 관계없이 변경할 수 있다. 공연 기간이나 소요 시간을 바꾸려면 공개 이력이 없고 모든 회차가 예매 시작 전이고 선점 이력이 없어야 한다. 새 기간은 공연장 시간대 기준으로 모든 회차 시작일을 포함하고 변경된 소요 시간에 회차가 겹치지 않아야 하며, 회차가 있으면 기간과 소요 시간을 지울 수 없다. 기간·소요 시간을 그대로 보내고 제목·소개만 변경하는 경우에는 이 제한이 적용되지 않는다.
 
@@ -163,7 +163,8 @@
       "durationMinutes": 120,
       "saleStatus": "UPCOMING",
       "bookingOpensAt": "2027-02-20T00:00:00Z",
-      "bookingClosesAt": "2027-03-03T09:00:00Z"
+      "bookingClosesAt": "2027-03-03T09:00:00Z",
+      "imageUrl": "https://cdn.example.com/posters/1.jpg"
     }
   ],
   "page": 0,
@@ -180,6 +181,7 @@
 - 검색, 상태 필터는 이번 범위에 포함하지 않는다. 상세 조회와 동일하게 저장된 공연을 반환하며 공개 상태별 필터는 정책 확정 후 적용한다.
 - `status`는 저장된 공연 상태라 예매가 열려도 바뀌지 않는다. 예매 가능 여부는 `saleStatus`로 판단한다. 취소되지 않은 회차 중 예매 기간 안의 회차가 있으면 `ON_SALE`, 아직 열리지 않은 회차만 남았으면 `UPCOMING`, 그 밖은 `ENDED`다. 조회 시점 서버 시각 기준이다.
 - `bookingOpensAt`은 아직 예매가 마감되지 않은 회차 중 가장 이른 예매 오픈 시각이고 없으면 null이다. `bookingClosesAt`은 가장 늦은 예매 마감 시각이다. 화면은 이 두 값으로 조회 뒤 오픈과 마감을 반영한다. 상세 조회도 같은 필드를 준다.
+- `imageUrl`은 대표 이미지 URL이고 없으면 null이다. 상세 조회도 같은 필드를 준다.
 - ConcertPage는 서비스 조회 결과이므로 concert/application/dto에 둔다. content는 기존 ConcertDetail을 재사용하며 Spring Data Page나 엔티티를 HTTP 응답에 직접 노출하지 않는다.
 - 검증 테스트: `ConcertPerformanceMappingTest`
 
@@ -201,7 +203,8 @@
   "description": "공연 소개",
   "periodStartDate": "2027-03-01",
   "periodEndDate": "2027-03-03",
-  "durationMinutes": 120
+  "durationMinutes": 120,
+  "imageUrl": null
 }
 ```
 

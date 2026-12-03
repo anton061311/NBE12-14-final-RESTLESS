@@ -187,14 +187,17 @@ Content-Type: application/json
   "minimumIncrementAmount": 1000,
   "startsAt": "2026-11-20T10:00:00Z",
   "endsAt": "2026-11-20T11:00:00Z",
-  "extensionDurationSeconds": 60
+  "extensionDurationSeconds": 60,
+  "imageUrl": "https://cdn.example.com/auctions/12.jpg"
 }
 ```
 
 - `extensionDurationSeconds`는 생략하면 60이고, 30 ~ 300만 받는다.
+- `imageUrl`은 선택이고 대표 이미지 URL이다. 업로드 없이 URL 문자열만 `auction_images`에 `display_order = 0` 행 하나로 저장한다. 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 생략, null, 빈 문자열은 이미지 없음이고 화면이 기본 포스터를 보여 준다.
 - 응답: 201 `{ "auctionId": 12 }`
 - 수정(PATCH)은 같은 필드를 **모두** 다시 받는다 (부분 수정 아님). 응답은 200과 상세 형식.
   `extensionDurationSeconds`를 빼면 기존 값을 유지하지 않고 60으로 바뀐다. 기존 값을 지키려면 함께 보낸다.
+  `imageUrl`도 같다. 빼거나 null, 빈 문자열로 보내면 대표 이미지를 지운다. 이미지도 다른 항목처럼 시작 전에만 바꿀 수 있다.
 - 삭제(DELETE)는 204, 본문 없음.
 
 ## 목록
@@ -205,13 +208,16 @@ Content-Type: application/json
 {
   "items": [
     { "auctionId": 12, "title": "투어 사인 포스터 경매", "itemName": "사인 포스터", "status": "OPEN",
-      "startingPriceAmount": 10000, "startsAt": "2026-11-20T10:00:00Z", "endsAt": "2026-11-20T11:00:00Z" }
+      "startingPriceAmount": 10000, "startsAt": "2026-11-20T10:00:00Z", "endsAt": "2026-11-20T11:00:00Z",
+      "imageUrl": "https://cdn.example.com/auctions/12.jpg" }
   ],
   "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
 }
 ```
 
 정렬: `OPEN`은 곧 끝나는 순, `SCHEDULED`는 곧 시작하는 순, `CLOSED`와 전체는 최근 순.
+
+`imageUrl`은 대표 이미지 URL이고 없으면 `null`이다. 상세도 같은 필드를 준다.
 
 목록은 서버에서 최대 1초 캐시한다. 새 경매, 상태, 종료 시각이 최대 1초 늦게 보일 수 있다.
 
@@ -233,7 +239,8 @@ Content-Type: application/json
   "endsAt": "2026-11-20T11:00:00Z",
   "extensionDurationSeconds": 60,
   "revision": 15,
-  "serverTime": "2026-11-20T10:30:00Z"
+  "serverTime": "2026-11-20T10:30:00Z",
+  "imageUrl": "https://cdn.example.com/auctions/12.jpg"
 }
 ```
 

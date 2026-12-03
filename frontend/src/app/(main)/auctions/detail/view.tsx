@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AuctionStatusChip } from "@/components/Cards";
 import Chip from "@/components/casino/Chip";
+import Poster from "@/components/Poster";
 import Odometer from "@/components/casino/Odometer";
 import { useToast } from "@/components/Toast";
 import { ApiError, api, tokenStore } from "@/lib/api";
@@ -203,7 +204,11 @@ export default function AuctionView({ id }: { id: number }) {
         <div className="fq-detail-art">
           <div className={`fq-au-stage is-${a.status.toLowerCase()}`}>
             <span className="fq-au-stage-kicker">{a.status === "OPEN" ? "NOW ON THE TABLE" : a.status === "SCHEDULED" ? "COMING TO THE TABLE" : "TABLE CLOSED"}</span>
-            <Chip seed={a.auctionId} top={a.status === "OPEN" ? "LIVE" : a.status === "SCHEDULED" ? "SOON" : "SOLD"} big="Q" size={230} still={a.status === "CLOSED"} />
+            {a.imageUrl ? (
+              <Poster seed={a.auctionId + 3} word={a.itemName} kicker={`LOT ${String(a.auctionId).padStart(2, "0")}`} imageUrl={a.imageUrl} ratio="4 / 5" className="fq-au-stage-photo" />
+            ) : (
+              <Chip seed={a.auctionId} top={a.status === "OPEN" ? "LIVE" : a.status === "SCHEDULED" ? "SOON" : "SOLD"} big="Q" size={230} still={a.status === "CLOSED"} />
+            )}
             <strong className="fq-au-stage-word">{a.itemName}</strong>
           </div>
           {a ? (

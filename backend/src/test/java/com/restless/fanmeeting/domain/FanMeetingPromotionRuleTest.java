@@ -21,7 +21,7 @@ class FanMeetingPromotionRuleTest {
     static final Instant PROMOTION_CLOSES = Instant.parse("2026-11-16T06:00:00Z");
 
     private final FanMeetingEvent event = FanMeetingEvent.create(
-            new FanMeetingSettings("팬미팅", OPENS, OPENS, 3, 2, 50_000L, MEETING, PROMOTION_CLOSES, true), 7L, NOW);
+            new FanMeetingSettings("팬미팅", OPENS, OPENS, 3, 2, 50_000L, MEETING, PROMOTION_CLOSES, true, null), 7L, NOW);
 
     @Test
     @DisplayName("야간 경계: 22:59:59 허용, 23:00:00 금지, 08:59:59 금지, 09:00:00 허용 (Asia/Seoul)")

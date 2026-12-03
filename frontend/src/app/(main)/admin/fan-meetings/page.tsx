@@ -33,6 +33,7 @@ const toForm = (d: FanMeetingDetail): FmForm => ({
   reserveLimit: d.reserveLimit,
   feeAmount: d.feeAmount,
   guerrilla: d.entryOpensAt === null,
+  imageUrl: d.imageUrl ?? "",
 });
 
 function Manage() {

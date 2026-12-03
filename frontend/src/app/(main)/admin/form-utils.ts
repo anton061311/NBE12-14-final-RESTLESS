@@ -26,3 +26,21 @@ export const firstFieldError = (details: Record<string, unknown> | null) => {
   const fields = details?.fields as Record<string, string> | undefined;
   return fields ? Object.values(fields)[0] ?? null : null;
 };
+
+/**
+ * 이미지 주소 검사. 백엔드 ImageUrlValidator와 같은 규칙이다.
+ * 비우면 이미지 없음으로 저장하고, 쓰면 500자 이하의 https:// 주소나 /로 시작하는 사이트 안 경로만 받는다.
+ */
+export function imageUrlError(v: string): string | null {
+  const s = v.trim();
+  if (!s) return null;
+  if (s.length > 500) return "이미지 주소는 500자 이하로 입력해 주세요.";
+  if (/[\s\\]/.test(s)) return "이미지 주소에 공백이나 역슬래시를 넣을 수 없어요.";
+  if (s.startsWith("/") && !s.startsWith("//")) return null;
+  // 서버처럼 호스트가 있어야 하고, 사용자 정보(user@)는 받지 않는다
+  const host = /^https:\/\//i.test(s) ? s.slice(8).split(/[/?#]/)[0] : "";
+  if (host && !host.includes("@")) return null;
+  return "https://로 시작하는 주소나 /로 시작하는 경로를 입력해 주세요.";
+}
+/** 요청에 넣을 이미지 주소. 비어 있으면 null */
+export const imageUrlBody = (v: string) => v.trim() || null;

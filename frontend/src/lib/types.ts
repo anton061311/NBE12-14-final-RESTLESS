@@ -78,6 +78,8 @@ export type ConcertDetail = {
   bookingOpensAt: string | null;
   /** 가장 늦은 예매 마감 */
   bookingClosesAt: string | null;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 export type ConcertPage = {
   content: ConcertDetail[];
@@ -182,6 +184,8 @@ export type OrganizerConcert = {
   pricingConfigured: boolean;
   /** 공연 단위 예매 오픈. 모든 회차가 이 값을 쓴다 */
   bookingOpensAt: string | null;
+  /** 대표 이미지 주소. 없으면 null */
+  imageUrl?: string | null;
 };
 export type OrganizerConcertPage = { content: OrganizerConcert[]; page: number; size: number; totalElements: number; totalPages: number };
 export type OrganizerLayout = { layoutId: number; name: string; status: string; sections: { sectionLabel: string; sellableSeats: number }[] };
@@ -249,6 +253,8 @@ export type AuctionSummary = {
   startingPriceAmount: number;
   startsAt: string;
   endsAt: string;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 export type AuctionPage = {
   items: AuctionSummary[];
@@ -274,6 +280,8 @@ export type AuctionDetail = {
   extensionDurationSeconds: number;
   revision: number;
   serverTime: string;
+  /** 대표 이미지 주소. 없으면 칩을 그린다 */
+  imageUrl?: string | null;
 };
 export type AuctionSnapshot = {
   auctionId: number;
@@ -331,6 +339,8 @@ export type FanMeetingDetail = {
   winnerLimit: number;
   reserveLimit: number;
   feeAmount: number;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 /** GET /api/fan-meetings 목록 항목. 상세와 달리 예비 인원이 없다 */
 export type FanMeetingSummary = Omit<FanMeetingDetail, "reserveLimit">;

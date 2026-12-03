@@ -38,6 +38,7 @@ public class AuctionFixtures {
         jdbc.update("DELETE FROM credit_wallets");
         jdbc.update("DELETE FROM auction_results");
         jdbc.update("DELETE FROM auction_bids");
+        jdbc.update("DELETE FROM auction_images");
         jdbc.update("DELETE FROM auctions");
     }
 

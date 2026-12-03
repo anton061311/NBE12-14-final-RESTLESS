@@ -2,6 +2,7 @@
 
 import LineArt from "@/components/LineArt";
 import Link from "next/link";
+import Poster from "@/components/Poster";
 import { useEffect, useRef, useState } from "react";
 import Odometer from "@/components/casino/Odometer";
 import LoadError from "@/components/LoadError";
@@ -49,6 +50,11 @@ export default function ConcertView({ id }: { id: number }) {
         <div className="fq-cd-top-scene">
           <StageScene seed={id} intensity={0.4} />
         </div>
+        {c?.imageUrl ? (
+          <div className="fq-cd-top-poster">
+            <Poster seed={c.concertId} word={name?.head ?? ""} imageUrl={c.imageUrl} ratio="4 / 5" />
+          </div>
+        ) : null}
         <div className="fq-cd-top-copy">
           <div className="fq-row">
             <span className={`fq-chip${chip?.tone ?? ""}`}>{chip?.label ?? "…"}</span>

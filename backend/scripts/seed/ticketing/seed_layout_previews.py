@@ -85,6 +85,7 @@ for capacity in (500, 1000, 5000, 10000):
     legacy_address = "서울특별시 송파구 올림픽로 424" if capacity == 500 else address
     layout_name = {500: "스탠딩 홀 500석", 1000: "그랜드 홀 1000석", 5000: "아레나 전면 무대 5000석", 10000: "돔 중앙 무대 10000석"}[capacity]
     concert_title = {500: "윤슬 라이브: 우리들의 밤", 1000: "소란한 계절 콘서트", 5000: "루미너스 투어: 빛의 파도", 10000: "오로라 월드투어: 인 더 라운드"}[capacity]
+    poster = {500: "/posters/concert-yunseul.svg", 1000: "/posters/concert-soran.svg", 5000: "/posters/concert-luminous.svg", 10000: "/posters/concert-aurora.svg"}[capacity]
     description = {500: "가까운 무대에서 만나는 밴드 윤슬의 라이브 공연입니다.", 1000: "계절의 이야기를 노래와 함께 전하는 라이브 콘서트입니다.", 5000: "빛과 음악으로 채우는 루미너스의 아레나 투어입니다.", 10000: "관객과 함께 원형 무대를 채우는 오로라의 투어 공연입니다."}[capacity]
     radial_parts = {5000: 2, 10000: 3}.get(capacity, 1)
     section_zones = {500: ["1", "2"], 1000: [str(i) for i in range(1, 11)], 5000: [str(i) for i in range(1, 14)], 10000: [str(i) for i in range(1, 26)]}[capacity]
@@ -155,6 +156,13 @@ for capacity in (500, 1000, 5000, 10000):
         f"SELECT @venue,@seller,@concert_title,'SCHEDULED',UTC_TIMESTAMP(6),{sql_string(description)},CURDATE(),DATE_ADD(CURDATE(),INTERVAL 14 DAY),120,TRUE,UTC_TIMESTAMP(6),@layout,{booking_open},TRUE "
         "FROM DUAL WHERE @concert IS NULL;",
         "SET @concert = COALESCE(@concert,LAST_INSERT_ID());",
+        # 임시 포스터. 이미지 칸이 없는 예전 스키마에서는 건너뛰고, 주최자가 이미 넣은 이미지는 덮지 않는다
+        "SET @image_sql = IF(EXISTS (SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema=DATABASE() AND table_name='concerts' AND column_name='image_url'), "
+        f"{sql_string(f'UPDATE concerts SET image_url={sql_string(poster)} WHERE id=@concert AND image_url IS NULL')}, 'DO 0');",
+        "PREPARE preview_image_stmt FROM @image_sql;",
+        "EXECUTE preview_image_stmt;",
+        "DEALLOCATE PREPARE preview_image_stmt;",
         price_insert_sql,
         "PREPARE preview_price_stmt FROM @price_insert_sql;",
         "EXECUTE preview_price_stmt;",

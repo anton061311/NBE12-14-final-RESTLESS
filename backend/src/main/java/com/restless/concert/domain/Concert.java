@@ -72,6 +72,10 @@ public class Concert {
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
 
+    /** 대표 이미지 URL. NULL이면 화면이 기본 포스터를 보여 준다. 형식은 api 요청에서 검증한다. */
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -140,6 +144,11 @@ public class Concert {
 
     private void requireDraft() {
         if (everPublished) throw new IllegalStateException("공개된 공연의 공통 설정은 변경할 수 없습니다.");
+    }
+
+    /** 공개 여부와 무관하게 바꿀 수 있다. null이면 이미지를 지운다. */
+    public void changeImageUrl(String imageUrl) {
+        this.imageUrl = imageUrl;
     }
 
     public void changeDetails(String title, String description, LocalDate start, LocalDate end, Integer duration) {

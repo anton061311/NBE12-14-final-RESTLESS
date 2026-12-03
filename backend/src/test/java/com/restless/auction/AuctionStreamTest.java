@@ -241,7 +241,7 @@ class AuctionStreamTest {
 
         Instant startsAt = Instant.now().plusSeconds(3600);
         sellerAuctionService.update(seller, auctionId, new Auction.Terms("경매", "물품", "설명", 70_000, 1_000,
-                startsAt, startsAt.plusSeconds(3600), 60));
+                startsAt, startsAt.plusSeconds(3600), 60), null);
         streams.flush();
         Event updated = next(queue);
         assertThat(updated.id()).isEqualTo(String.valueOf(revision(auctionId)));

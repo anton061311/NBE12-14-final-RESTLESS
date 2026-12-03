@@ -33,6 +33,7 @@ class AuctionSchemaConstraintTest {
         jdbc.update("DELETE FROM credit_wallets");
         jdbc.update("DELETE FROM auction_results");
         jdbc.update("DELETE FROM auction_bids");
+        jdbc.update("DELETE FROM auction_images");
         jdbc.update("DELETE FROM auctions");
         jdbc.update("DELETE FROM users WHERE email LIKE 'auction-schema-%'");
         sellerId = user("auction-schema-seller@example.com", "ORGANIZER");

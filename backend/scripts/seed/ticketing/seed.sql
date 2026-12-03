@@ -54,8 +54,9 @@ JOIN sample_ticketing_seats sample ON sample.section_code = section.code
 WHERE seat.venue_id = @sample_venue_id
   AND NOT EXISTS (SELECT 1 FROM layout_seats old WHERE old.layout_id = @sample_layout_id AND old.venue_seat_id = seat.id);
 
-INSERT INTO concerts (venue_id, seller_id, title, description, status, created_at)
-VALUES (@sample_venue_id, @sample_seller_id, '별빛 아래 라이브', '작은 무대에서 만나는 따뜻한 음악의 밤입니다.', 'SCHEDULED', @sample_now);
+INSERT INTO concerts (venue_id, seller_id, title, description, image_url, status, created_at)
+VALUES (@sample_venue_id, @sample_seller_id, '별빛 아래 라이브', '작은 무대에서 만나는 따뜻한 음악의 밤입니다.',
+        '/posters/concert-starlight.svg', 'SCHEDULED', @sample_now);
 SET @sample_concert_id = LAST_INSERT_ID();
 
 INSERT INTO performances (concert_id, venue_id, layout_id, starts_at, booking_opens_at,

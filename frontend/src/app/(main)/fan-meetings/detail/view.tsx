@@ -137,7 +137,7 @@ export default function FanMeetingView({ id }: { id: number }) {
       </Link>
       <div className="fq-detail-grid">
         <div className="fq-detail-art">
-          {f ? <Poster seed={f.eventId + 4} word={firstWord(f.title)} kicker="FAN MEETING" /> : <div className="fq-skel" style={{ aspectRatio: "4/5" }} />}
+          {f ? <Poster seed={f.eventId + 4} word={firstWord(f.title)} kicker="FAN MEETING" imageUrl={f.imageUrl} /> : <div className="fq-skel" style={{ aspectRatio: "4/5" }} />}
         </div>
         <div className="fq-detail-info">
           <div className="fq-row">

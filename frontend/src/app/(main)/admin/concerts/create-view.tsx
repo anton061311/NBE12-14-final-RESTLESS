@@ -6,7 +6,7 @@ import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
 import { useLoad } from "@/lib/hooks";
 import type { OrganizerConcert, OrganizerVenue, TicketSeatInfo } from "@/lib/types";
-import { firstFieldError, iso, toLocal } from "../form-utils";
+import { firstFieldError, imageUrlBody, imageUrlError, iso, toLocal } from "../form-utils";
 import { SlotPicker } from "../slot-picker";
 import { isRadialLayout, mapBounds, radialLayoutCenter, sectionLabelPosition, sectionOutline } from "../../performances/seat-map";
 
@@ -21,7 +21,7 @@ export function CreateConcert({ onCreated, children }: { onCreated: (id: number)
   const toast = useToast();
   const { data: venues, loading: venuesLoading, error: venuesError } = useLoad(() => api<OrganizerVenue[]>("/api/organizer/venues"));
   const selectableVenues = venues?.filter((venue) => venue.layouts.some((layout) => layout.status !== "ARCHIVED"));
-  const [f, setF] = useState({ venueId: 0, layoutId: 0, title: "", description: "", periodStartDate: day(14), periodEndDate: day(15), durationMinutes: 120, bookingOpensAt: tomorrowEvening() });
+  const [f, setF] = useState({ venueId: 0, layoutId: 0, title: "", description: "", periodStartDate: day(14), periodEndDate: day(15), durationMinutes: 120, bookingOpensAt: tomorrowEvening(), imageUrl: "" });
   const selectedVenue = venues?.find((venue) => venue.venueId === f.venueId) ?? null;
   const availableLayouts = selectedVenue?.layouts.filter((layout) => layout.status !== "ARCHIVED") ?? [];
   useEffect(() => {
@@ -33,6 +33,8 @@ export function CreateConcert({ onCreated, children }: { onCreated: (id: number)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.title.trim()) return setError("공연 제목을 입력해 주세요.");
+    const img = imageUrlError(f.imageUrl);
+    if (img) return setError(img);
     if (!f.venueId || !f.layoutId) return setError("공연장과 좌석 배치를 선택해 주세요.");
     if ((f.periodStartDate === "") !== (f.periodEndDate === "")) return setError("공연 기간은 시작일과 종료일을 함께 정해 주세요.");
     if (f.periodStartDate && f.periodStartDate > f.periodEndDate) return setError("공연 종료일은 시작일과 같거나 뒤여야 해요.");
@@ -50,6 +52,7 @@ export function CreateConcert({ onCreated, children }: { onCreated: (id: number)
           periodEndDate: f.periodEndDate || null,
           durationMinutes: f.durationMinutes || null,
           bookingOpensAt: f.bookingOpensAt ? iso(f.bookingOpensAt) : null,
+          imageUrl: imageUrlBody(f.imageUrl),
         },
       });
       toast(`공연 #${r.concertId}을 만들었어요`, "ok");
@@ -71,6 +74,11 @@ export function CreateConcert({ onCreated, children }: { onCreated: (id: number)
       <div className="fq-field">
         <label htmlFor="c-title">공연 제목</label>
         <input id="c-title" className="fq-input" maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="NOVA 월드투어 서울" />
+      </div>
+      <div className="fq-field">
+        <label htmlFor="c-img">포스터 이미지 주소 (선택)</label>
+        <p className="fq-hint">https:// 주소나 /posters/a.jpg 같은 사이트 경로. 비우면 그래픽 포스터가 나와요</p>
+        <input id="c-img" className="fq-input" maxLength={500} value={f.imageUrl} onChange={(e) => setF({ ...f, imageUrl: e.target.value })} placeholder="https://" />
       </div>
       <div className="fq-field">
         <label htmlFor="c-desc">소개</label>

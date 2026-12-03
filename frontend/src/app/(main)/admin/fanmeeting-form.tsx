@@ -6,7 +6,7 @@ import { ApiError, api } from "@/lib/api";
 import { burstFrom } from "@/lib/confetti";
 import { won } from "@/lib/format";
 import type { FanMeetingDetail } from "@/lib/types";
-import { fmt, iso, local, nextSlot, toLocal } from "./form-utils";
+import { fmt, imageUrlBody, imageUrlError, iso, local, nextSlot, toLocal } from "./form-utils";
 import { SlotPicker } from "./slot-picker";
 
 export type FmForm = {
@@ -18,6 +18,8 @@ export type FmForm = {
   reserveLimit: number;
   feeAmount: number;
   guerrilla: boolean;
+  /** 대표 이미지 주소. 비우면 그래픽 포스터가 나온다 */
+  imageUrl: string;
 };
 type FmErrors = Partial<Record<keyof FmForm, string>>;
 
@@ -34,12 +36,15 @@ export const validFm = (): FmForm => ({
   reserveLimit: 100,
   feeAmount: 50000,
   guerrilla: false,
+  imageUrl: "",
 });
 
 /** 백엔드와 같은 규칙으로 미리 검사해 필드 바로 아래에 알려 준다 */
 function validateFm(f: FmForm): FmErrors {
   const e: FmErrors = {};
   if (!f.title.trim()) e.title = "팬미팅 제목을 입력해 주세요.";
+  const img = imageUrlError(f.imageUrl);
+  if (img) e.imageUrl = img;
   if (!Number.isInteger(f.winnerLimit) || f.winnerLimit < 1) e.winnerLimit = "당첨 인원은 1명 이상이어야 해요.";
   if (!Number.isInteger(f.reserveLimit) || f.reserveLimit < 0) e.reserveLimit = "예비 인원은 0명 이상이어야 해요.";
   if (!Number.isFinite(f.feeAmount) || f.feeAmount < 0) e.feeAmount = "참가비는 0원 이상이어야 해요.";
@@ -64,6 +69,7 @@ const FM_FIELD: Record<string, keyof FmForm> = {
   winnerLimit: "winnerLimit",
   reserveLimit: "reserveLimit",
   feeAmount: "feeAmount",
+  imageUrl: "imageUrl",
 };
 
 /**
@@ -123,6 +129,8 @@ export function FanMeetingForm({ eventId, initial, onSaved, onCreated }: { event
         feeAmount: f.feeAmount,
         opensAtPublic: !f.guerrilla,
         promotionClosesAt: null,
+        // 수정은 전체 설정을 덮어쓰므로 기존 이미지도 항상 다시 보낸다
+        imageUrl: imageUrlBody(f.imageUrl),
       };
       if (editing) {
         const r = await api<FanMeetingDetail>(`/api/organizer/fan-meetings/${eventId}`, { method: "PUT", body });
@@ -186,6 +194,12 @@ export function FanMeetingForm({ eventId, initial, onSaved, onCreated }: { event
         <label htmlFor="f-title">행사명</label>
         <input {...field("title")} className="fq-input" maxLength={200} value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="NOVA 데뷔 3주년 팬미팅" />
         {err("title")}
+      </div>
+      <div className="fq-field">
+        <label htmlFor="f-imageUrl">포스터 이미지 주소 (선택)</label>
+        <p className="fq-hint">https:// 주소나 /posters/a.jpg 같은 사이트 경로. 비우면 그래픽 포스터가 나와요</p>
+        <input {...field("imageUrl")} className="fq-input" maxLength={500} value={f.imageUrl} onChange={(e) => set("imageUrl", e.target.value)} placeholder="https://" />
+        {err("imageUrl")}
       </div>
       <div className="fq-form-2">
         <div className="fq-field">

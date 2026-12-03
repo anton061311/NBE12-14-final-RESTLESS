@@ -54,6 +54,7 @@ class CreditWalletServiceTest {
         jdbc.update("DELETE FROM credit_wallets");
         jdbc.update("DELETE FROM auction_results");
         jdbc.update("DELETE FROM auction_bids");
+        jdbc.update("DELETE FROM auction_images");
         jdbc.update("DELETE FROM auctions");
         jdbc.update("DELETE FROM users WHERE email LIKE 'credit-test-%'");
         sellerId = user("seller");

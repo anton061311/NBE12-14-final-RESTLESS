@@ -75,7 +75,7 @@ class SellerAuctionLockOrderTest {
                 newStartsAt, newStartsAt.plusSeconds(3600), 60);
 
         Throwable failure = runWhileStartPassesDuringLockWait(
-                () -> sellerAuctionService.update(seller, auctionId, terms));
+                () -> sellerAuctionService.update(seller, auctionId, terms, null));
 
         assertThat(failure).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) failure).getErrorCode()).isEqualTo(ErrorCode.AUCTION_ALREADY_STARTED);

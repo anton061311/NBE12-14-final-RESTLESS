@@ -212,6 +212,12 @@
   border: 1px solid rgba(233, 194, 122, 0.2);
   pointer-events: none;
 }
+/* 출품 사진이 있으면 칩 대신 사진을 세운다 */
+.fq-au-stage-photo {
+  width: min(300px, 100%);
+  border-radius: 20px;
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.8);
+}
 .fq-au-stage.is-closed {
   filter: saturate(0.4);
 }

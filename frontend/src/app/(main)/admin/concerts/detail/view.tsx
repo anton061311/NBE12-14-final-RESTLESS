@@ -12,7 +12,7 @@ import { dateTime, won } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import type { OrganizerConcert, OrganizerLayout, OrganizerVenue, PerformanceInfo, PerformanceSetup, SectionPrice } from "@/lib/types";
 import AdminGate from "../../admin-gate";
-import { firstFieldError, iso, isoToLocal, toLocal } from "../../form-utils";
+import { firstFieldError, imageUrlBody, imageUrlError, iso, isoToLocal, toLocal } from "../../form-utils";
 import { SlotPicker } from "../../slot-picker";
 import { PRICING_STATUS, concertStage } from "../status";
 import { LayoutPreview, sectionColorFor } from "../create-view";
@@ -142,12 +142,15 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
     periodStartDate: c.periodStartDate ?? "",
     periodEndDate: c.periodEndDate ?? "",
     durationMinutes: c.durationMinutes ?? 0,
+    imageUrl: c.imageUrl ?? "",
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.title.trim()) return setError("공연 제목을 입력해 주세요.");
+    const img = imageUrlError(f.imageUrl);
+    if (img) return setError(img);
     if ((f.periodStartDate === "") !== (f.periodEndDate === "")) return setError("공연 기간은 시작일과 종료일을 함께 정해 주세요.");
     if (f.periodStartDate && f.periodStartDate > f.periodEndDate) return setError("공연 종료일은 시작일과 같거나 뒤여야 해요.");
     setError(null);
@@ -161,6 +164,8 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
           periodStartDate: f.periodStartDate || null,
           periodEndDate: f.periodEndDate || null,
           durationMinutes: f.durationMinutes || null,
+          // 수정은 전체 정보를 덮어쓰므로 기존 이미지도 항상 다시 보낸다
+          imageUrl: imageUrlBody(f.imageUrl),
         },
       });
       onSaved(r);
@@ -177,6 +182,11 @@ function DetailsForm({ c, onSaved }: { c: OrganizerConcert; onSaved: (c: Organiz
       <div className="fq-field">
         <label htmlFor="cd-title">공연 제목</label>
         <input id="cd-title" className="fq-input" maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+      </div>
+      <div className="fq-field">
+        <label htmlFor="cd-img">포스터 이미지 주소 (선택)</label>
+        <p className="fq-hint">https:// 주소나 /posters/a.jpg 같은 사이트 경로. 비우면 그래픽 포스터가 나와요</p>
+        <input id="cd-img" className="fq-input" maxLength={500} value={f.imageUrl} onChange={(e) => setF({ ...f, imageUrl: e.target.value })} placeholder="https://" />
       </div>
       <div className="fq-field">
         <label htmlFor="cd-desc">소개</label>

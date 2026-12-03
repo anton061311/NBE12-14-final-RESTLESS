@@ -88,7 +88,7 @@ flowchart LR
 | `credit_transactions` | 크레딧 변동 내역 |
 | `credit_charges` | 충전 주문과 환불 상태 |
 | `credit_withdrawals` | 모의 출금 |
-| `auction_images` | 1차에서 쓰지 않음 |
+| `auction_images` | 대표 이미지 URL. 지금은 경매당 `display_order = 0` 행 하나만 쓴다. 여러 장은 나중에 (#796) |
 
 컬럼은 [통합 ERD](../../architecture/erd.md)와 `V20261111_1030`, `V20261111_1040` 마이그레이션에 있고, 제약·인덱스 보강은 `V20261112_1045`에 있다 ([invariants.md](invariants.md) 마지막 절).
 

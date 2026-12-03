@@ -32,7 +32,7 @@
 
 ## 행사 생성 `POST /api/organizer/fan-meetings`
 
-요청(시각은 ISO-8601 UTC, 예 `2026-11-20T12:00:00Z`). `promotionClosesAt`만 선택이고 나머지는 필수다.
+요청(시각은 ISO-8601 UTC, 예 `2026-11-20T12:00:00Z`). `promotionClosesAt`과 `imageUrl`만 선택이고 나머지는 필수다.
 
 ```json
 {
@@ -44,12 +44,14 @@
   "feeAmount": 50000,
   "meetingAt": "2026-11-23T09:00:00Z",
   "promotionClosesAt": null,
-  "opensAtPublic": true
+  "opensAtPublic": true,
+  "imageUrl": "https://cdn.example.com/fan-meetings/1.jpg"
 }
 ```
 
 - 201 `{"eventId": 1}`
 - 필수 값 누락·형식 오류: 400 `INVALID_REQUEST`
+- `imageUrl`: 대표 이미지 URL. 업로드 없이 URL 문자열만 저장한다. 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 생략, null, 빈 문자열은 이미지 없음(null)이고 화면이 기본 포스터를 보여 준다.
 - 생성 규칙 위반([policy.md 3절](../../domains/fanmeeting/policy.md)): 400 `INVALID_FAN_MEETING_SETTINGS`, `message`에 어긴 규칙
 
 ## 행사 상세 `GET /api/fan-meetings/{eventId}`
@@ -58,11 +60,12 @@
 {
   "eventId": 1, "title": "연말 팬미팅", "status": "SCHEDULED",
   "entryOpensAt": null, "entryClosesAt": null,
-  "meetingAt": "2026-11-23T09:00:00Z", "winnerLimit": 300, "reserveLimit": 100, "feeAmount": 50000
+  "meetingAt": "2026-11-23T09:00:00Z", "winnerLimit": 300, "reserveLimit": 100, "feeAmount": 50000,
+  "imageUrl": null
 }
 ```
 
-필드는 항상 있고, 공개하지 않는 시각은 null이다.
+필드는 항상 있고, 공개하지 않는 시각은 null이다. `imageUrl`은 대표 이미지 URL이고 없으면 null이다.
 
 | 필드 | 공개 조건 |
 |---|---|
@@ -152,10 +155,12 @@
   "orderCounts": {"PENDING_PAYMENT": 10, "PAYMENT_REVIEW": 2, "PAID": 275, "EXPIRED": 18, "CANCELLED": 5, "REFUND_PENDING": 1, "REFUNDED": 1},
   "maxPromotedReserveRank": 20,
   "reviews": [{"orderId": 55, "reviewStartedAt": "2026-11-20T12:30:00Z", "elapsedMinutes": 42}],
-  "refundPending": [{"orderId": 71}]
+  "refundPending": [{"orderId": 71}],
+  "imageUrl": "https://cdn.example.com/fan-meetings/1.jpg"
 }
 ```
 
+- `imageUrl`: 대표 이미지 URL. 없으면 null.
 - `applicationCount`: 취소하지 않은 응모(`APPLIED`) 수.
 - `occupied`: 확정 + 결제 대기 인원. 정원(`winnerLimit`)을 넘지 않는다(INV-FM-07). 보류 중인 자리도 결제 대기에 들어 있다.
 - `selectionCounts`, `orderCounts`: 0명인 상태도 모두 담는다.
@@ -215,17 +220,17 @@
 GET /api/fan-meetings?status=SCHEDULED&page=0&size=20. 단일 status이며 생략하면 SCHEDULED·OPEN만 표시한다. 지난 행사는 status로 조회한다. CANCELLED는 필터를 지정해도 목록에서 제외하며 빈 목록을 반환한다.
 page >= 0, 1 <= size <= 100이며 기본 0·20이다. 잘못된 파라미터는 400 INVALID_REQUEST다. 정렬은 event_id DESC다.
 ```json
-{"items":[{"eventId":1,"title":"팬미팅","status":"SCHEDULED","entryOpensAt":null,"entryClosesAt":null,"meetingAt":"2026-11-25T03:00:00Z","winnerLimit":300,"feeAmount":50000}],"page":0,"size":20,"totalElements":1,"totalPages":1}
+{"items":[{"eventId":1,"title":"팬미팅","status":"SCHEDULED","entryOpensAt":null,"entryClosesAt":null,"meetingAt":"2026-11-25T03:00:00Z","winnerLimit":300,"feeAmount":50000,"imageUrl":null}],"page":0,"size":20,"totalElements":1,"totalPages":1}
 ```
-목록과 상세는 시각 공개 판정을 공유한다. 게릴라 행사의 SCHEDULED·CANCELLED는 entryOpensAt=null, entryClosesAt은 OPEN에서만 공개한다.
+항목의 `imageUrl`은 상세와 같은 대표 이미지 URL이고 없으면 null이다. 목록과 상세는 시각 공개 판정을 공유한다. 게릴라 행사의 SCHEDULED, CANCELLED는 entryOpensAt=null, entryClosesAt은 OPEN에서만 공개한다.
 
 ## 오픈 전 수정·취소
 
 PUT /api/organizer/fan-meetings/{eventId}는 생성 요청과 같은 모든 필드를 받는다.
 ```json
-{"title":"변경된 팬미팅","entryOpensAt":"2026-11-20T03:00:00Z","firstNoticeScheduledAt":"2026-11-19T03:00:00Z","winnerLimit":300,"reserveLimit":100,"feeAmount":50000,"meetingAt":"2026-11-25T03:00:00Z","promotionClosesAt":null,"opensAtPublic":true}
+{"title":"변경된 팬미팅","entryOpensAt":"2026-11-20T03:00:00Z","firstNoticeScheduledAt":"2026-11-19T03:00:00Z","winnerLimit":300,"reserveLimit":100,"feeAmount":50000,"meetingAt":"2026-11-25T03:00:00Z","promotionClosesAt":null,"opensAtPublic":true,"imageUrl":"/posters/fan-meeting.jpg"}
 ```
-성공은 200이며 상세 응답과 같은 필드(eventId, title, status, entryOpensAt, entryClosesAt, meetingAt, winnerLimit, reserveLimit, feeAmount)를 반환한다. organizer_id·status는 보존한다.
+성공은 200이며 상세 응답과 같은 필드(eventId, title, status, entryOpensAt, entryClosesAt, meetingAt, winnerLimit, reserveLimit, feeAmount, imageUrl)를 반환한다. organizer_id와 status는 보존한다. 전체 교체라서 `imageUrl`을 생략하거나 null, 빈 문자열로 보내면 이미지를 지운다. 화면은 기존 값을 다시 보낸다. 이미지도 다른 항목처럼 오픈 전에만 바꿀 수 있다.
 
 POST /api/organizer/fan-meetings/{eventId}/cancel은 본문 없이 호출하고 성공은 빈 본문 200이다. 이미 CANCELLED인 경우도 같은 응답이다.
 최초 수정·취소는 SCHEDULED이고 기존 entry_opens_at보다 이전에만 가능하다. 정확히 같은 시각부터 거절한다.

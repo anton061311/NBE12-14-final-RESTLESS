@@ -99,7 +99,7 @@ public class ConcertQueryService {
         return new ConcertDetail(concert.getId(), concert.getVenueId(), concert.getTitle(), concert.getStatus(),
                 concert.getCreatedAt(), venue.getName(), venue.getAddress(), concert.getDescription(),
                 concert.getPeriodStartDate(), concert.getPeriodEndDate(), concert.getDurationMinutes(),
-                saleStatus(active, now), opensAt, closesAt);
+                saleStatus(active, now), opensAt, closesAt, concert.getImageUrl());
     }
 
     /** 예매 기간 안의 회차가 하나라도 있으면 ON_SALE, 아직 열리지 않은 회차만 남았으면 UPCOMING, 그 밖은 ENDED. */

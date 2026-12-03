@@ -49,6 +49,7 @@ class AuctionApiTest {
         jdbc.update("DELETE FROM credit_holds");
         jdbc.update("DELETE FROM auction_results");
         jdbc.update("DELETE FROM auction_bids");
+        jdbc.update("DELETE FROM auction_images");
         jdbc.update("DELETE FROM auctions");
         organizer = token("ORGANIZER", "주최자");
         otherOrganizer = token("ORGANIZER", "다른주최자");

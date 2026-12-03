@@ -41,11 +41,11 @@ public class FanMeetingController {
 
     public record FanMeetingSummary(Long eventId, String title,
             FanMeetingStatus status, Instant entryOpensAt,
-            Instant entryClosesAt, Instant meetingAt, int winnerLimit, long feeAmount) {
+            Instant entryClosesAt, Instant meetingAt, int winnerLimit, long feeAmount, String imageUrl) {
         static FanMeetingSummary from(FanMeetingEvent event) {
             return new FanMeetingSummary(event.getId(), event.getTitle(), event.getStatus(),
                     event.publicEntryOpensAt(), event.publicEntryClosesAt(), event.getMeetingAt(),
-                    event.getWinnerLimit(), event.getFeeAmount());
+                    event.getWinnerLimit(), event.getFeeAmount(), event.getImageUrl());
         }
     }
 
