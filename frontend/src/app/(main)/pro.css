@@ -194,7 +194,7 @@
 }
 .u040 .fq-orbit-stage,
 .u040 .fq-stick-stage,
-.u040 .fq-dl-stage,
+.u040 .fq-rail-stage,
 .u040 .fq-dl-curtain-stage,
 .u040 .fq-show-stage,
 .u040 .fq-cd-hero-stage,
@@ -403,12 +403,12 @@
   transform: perspective(900px) rotateX(calc(var(--ry) * -5deg)) rotateY(calc(var(--rx) * 6deg)) translateY(-4px);
   transition-duration: 0.12s, 0.35s;
 }
-.u040 .fq-dl-card .fq-dl-art {
+.u040 .fq-rail-card .fq-rail-art {
   --rx: 0;
   --ry: 0;
 }
-.u040 .fq-dl-card:hover .fq-dl-art,
-.u040 .fq-dl-card:focus-visible .fq-dl-art {
+.u040 .fq-rail-card:hover .fq-rail-art,
+.u040 .fq-rail-card:focus-visible .fq-rail-art {
   transform: perspective(900px) rotateX(calc(var(--ry) * -6deg)) rotateY(calc(var(--rx) * 8deg)) translateY(-6px);
   transition-duration: 0.12s;
 }
@@ -583,7 +583,7 @@
     .u040 .fq-spec h2,
     .u040 .fq-spec dl > div,
     .u040 .fq-cd-perfs h2,
-    .u040 .fq-dl-archive h2,
+    .u040 .fq-rail-archive h2,
     .u040 .fq-au-row,
     .u040 .fq-foot-top,
     .u040 .fq-foot-word {

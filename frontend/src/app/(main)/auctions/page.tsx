@@ -4,17 +4,17 @@ import LineArt from "@/components/LineArt";
 import Link from "next/link";
 import DomainBox from "@/components/finale/DomainBox";
 import { useState } from "react";
-import { CardSkeletons } from "@/components/Cards";
+import { CardSkeletons, firstWord } from "@/components/Cards";
+import { Rail, RailArchive, type RailItem } from "@/components/rail/Rail";
 import AuctionShow from "@/components/casino/AuctionShow";
 import { IntroGate } from "@/lib/intro";
 import Chip from "@/components/casino/Chip";
-import Odometer from "@/components/casino/Odometer";
 import LoadError from "@/components/LoadError";
 import PastToggle from "@/components/PastToggle";
 import Tabs from "@/components/Tabs";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { countdown, dateTime, msLeft, won } from "@/lib/format";
+import { countdown, dateOnly, dateTime, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import { bidBadge } from "@/lib/orders";
 import { nextBoundary, useRefreshAt } from "@/lib/schedule";
@@ -41,11 +41,13 @@ export default function AuctionsPage() {
   );
   const prices = { data: Object.fromEntries((liveDetails.data ?? []).map((d) => [d.auctionId, d.highestBid?.amount ?? d.startingPriceAmount])) as Record<number, number> };
   const mine = useLoad(() => (profile ? api<MyBidPage>("/api/me/bids?size=100").then((r) => r.items) : Promise.resolve([])), [profile?.memberId]);
-  // 끝난 경매는 체크했을 때만 같은 최신순 자리에 어둡게 섞여 보인다
-  const sorted = (data ?? []).filter((a) => showPast || a.status !== "CLOSED");
+  // 끝난 경매는 진열대에 올리지 않고, 체크했을 때만 아래 지난 경매에 모은다
+  const open = (data ?? []).filter((a) => a.status !== "CLOSED");
+  const past = (data ?? []).filter((a) => a.status === "CLOSED");
   const match = (x: F, a: AuctionSummary) => x === "ALL" || a.status === x;
-  const shown = sorted.filter((a) => match(f, a));
-  const count = (x: F) => (data ? sorted.filter((a) => match(x, a)).length : undefined);
+  const shown = open.filter((a) => match(f, a));
+  const count = (x: F) => (data ? open.filter((a) => match(x, a)).length : undefined);
+  const item = (a: AuctionSummary) => railItem(a, now, prices.data[a.auctionId]);
 
   return (
     <div className="fq-au">
@@ -64,14 +66,16 @@ export default function AuctionsPage() {
             ...(profile ? [{ value: "MINE" as const, label: "내 입찰", count: mine.data?.length ?? 0 }] : []),
           ]}
         />
-        {f === "MINE" ? null : <PastToggle checked={showPast} onChange={setShowPast} count={data?.filter((a) => a.status === "CLOSED").length} />}
+        {f === "MINE" ? null : <PastToggle checked={showPast} onChange={setShowPast} count={data ? past.length : undefined} />}
       </div>
 
-      <div className="fq-section" style={{ marginTop: 22 }}>
-        {error ? (
+      {error ? (
+        <div className="fq-section">
           <LoadError error={error} />
-        ) : f === "MINE" ? (
-          mine.data ? (
+        </div>
+      ) : f === "MINE" ? (
+        <div className="fq-section" style={{ marginTop: 22 }}>
+          {mine.data ? (
             mine.data.length ? (
               <ul className="fq-au-rows">
                 {mine.data.map((bid, i) => (
@@ -98,51 +102,49 @@ export default function AuctionsPage() {
             )
           ) : (
             <CardSkeletons />
-          )
-        ) : data ? (
-          <ul className="fq-au-rows">
-            {shown.map((a, i) => (
-              <li key={a.auctionId}>
-                <Row a={a} lot={String(sorted.indexOf(a) + 1).padStart(2, "0")} now={now} price={prices.data?.[a.auctionId]} delay={i * 70} />
-              </li>
-            ))}
-            {shown.length === 0 ? (
-              <li className="fq-card is-pad fq-empty">
-                <LineArt kind="chip" />
-                <p>해당하는 경매가 없어요.</p>
-              </li>
-            ) : null}
-          </ul>
-        ) : (
-          <CardSkeletons />
-        )}
-      </div>
+          )}
+        </div>
+      ) : !data ? (
+        <div className="fq-skel" style={{ height: 520, marginTop: 22 }} />
+      ) : shown.length === 0 ? (
+        <div className="fq-card is-pad fq-empty" style={{ marginTop: 22 }}>
+          <LineArt kind="chip" />
+          <p>해당하는 경매가 없어요.</p>
+        </div>
+      ) : (
+        <Rail key={f} items={shown.map(item)} label="경매 목록" skipTo="#auction-after" />
+      )}
+      <div id="auction-after" />
+      {f !== "MINE" && showPast && past.length ? <RailArchive title="지난 경매" items={past.map(item)} /> : null}
       <DomainBox domain="auction" />
     </div>
   );
 }
 
-/** lot은 지금 보이는 전체 목록에서의 순번이다. 탭을 바꿔도 같은 경매는 같은 번호를 유지한다 */
-function Row({ a, lot, now, price, delay }: { a: AuctionSummary; lot: string; now: number; price?: number; delay: number }) {
+/** 경매 하나를 진열대 카드로 바꾼다. price는 진행 중인 경매의 현재가다 */
+function railItem(a: AuctionSummary, now: number, price?: number): RailItem {
   const urgent = a.status === "OPEN" && msLeft(a.endsAt, now) < 15 * 60_000;
-  return (
-    <Link className={`fq-au-row is-${a.status.toLowerCase()}${a.status === "CLOSED" ? " fq-past" : ""}${urgent ? " is-urgent" : ""}`} href={`/auctions/detail?id=${a.auctionId}`} style={{ animationDelay: `${delay}ms` }}>
-      <span className="fq-au-lot">{lot}</span>
-      <Chip seed={a.auctionId} top="LOT" big={lot} size={64} still />
-      <div className="fq-au-main">
-        {a.status === "OPEN" ? <span className="fq-chip is-live">LIVE</span> : a.status === "SCHEDULED" ? <span className="fq-chip">예정</span> : <span className="fq-chip is-mute">종료</span>}
-        <h3>{a.title}</h3>
-        <small>{a.itemName}</small>
-      </div>
-      <div className="fq-au-price">
-        <small>{a.status === "OPEN" ? "현재가" : "시작가"}</small>
-        {a.status === "OPEN" && price !== undefined ? <Odometer value={price} className="fq-num" /> : <b className="fq-num">{won(a.startingPriceAmount)}</b>}
-      </div>
-      <div className="fq-au-time">
-        <small>{a.status === "OPEN" ? "마감까지" : a.status === "SCHEDULED" ? "시작까지" : "종료"}</small>
-        <b className="fq-num">{a.status === "OPEN" ? countdown(a.endsAt, now) : a.status === "SCHEDULED" ? countdown(a.startsAt, now) : dateTime(a.endsAt)}</b>
-      </div>
-      <span className="fq-au-go" aria-hidden="true">→</span>
-    </Link>
-  );
+  return {
+    key: a.auctionId,
+    href: `/auctions/detail?id=${a.auctionId}`,
+    seed: a.auctionId + 3,
+    word: firstWord(a.itemName),
+    kicker: `LOT ${String(a.auctionId).padStart(2, "0")}`,
+    imageUrl: a.imageUrl,
+    tone: a.status === "OPEN" ? "live" : a.status === "CLOSED" ? "ended" : undefined,
+    chips: a.status === "OPEN" ? <span className={`fq-chip is-live${urgent ? " is-urgent" : ""}`}>LIVE</span> : a.status === "SCHEDULED" ? <span className="fq-chip">예정</span> : <span className="fq-chip is-mute">종료</span>,
+    title: a.title,
+    meta:
+      a.status === "OPEN" ? (
+        <>
+          마감까지 <b className="fq-num">{countdown(a.endsAt, now)}</b> <small>현재가 {won(price ?? a.startingPriceAmount)}</small>
+        </>
+      ) : a.status === "SCHEDULED" ? (
+        <>
+          <b className="fq-num">{countdown(a.startsAt, now)}</b> 뒤 시작 <small>시작가 {won(a.startingPriceAmount)}</small>
+        </>
+      ) : (
+        <>{dateOnly(a.endsAt)} 종료</>
+      ),
+  };
 }

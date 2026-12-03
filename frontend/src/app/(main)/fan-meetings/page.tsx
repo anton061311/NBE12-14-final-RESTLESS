@@ -2,21 +2,57 @@
 
 import LineArt from "@/components/LineArt";
 import { useState } from "react";
-import { CardSkeletons, FanMeetingCard } from "@/components/Cards";
+import { FM_STATUS, firstWord } from "@/components/Cards";
+import { Rail, RailArchive, type RailItem } from "@/components/rail/Rail";
 import DomainBox from "@/components/finale/DomainBox";
 import LoadError from "@/components/LoadError";
 import PastToggle from "@/components/PastToggle";
 import Tabs from "@/components/Tabs";
 import { api } from "@/lib/api";
+import { countdown, dateTime, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import { nextBoundary, useRefreshAt } from "@/lib/schedule";
-import type { FanMeetingPage, FanMeetingStatus } from "@/lib/types";
+import type { FanMeetingPage, FanMeetingStatus, FanMeetingSummary } from "@/lib/types";
 import LotteryShow from "@/components/lottery/LotteryShow";
 import { IntroGate } from "@/lib/intro";
 
 type F = "ALL" | "OPEN" | "SCHEDULED";
 /** 응모가 끝난 상태. 목록에서는 지난 팬미팅으로 다룬다 */
 const ENDED: FanMeetingStatus[] = ["CLOSED", "DRAWING", "PAYMENT_IN_PROGRESS", "RECRUITMENT_COMPLETED"];
+
+/** 팬미팅 하나를 진열대 카드로 바꾼다 */
+function railItem(m: FanMeetingSummary, now: number): RailItem {
+  const s = FM_STATUS[m.status] ?? { label: m.status, tone: "" };
+  const prize = `당첨 ${m.winnerLimit}명, ${m.feeAmount ? won(m.feeAmount) : "무료"}`;
+  return {
+    key: m.eventId,
+    href: `/fan-meetings/detail?id=${m.eventId}`,
+    seed: m.eventId + 4,
+    word: firstWord(m.title),
+    kicker: "FAN MEETING",
+    imageUrl: m.imageUrl,
+    tone: m.status === "OPEN" ? "live" : ENDED.includes(m.status) ? "ended" : undefined,
+    chips: (
+      <>
+        <span className={`fq-chip ${s.tone}`}>{s.label}</span>
+        {m.status === "SCHEDULED" && m.entryOpensAt === null ? <span className="fq-chip is-warn">게릴라, 곧 공개</span> : null}
+      </>
+    ),
+    title: m.title,
+    meta:
+      m.status === "OPEN" && m.entryClosesAt ? (
+        <>
+          응모 마감까지 <b className="fq-num">{countdown(m.entryClosesAt, now)}</b> <small>{prize}</small>
+        </>
+      ) : m.status === "SCHEDULED" && m.entryOpensAt ? (
+        <>
+          <b className="fq-num">{countdown(m.entryOpensAt, now)}</b> 뒤 응모 시작 <small>{dateTime(m.entryOpensAt)}</small>
+        </>
+      ) : (
+        <>{prize}</>
+      ),
+  };
+}
 
 export default function FanMeetingsPage() {
   const [f, setF] = useState<F>("ALL");
@@ -25,13 +61,14 @@ export default function FanMeetingsPage() {
   const load = () => api<FanMeetingPage>("/api/fan-meetings?size=100").then((r) => r.items.filter((m) => m.status !== "CANCELLED"));
   const { data, error, setData } = useLoad(load);
   // 응모 시작이나 마감 시각이 지나면 서버가 바꾼 상태를 다시 읽는다. 게릴라 오픈은 시각을 모르니 제외된다
-  const now = useNow(5_000);
+  const now = useNow();
   useRefreshAt(nextBoundary((data ?? []).map((m) => (m.status === "SCHEDULED" ? m.entryOpensAt : m.status === "OPEN" ? m.entryClosesAt : null)), now), () => load().then(setData));
   const all = data ?? [];
   const isPast = (s: FanMeetingStatus) => ENDED.includes(s);
-  // 지난 팬미팅은 전체 탭에서만, 체크했을 때 같은 최신순 자리에 어둡게 섞여 보인다
-  const match = (x: F, s: FanMeetingStatus) => (isPast(s) ? showPast && x === "ALL" : x === "ALL" || s === x);
+  // 응모가 끝난 팬미팅은 진열대에 올리지 않고, 체크했을 때만 아래 지난 팬미팅에 모은다
+  const match = (x: F, s: FanMeetingStatus) => !isPast(s) && (x === "ALL" || s === x);
   const list = all.filter((m) => match(f, m.status));
+  const past = all.filter((m) => isPast(m.status));
   const count = (x: F) => (data ? all.filter((m) => match(x, m.status)).length : undefined);
   return (
     <>
@@ -49,19 +86,24 @@ export default function FanMeetingsPage() {
             { value: "SCHEDULED", label: "응모 예정", count: count("SCHEDULED") },
           ]}
         />
-        <PastToggle checked={showPast} onChange={setShowPast} count={data ? all.filter((m) => isPast(m.status)).length : undefined} />
+        <PastToggle checked={showPast} onChange={setShowPast} count={data ? past.length : undefined} />
       </div>
-      <div className="fq-section" style={{ marginTop: 22 }}>
-        {error ? (
+      {error ? (
+        <div className="fq-section">
           <LoadError error={error} />
-        ) : !data ? (
-          <CardSkeletons />
-        ) : list.length === 0 ? (
-          <div className="fq-card is-pad fq-empty"><LineArt kind="card" /><p>해당하는 팬미팅이 없어요.</p></div>
-        ) : (
-          <div className="fq-grid">{list.map((m) => <FanMeetingCard key={m.eventId} f={m} past={isPast(m.status)} />)}</div>
-        )}
-      </div>
+        </div>
+      ) : !data ? (
+        <div className="fq-skel" style={{ height: 520, marginTop: 22 }} />
+      ) : list.length === 0 ? (
+        <div className="fq-card is-pad fq-empty" style={{ marginTop: 22 }}>
+          <LineArt kind="card" />
+          <p>해당하는 팬미팅이 없어요.</p>
+        </div>
+      ) : (
+        <Rail key={f} items={list.map((m) => railItem(m, now))} label="팬미팅 목록" skipTo="#fm-after" />
+      )}
+      <div id="fm-after" />
+      {showPast && past.length ? <RailArchive title="지난 팬미팅" items={past.map((m) => railItem(m, now))} /> : null}
       <DomainBox domain="fanmeeting" />
     </>
   );

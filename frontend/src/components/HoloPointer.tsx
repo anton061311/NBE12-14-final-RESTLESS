@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-const TILT = ".fq-ccard, .fq-dl-art, .fq-dl-archive-card";
+const TILT = ".fq-ccard, .fq-rail-art, .fq-rail-archive-card";
 
 /**
  * 포스터의 홀로그램 박과 카드 기울기에 쓸 마우스 위치를 넣어 준다.

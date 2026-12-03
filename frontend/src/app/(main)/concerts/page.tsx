@@ -3,11 +3,13 @@
 import DomainBox from "@/components/finale/DomainBox";
 import LineArt from "@/components/LineArt";
 import { useState } from "react";
-import { CardSkeletons, ConcertCard } from "@/components/Cards";
+import { CONCERT_SALE } from "@/components/Cards";
+import { Rail, RailArchive, type RailItem } from "@/components/rail/Rail";
 import PastToggle from "@/components/PastToggle";
 import Tabs from "@/components/Tabs";
 import LoadError from "@/components/LoadError";
 import { api } from "@/lib/api";
+import { countdown, dateOnly, dateTime } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
 import { concertSale, nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { ConcertDetail, ConcertPage, PerformanceInfo } from "@/lib/types";
@@ -22,6 +24,36 @@ function splitTitle(title: string) {
 }
 
 type F = "ALL" | "ON_SALE" | "UPCOMING";
+
+/** 공연 하나를 진열대 카드로 바꾼다 */
+function railItem(c: ConcertDetail, now: number): RailItem {
+  const s = concertSale(c, now);
+  return {
+    key: c.concertId,
+    href: `/concerts/detail?id=${c.concertId}`,
+    seed: c.concertId,
+    word: splitTitle(c.title).head,
+    kicker: CONCERT_SALE[s].kicker,
+    imageUrl: c.imageUrl,
+    tone: s === "ON_SALE" ? "live" : s === "ENDED" ? "ended" : undefined,
+    chips: <span className={`fq-chip${s === "ON_SALE" ? " is-live" : CONCERT_SALE[s].tone}`}>{CONCERT_SALE[s].label}</span>,
+    title: c.title,
+    meta:
+      s === "ON_SALE" && c.bookingClosesAt ? (
+        <>
+          예매 마감까지 <b className="fq-num">{countdown(c.bookingClosesAt, now)}</b>
+        </>
+      ) : s === "UPCOMING" && c.bookingOpensAt ? (
+        <>
+          <b className="fq-num">{countdown(c.bookingOpensAt, now)}</b> 뒤 예매 오픈 <small>{dateTime(c.bookingOpensAt)}</small>
+        </>
+      ) : s === "ENDED" ? (
+        <>{c.bookingClosesAt ? `${dateOnly(c.bookingClosesAt)} 예매 종료` : "예매 종료"}</>
+      ) : (
+        <>예매 일정 준비 중</>
+      ),
+  };
+}
 
 export default function ConcertsPage() {
   const [f, setF] = useState<F>("ALL");
@@ -42,9 +74,9 @@ export default function ConcertsPage() {
   const starList = [...(perfs.data ?? [])].sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt));
   const starName = star ? splitTitle(star.title) : null;
   const match = (x: F, c: ConcertDetail) => x === "ALL" || sale(c) === x;
-  // 지난 공연은 전체 탭에서만, 체크했을 때 같은 최신순 자리에 어둡게 섞여 보인다
-  const list = (data ?? []).filter((c) => (isPast(c) ? showPast && f === "ALL" : match(f, c)));
-  const count = (x: F) => (data ? live.filter((c) => match(x, c)).length + (x === "ALL" && showPast ? past.length : 0) : undefined);
+  // 예매가 끝난 공연은 진열대에 올리지 않고, 체크했을 때만 아래 지난 공연에 모은다
+  const list = live.filter((c) => match(f, c));
+  const count = (x: F) => (data ? live.filter((c) => match(x, c)).length : undefined);
   return (
     <>
       <IntroGate><ConcertShow seed={star?.concertId ?? 1} name={starName} onSale={!!star && sale(star) === "ON_SALE"} list={starList} skipTo="#concert-list" /></IntroGate>
@@ -63,17 +95,22 @@ export default function ConcertsPage() {
         />
         <PastToggle checked={showPast} onChange={setShowPast} count={data ? past.length : undefined} />
       </div>
-      <div className="fq-section" style={{ marginTop: 22 }}>
-        {error ? (
+      {error ? (
+        <div className="fq-section">
           <LoadError error={error} />
-        ) : !data ? (
-          <CardSkeletons />
-        ) : list.length === 0 ? (
-          <div className="fq-card is-pad fq-empty"><LineArt kind="card" /><p>해당하는 공연이 없어요.</p></div>
-        ) : (
-          <div className="fq-grid">{list.map((c) => <ConcertCard key={c.concertId} c={c} past={isPast(c)} />)}</div>
-        )}
-      </div>
+        </div>
+      ) : !data ? (
+        <div className="fq-skel" style={{ height: 520, marginTop: 22 }} />
+      ) : list.length === 0 ? (
+        <div className="fq-card is-pad fq-empty" style={{ marginTop: 22 }}>
+          <LineArt kind="card" />
+          <p>해당하는 공연이 없어요.</p>
+        </div>
+      ) : (
+        <Rail key={f} items={list.map((c) => railItem(c, now))} label="공연 목록" skipTo="#concert-after" />
+      )}
+      <div id="concert-after" />
+      {showPast && past.length ? <RailArchive title="지난 공연" items={past.map((c) => railItem(c, now))} /> : null}
       <DomainBox domain="concert" />
     </>
   );
