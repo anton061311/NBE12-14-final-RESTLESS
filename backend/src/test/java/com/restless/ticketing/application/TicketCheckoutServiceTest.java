@@ -1872,10 +1872,11 @@ class TicketCheckoutServiceTest {
                     .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ORGANIZER"));
             Instant now = databaseNow();
             Instant starts = now.plusSeconds(86400 * 3);
+            Instant bookingOpensAt = Instant.ofEpochSecond(((now.getEpochSecond() + 3600 + 1799) / 1800) * 1800);
             String date = starts.atZone(java.time.ZoneId.of("Asia/Seoul")).toLocalDate().toString();
             String concert = "{\"venueId\":" + fixture.venueId() + ",\"layoutId\":" + layoutId
                     + ",\"title\":\"Pricing\",\"periodStartDate\":\"" + date + "\",\"periodEndDate\":\"" + date
-                    + "\",\"durationMinutes\":120,\"bookingOpensAt\":\"" + now.plusSeconds(3600) + "\"}";
+                    + "\",\"durationMinutes\":120,\"bookingOpensAt\":\"" + bookingOpensAt + "\"}";
             mockMvc.perform(post("/api/organizer/concerts").with(organizer).contentType("application/json").content(concert))
                     .andExpect(status().isCreated());
             Long concertId = jdbc.queryForObject("SELECT MAX(id) FROM concerts WHERE venue_id=?", Long.class, fixture.venueId());

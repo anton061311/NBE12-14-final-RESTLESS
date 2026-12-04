@@ -71,6 +71,84 @@ class OrganizerConcertApiTest {
         entityManager.clear();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CREATE_CREATE", "UPDATE_UPDATE", "CREATE_UPDATE"})
+    void openingTimeIsExclusiveAcrossConcurrentOrganizers(String mode) throws Exception {
+        Long layout = layoutFor(venueId);
+        Long firstId = concertWithPeriod(null, null, layout, false);
+        Long secondId = concertWithPeriod(null, null, layout, false);
+        jdbc.update("UPDATE concerts SET seller_id=? WHERE id=?", otherId, secondId);
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        String target = "2037-01-01T00:00:00Z";
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> first = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return openingRequest(mode.startsWith("CREATE"), ownerId, firstId, layout, target);
+            };
+            java.util.concurrent.Callable<Integer> second = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return openingRequest(mode.endsWith("CREATE"), otherId, secondId, layout, target);
+            };
+            var a = pool.submit(first); var b = pool.submit(second);
+            var statuses = java.util.List.of(a.get(20, java.util.concurrent.TimeUnit.SECONDS), b.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(statuses.stream().filter(x -> x == 200 || x == 201).count()).isEqualTo(1);
+            assertThat(statuses).contains(400);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE booking_opens_at=? AND deleted_at IS NULL", Integer.class,
+                    java.sql.Timestamp.from(Instant.parse(target)))).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            jdbc.update("DELETE FROM concerts WHERE seller_id IN (?,?)", ownerId, otherId);
+        }
+    }
+
+    @Test
+    void openingTimeValidationPreservesLegacyData() throws Exception {
+        Long layout = layoutFor(venueId);
+        Long id = concertWithPeriod(null, null, layout, false);
+        Long duplicate = concertWithPeriod(null, null, layout, false);
+        // Legacy duplicate times remain usable for an unchanged replay.
+        assertThat(openingRequest(false, ownerId, id, layout, OPENS)).isEqualTo(200);
+        assertThat(openingRequest(true, otherId, id, layout, OPENS)).isEqualTo(400);
+        for (String time : new String[]{"2037-01-01T00:01:00Z", "2037-01-01T00:30:01Z", "2037-01-01T00:30:00.001Z"}) {
+            assertThat(openingRequest(true, ownerId, id, layout, time)).isEqualTo(400);
+            assertThat(openingRequest(false, ownerId, id, layout, time)).isEqualTo(400);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE id IN (?,?) AND booking_opens_at=?", Integer.class,
+                id, duplicate, java.sql.Timestamp.from(Instant.parse(OPENS)))).isEqualTo(2);
+    }
+
+    @Test
+    void cancelledConcertOpeningCanBeReusedForCreateAndChange() throws Exception {
+        Long layout = layoutFor(venueId);
+        Long cancelled = concertWithPeriod(null, null, layout, false);
+        Long changing = concertWithPeriod(null, null, layout, false);
+        String reused = "2037-02-01T00:00:00Z";
+        jdbc.update("UPDATE concerts SET status='CANCELLED', booking_opens_at=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.parse(reused)), cancelled);
+        assertThat(openingRequest(false, ownerId, changing, layout, reused)).isEqualTo(200);
+        entityManager.flush();
+        assertThat(openingRequest(true, otherId, changing, layout, reused)).isEqualTo(400);
+        jdbc.update("UPDATE concerts SET booking_opens_at=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.parse("2037-02-01T01:00:00Z")), changing);
+        assertThat(openingRequest(true, otherId, changing, layout, reused)).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE booking_opens_at=? AND status='CANCELLED'", Integer.class,
+                java.sql.Timestamp.from(Instant.parse(reused)))).isEqualTo(1);
+    }
+
+    private int openingRequest(boolean create, Long actorId, Long id, Long layout, String time) throws Exception {
+        if (create) return mockMvc.perform(post("/api/organizer/concerts").with(actor(actorId, "ORGANIZER"))
+                .contentType("application/json").content("{\"venueId\":" + venueId + ",\"layoutId\":" + layout
+                        + ",\"title\":\"오픈 경합\",\"bookingOpensAt\":\"" + time + "\"}"))
+                .andReturn().getResponse().getStatus();
+        return mockMvc.perform(put("/api/organizer/concerts/{id}/booking-opens-at", id).with(actor(actorId, "ORGANIZER"))
+                .contentType("application/json").content("{\"bookingOpensAt\":\"" + time + "\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
     private Long member(String role) {
         Member member = Member.register(UUID.randomUUID() + "@example.com", "hash", "member", Instant.now());
         entityManager.persist(member);

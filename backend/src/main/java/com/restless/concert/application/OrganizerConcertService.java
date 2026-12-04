@@ -39,6 +39,7 @@ import org.springframework.transaction.annotation.Isolation;
 @RequiredArgsConstructor
 public class OrganizerConcertService {
     private final ConcertRepository concerts;
+    private final ConcertBookingOpenGuard bookingOpenGuard;
     private final VenueRepository venues;
     private final MemberService members;
     private final Clock clock;
@@ -221,7 +222,7 @@ public class OrganizerConcertService {
         return toInfo(concert, venue);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrganizerConcertInfo create(Long actorId, Long venueId, Long layoutId, String title, String description,
                                       LocalDate periodStartDate, LocalDate periodEndDate, Integer durationMinutes,
                                       Instant bookingOpensAt, String imageUrl) {
@@ -238,6 +239,8 @@ public class OrganizerConcertService {
         Venue venue = venues.findById(venueId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연장을 찾을 수 없습니다."));
         layouts.findById(layoutId).filter(layout -> layout.getVenueId().equals(venueId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연장의 배치를 찾을 수 없습니다."));
+        bookingOpenGuard.lock();
+        bookingOpenGuard.validate(bookingOpensAt, null);
         Concert concert = concerts.save(Concert.createDraft(venueId, actorId, title, "SCHEDULED", clock.instant(),
                 description, periodStartDate, periodEndDate, durationMinutes, layoutId, bookingOpensAt));
         concert.changeImageUrl(ImageUrlValidator.normalize(imageUrl));
@@ -306,10 +309,12 @@ public class OrganizerConcertService {
     public OrganizerConcertInfo changeBookingOpensAt(Long actorId, Long concertId, Instant opensAt) {
         MemberRole role = requireOrganizer(actorId);
         if (concertId == null || concertId <= 0 || opensAt == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        bookingOpenGuard.lock();
         Concert concert = concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Venue venue = venues.findById(concert.getVenueId()).orElseThrow(() -> new IllegalStateException("공연장이 없습니다."));
         if (opensAt.equals(concert.getBookingOpensAt())) return toInfo(concert, venue);
+        bookingOpenGuard.validate(opensAt, concertId);
         var items = performances.findAllLockedByConcertId(concertId);
         var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         if (concert.isEverPublished() && (concert.getBookingOpensAt() == null
