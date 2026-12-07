@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.drop.acceptance.DropStock;
 import com.restless.TestcontainersConfiguration;
 import com.restless.drop.application.DropPaymentTestClockConfig.MutableClock;
@@ -67,7 +68,7 @@ class DropPaymentLifecycleIntegrationTest {
         var timestamp = Timestamp.from(now);
         jdbc.update("INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at) VALUES (?, 'hash', 'd3', 'USER', 'ACTIVE', ?, ?)", email, timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-        drop = admin.create(new CreateDropRequest("상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);
@@ -374,7 +375,7 @@ class DropPaymentLifecycleIntegrationTest {
     @Test
     void 취소_알림_수신자_조회는_CONFIRMED만_다루고_드롭을_구분한다() {
         jdbc.update("UPDATE drop_reservations SET status = 'CONFIRMED' WHERE id = ?", reservation);
-        Long secondDrop = admin.create(new CreateDropRequest("다른 드롭", "설명", "url", now.minusSeconds(60),
+        Long secondDrop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("다른 드롭", "설명", "url", now.minusSeconds(60),
                 now.plusSeconds(3600), List.of(new CreateDropRequest.Variant("OTHER", "M", 39000L, 1)))).dropId();
         admin.publish(secondDrop);
         Long secondVariant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, secondDrop);

@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.TestcontainersConfiguration;
 import com.restless.drop.acceptance.DropStock;
 import com.restless.drop.application.dto.CreateDropRequest;
@@ -52,7 +53,7 @@ class DropInventoryBucketSettlementIntegrationTest {
         clock.now = now;
         var timestamp = Timestamp.from(now);
         user = newUser();
-        drop = admin.create(new CreateDropRequest("상품", "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 8)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);

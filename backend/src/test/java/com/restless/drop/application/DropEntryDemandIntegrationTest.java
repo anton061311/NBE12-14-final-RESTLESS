@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -73,7 +74,7 @@ class DropEntryDemandIntegrationTest {
     private void createDrop(int stock) {
         Long owner = newUser();
         var now = Timestamp.from(opens);
-        drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, stock)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);

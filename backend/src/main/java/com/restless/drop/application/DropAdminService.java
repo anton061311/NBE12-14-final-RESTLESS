@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -38,9 +39,10 @@ public class DropAdminService {
     private final DropInventorySettings inventorySettings;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final DropOpenTimeGuard openTimeGuard;
 
     /** 관리자 등록. 주최자가 없는 드롭이 되고 관리자만 관리한다. 권한은 {@code /api/admin/**} 경로가 막는다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Admin create(CreateDropRequest request) {
         validate(request);
         return register(request, null);
@@ -50,7 +52,7 @@ public class DropAdminService {
      * 주최자 등록 (#429). 드롭은 공연과 연결하지 않는다 (#740). 주최자가 등록하면 본인이 드롭 주최자가 된다.
      * 관리자가 등록하면 관리자 API처럼 주최자가 없는 드롭이 되고 관리자만 관리한다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Admin createAsOrganizer(Long actorId, CreateDropRequest request) {
         Long organizerId = isAdmin(actorId) ? null : actorId;
         validate(request);
@@ -75,6 +77,8 @@ public class DropAdminService {
         if (!request.opensAt().isBefore(request.closesAt()) || !request.closesAt().isAfter(now)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
+        // 관리자와 주최자 모두 00분이나 30분만 받는다. 중복 검사가 1초 차이로 빠져나가지 않게 한다 (#807).
+        DropOpenTimeGuard.requireHalfHour(request.opensAt());
         var codes = new HashSet<String>();
         for (var sku : request.variants()) {
             if (!codes.add(sku.skuCode())) {
@@ -84,6 +88,8 @@ public class DropAdminService {
     }
 
     private Admin register(CreateDropRequest request, Long organizerId) {
+        // 취소되지 않은 드롭과 같은 오픈 시각이면 거절한다. 잠금은 커밋까지 유지한다 (#807).
+        openTimeGuard.lockAndRequireFree(request.opensAt());
         var now = clock.instant();
         Drop drop = drops.save(Drop.draft(organizerId, request.title(), request.description(),
                 request.imageUrl(), request.opensAt(), request.closesAt(), now));

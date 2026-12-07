@@ -1,5 +1,6 @@
 package com.restless.drop.acceptance;
 
+import com.restless.drop.DropOpenSlots;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,8 @@ class DropCatalogAcceptanceTest extends DropAcceptanceSupport {
     @Test
     @DisplayName("운영자가 등록하면 DRAFT이고, SKU 재고는 구매 가능 = 전체, 점유 0, 판매 0으로 시작한다")
     void adminRegistersDropWithFreshInventory() {
-        Response r = post("/api/admin/drops", admin, dropJson(now().plus(Duration.ofDays(1)), now().plus(Duration.ofDays(2)),
+        Instant open = DropOpenSlots.next();
+        Response r = post("/api/admin/drops", admin, dropJson(open, open.plus(Duration.ofDays(1)),
                 List.of(new Sku("HOODIE-M", "M", 39000, 100), new Sku("HOODIE-L", "L", 41000, 50))));
 
         assertThat(r.status()).as(r.body()).isEqualTo(201);
@@ -36,7 +38,8 @@ class DropCatalogAcceptanceTest extends DropAcceptanceSupport {
     @Test
     @DisplayName("일반 회원은 등록할 수 없고(403), 로그인하지 않으면 401이다")
     void onlyAdminCanRegister() {
-        String body = dropJson(now(), now().plus(Duration.ofHours(1)), List.of(new Sku("A", "FREE", 1000, 1)));
+        Instant open = DropOpenSlots.next();
+        String body = dropJson(open, open.plus(Duration.ofHours(1)), List.of(new Sku("A", "FREE", 1000, 1)));
         assertThat(post("/api/admin/drops", newUser(), body).status()).isEqualTo(403);
         assertThat(post("/api/admin/drops", null, body).status()).isEqualTo(401);
     }
@@ -44,7 +47,7 @@ class DropCatalogAcceptanceTest extends DropAcceptanceSupport {
     @Test
     @DisplayName("잘못된 등록 값은 400이다: 기간 역전, SKU 없음, SKU 코드 중복, 음수 가격, 재고 0")
     void rejectsInvalidRegistration() {
-        Instant open = now().plus(Duration.ofDays(1));
+        Instant open = DropOpenSlots.next();
         Instant close = open.plus(Duration.ofHours(2));
         assertThat(post("/api/admin/drops", admin, dropJson(close, open, List.of(new Sku("A", "M", 1000, 1)))).status()).isEqualTo(400);
         assertThat(post("/api/admin/drops", admin, dropJson(open, close, List.of())).status()).isEqualTo(400);
@@ -57,7 +60,8 @@ class DropCatalogAcceptanceTest extends DropAcceptanceSupport {
     @Test
     @DisplayName("드롭은 공연과 연결하지 않는다. 예전 화면이 보내는 concertId는 무시하고 등록한다")
     void registersWithoutConcertAndIgnoresLegacyConcertId() {
-        String body = dropJson(now(), now().plus(Duration.ofHours(1)), List.of(new Sku("A", "M", 1000, 1)))
+        Instant open = DropOpenSlots.next();
+        String body = dropJson(open, open.plus(Duration.ofHours(1)), List.of(new Sku("A", "M", 1000, 1)))
                 .replaceFirst("\\{", "{\"concertId\":999999999,");
         Response created = post("/api/admin/drops", admin, body);
         assertThat(created.status()).as(created.body()).isEqualTo(201);

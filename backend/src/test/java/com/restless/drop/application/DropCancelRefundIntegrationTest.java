@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -67,17 +68,20 @@ class DropCancelRefundIntegrationTest {
         organizer = member("ORGANIZER");
         buyer = member("USER");
         Instant now = Instant.now();
+        Instant slot = DropOpenSlots.next();
         String json = """
                 {"title":"삭제 드롭","description":"설명","imageUrl":"https://example.com/a.png",
                  "opensAt":"%s","closesAt":"%s",
                  "variants":[{"skuCode":"M","optionName":"M","priceAmount":39000,"totalQuantity":5}]}"""
-                // The organizer open time must be on the hour between 08 and 22 KST (#438). Yesterday 08:00 is already on sale.
-                .formatted(LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
-                        now.plus(Duration.ofHours(2)));
+                // Registration takes only a free half-hour opening time (#438, #807), so register at a free slot,
+                // then move the sale to yesterday 08:00 KST so it is already on sale.
+                .formatted(slot, slot.plus(Duration.ofHours(1)));
         String created = mvc.perform(as(post("/api/organizer/drops"), organizer, "ORGANIZER")
                         .contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         dropId = JsonPath.<Number>read(created, "$.dropId").longValue();
+        DropOpenSlots.movePeriod(jdbc, dropId, LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
+                now.plus(Duration.ofHours(2)));
         mvc.perform(as(post("/api/organizer/drops/" + dropId + "/publish"), organizer, "ORGANIZER"))
                 .andExpect(status().isOk());
         variantId = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, dropId);

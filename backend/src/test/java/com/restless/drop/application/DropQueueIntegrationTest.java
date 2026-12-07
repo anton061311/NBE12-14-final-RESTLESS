@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.TestcontainersConfiguration;
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
@@ -74,7 +75,7 @@ class DropQueueIntegrationTest {
                 VALUES (?, 'hash', 'd2', 'USER', 'ACTIVE', ?, ?)
                 """, email, now, now);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-        drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);
@@ -469,7 +470,7 @@ class DropQueueIntegrationTest {
         var missingBefore = meters.counter("drop.queue.gate.missing").count();
         queue.enter(drop, user, variant);
         job.runOnce(); // Give this user a grant before holding the gate.
-        var second = admin.create(new CreateDropRequest(
+        var second = DropOpenSlots.create(admin, jdbc, new CreateDropRequest(
                 "other", "description", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("B", "L", 100L, 1)))).dropId();
         admin.publish(second);
@@ -624,7 +625,7 @@ class DropQueueIntegrationTest {
         enterAs(admitted);
         jdbc.update("UPDATE drop_queue_entries SET status='ADMITTED', admitted_at=?, admitted_until=? WHERE drop_id=? AND user_id=?",
                 Timestamp.from(clock.now), Timestamp.from(clock.now.plusSeconds(300)), drop, admitted); // not WAITING: excluded
-        var other = admin.create(new CreateDropRequest(
+        var other = DropOpenSlots.create(admin, jdbc, new CreateDropRequest(
                 "other", "description", "url", opens, opens.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("B", "L", 100L, 1)))).dropId();
         admin.publish(other);

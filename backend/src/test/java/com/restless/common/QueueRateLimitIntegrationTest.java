@@ -1,5 +1,6 @@
 package com.restless.common;
 
+import com.restless.drop.DropOpenSlots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,7 +63,7 @@ class QueueRateLimitIntegrationTest {
                 VALUES (?, 'hash', 'ratelimit', 'USER', 'ACTIVE', ?, ?)
                 """, email, timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email=?", Long.class, email);
-        drop = admin.create(new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 1000L, 3)))).dropId();
         admin.publish(drop);
         Long variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id=?", Long.class, drop);

@@ -1,5 +1,6 @@
 package com.restless.drop.api;
 
+import com.restless.drop.DropOpenSlots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,7 +63,7 @@ class DropQueueBusyIntegrationTest {
                 VALUES (?, 'hash', 'busy', 'USER', 'ACTIVE', ?, ?)
                 """, unique + "@busy.test", timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email=?", Long.class, unique + "@busy.test");
-        drop = admin.create(new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 1000L, 3)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id=?", Long.class, drop);

@@ -1,5 +1,6 @@
 package com.restless.drop.acceptance;
 
+import com.restless.drop.DropOpenSlots;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -21,12 +22,14 @@ class DropRegistrationRulesAcceptanceTest extends DropAcceptanceSupport {
     @DisplayName("이미 끝난 판매 기간은 400이다. 시작 시각이 지났어도 끝나는 시각이 앞으로면 등록된다")
     void rejectsEndedSalePeriod() {
         Instant now = now();
-        Response ended = post("/api/admin/drops", admin, dropJson(now.minus(Duration.ofHours(2)), now.minus(Duration.ofMinutes(1)),
+        // 오픈 시각은 00분이나 30분이어야 한다 (#807). 지금 직전의 30분 경계에서 30분 더 앞이다.
+        Instant pastHalfHour = Instant.ofEpochSecond(Math.floorDiv(now.getEpochSecond(), 1800) * 1800).minus(Duration.ofMinutes(30));
+        Response ended = post("/api/admin/drops", admin, dropJson(pastHalfHour.minus(Duration.ofHours(2)), now.minus(Duration.ofMinutes(1)),
                 List.of(new Sku("ENDED", "M", 1000, 1))));
         assertThat(ended.status()).as(ended.body()).isEqualTo(400);
         assertThat(ended.code()).isEqualTo("INVALID_REQUEST");
 
-        Response startedAlready = post("/api/admin/drops", admin, dropJson(now.minus(Duration.ofMinutes(5)), now.plus(Duration.ofHours(1)),
+        Response startedAlready = post("/api/admin/drops", admin, dropJson(pastHalfHour, now.plus(Duration.ofHours(1)),
                 List.of(new Sku("STARTED", "M", 1000, 1))));
         assertThat(startedAlready.status()).as(startedAlready.body()).isEqualTo(201);
     }
@@ -34,7 +37,7 @@ class DropRegistrationRulesAcceptanceTest extends DropAcceptanceSupport {
     @Test
     @DisplayName("가격이 0원인 SKU는 400이다 (결제 준비가 0원 주문을 거절하므로 등록에서 막는다). 1원은 등록된다")
     void rejectsFreeSku() {
-        Instant open = now().plus(Duration.ofDays(1));
+        Instant open = DropOpenSlots.next();
         Instant close = open.plus(Duration.ofHours(2));
         Response free = post("/api/admin/drops", admin, dropJson(open, close, List.of(new Sku("FREE", "M", 0, 1))));
         assertThat(free.status()).as(free.body()).isEqualTo(400);

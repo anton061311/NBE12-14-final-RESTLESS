@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.TestcontainersConfiguration;
 import com.restless.drop.application.dto.CreateDropRequest;
 import java.sql.Timestamp;
@@ -108,7 +109,7 @@ class DropQueueAdmissionRateIntegrationTest {
         var title = UUID.randomUUID().toString();
         var skuRequests = IntStream.range(0, skus)
                 .mapToObj(i -> new CreateDropRequest.Variant("SKU" + i, "M" + i, 39000L, stockPerSku)).toList();
-        var drop = admin.create(new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
+        var drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", opens, opens.plusSeconds(3600),
                 skuRequests)).dropId();
         admin.publish(drop);
         variants = jdbc.queryForList("SELECT id FROM drop_variants WHERE drop_id = ? ORDER BY id", Long.class, drop);

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.restless.TestcontainersConfiguration;
+import com.restless.drop.DropOpenSlots;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -126,7 +127,7 @@ class OrganizerDropApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("주최자 오픈 시각은 08시부터 22시까지 00분, 30분만 된다. 관리자 등록은 제한하지 않는다 (#438, #706)")
+    @DisplayName("주최자 오픈 시각은 08시부터 22시까지 00분, 30분만 된다. 관리자 등록은 시간대 제한 없이 00분, 30분만 된다 (#438, #706, #807)")
     void organizerOpenHourRule() throws Exception {
         LocalDate tomorrow = LocalDate.now(KST).plusDays(1);
         for (LocalTime ok : new LocalTime[] {LocalTime.of(8, 0), LocalTime.of(10, 30), LocalTime.of(22, 0)}) {
@@ -141,8 +142,53 @@ class OrganizerDropApiIntegrationTest {
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         }
         mvc.perform(as(post("/api/admin/drops"), admin, "ADMIN").contentType(MediaType.APPLICATION_JSON)
-                        .content(dropJson(tomorrow.atTime(3, 15).atZone(KST).toInstant())))
+                        .content(dropJson(tomorrow.atTime(3, 0).atZone(KST).toInstant())))
                 .andExpect(status().isCreated());
+        for (LocalTime bad : new LocalTime[] {LocalTime.of(3, 15), LocalTime.of(3, 30, 1)}) {
+            mvc.perform(as(post("/api/admin/drops"), admin, "ADMIN").contentType(MediaType.APPLICATION_JSON)
+                            .content(dropJson(tomorrow.atTime(bad).atZone(KST).toInstant())))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+        mvc.perform(as(post("/api/admin/drops"), admin, "ADMIN").contentType(MediaType.APPLICATION_JSON)
+                        .content(dropJson(tomorrow.atTime(3, 30).atZone(KST).toInstant().plusNanos(1000))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("취소되지 않은 드롭이 쓰는 오픈 시각은 주최자, 관리자, 관리자 API 모두 다시 쓸 수 없다. 게시 전 드롭도 시각을 차지한다 (#807)")
+    void openTimeBelongsToOneDrop() throws Exception {
+        Instant opens = DropOpenSlots.next();
+        Long first = createdDrop(organizerA, opens);
+        assertThat(statusOf(first)).isEqualTo("DRAFT");
+
+        create(organizerB, "ORGANIZER", opens).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        create(admin, "ADMIN", opens).andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/admin/drops"), admin, "ADMIN").contentType(MediaType.APPLICATION_JSON)
+                        .content(dropJson(opens)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mvc.perform(as(post("/api/organizer/drops/" + first + "/publish"), organizerA, "ORGANIZER"))
+                .andExpect(status().isOk());
+        create(organizerB, "ORGANIZER", opens).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE drops SET status = 'CLOSED' WHERE id = ?", first);
+        create(organizerB, "ORGANIZER", opens).andExpect(status().isBadRequest());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM drops WHERE opens_at = ?", Integer.class, Timestamp.from(opens)))
+                .isEqualTo(1);
+        createdDrop(organizerB, DropOpenSlots.next());
+    }
+
+    @Test
+    @DisplayName("취소된 드롭의 오픈 시각은 다시 쓸 수 있다 (#807)")
+    void cancelledDropFreesOpenTime() throws Exception {
+        Instant opens = DropOpenSlots.next();
+        Long cancelled = createdDrop(organizerA, opens);
+        jdbc.update("UPDATE drops SET status = 'CANCELLED' WHERE id = ?", cancelled);
+
+        Long reused = createdDrop(organizerB, opens);
+        assertThat(reused).isNotEqualTo(cancelled);
+        create(admin, "ADMIN", opens).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -159,12 +205,22 @@ class OrganizerDropApiIntegrationTest {
     }
 
     private ResultActions create(Long actor, String role) throws Exception {
+        return create(actor, role, DropOpenSlots.next());
+    }
+
+    private ResultActions create(Long actor, String role, Instant opens) throws Exception {
         return mvc.perform(as(post("/api/organizer/drops"), actor, role)
-                .contentType(MediaType.APPLICATION_JSON).content(dropJson()));
+                .contentType(MediaType.APPLICATION_JSON).content(dropJson(opens)));
     }
 
     private Long createdDrop(Long actor) throws Exception {
         String body = create(actor).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return JsonPath.<Number>read(body, "$.dropId").longValue();
+    }
+
+    private Long createdDrop(Long actor, Instant opens) throws Exception {
+        String role = jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, actor);
+        String body = create(actor, role, opens).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return JsonPath.<Number>read(body, "$.dropId").longValue();
     }
 
@@ -184,9 +240,9 @@ class OrganizerDropApiIntegrationTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    /** 주최자 오픈 시각은 08~22시, 00분이나 30분이어야 한다 (#438, #706). 내일 10:00 KST로 연다. */
+    /** 주최자 오픈 시각은 08~22시, 00분이나 30분이고 다른 드롭이 쓰지 않아야 한다 (#438, #706, #807). */
     private static String dropJson() {
-        return dropJson(LocalDate.now(KST).plusDays(1).atTime(10, 0).atZone(KST).toInstant());
+        return dropJson(DropOpenSlots.next());
     }
 
     private static String dropJson(Instant opens) {

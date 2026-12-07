@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.drop.acceptance.DropStock;
 import com.restless.TestcontainersConfiguration;
 import com.restless.common.error.BusinessException;
@@ -55,7 +56,7 @@ class DropSettlementMismatchRecoveryIntegrationTest {
         var timestamp = Timestamp.from(now);
         jdbc.update("INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at) VALUES (?, 'hash', 'd3', 'USER', 'ACTIVE', ?, ?)", email, timestamp, timestamp);
         user = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-        drop = admin.create(new CreateDropRequest("상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
+        drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품".repeat(100), "설명", "url", now.minusSeconds(60), now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("SKU", "M", 39000L, 1)))).dropId();
         admin.publish(drop);
         variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);

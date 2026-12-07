@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.TestcontainersConfiguration;
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
@@ -311,7 +312,7 @@ class DropInventoryBucketConcurrencyIntegrationTest {
         Long owner = newUsers(1).getFirst();
         var skus = new ArrayList<CreateDropRequest.Variant>();
         for (int i = 0; i < quantities.length; i++) skus.add(new CreateDropRequest.Variant("SKU-" + i, "O" + i, 39000L, quantities[i]));
-        Long drop = admin.create(new CreateDropRequest("상품", "설명", "url", now.minus(Duration.ofMinutes(1)),
+        Long drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", now.minus(Duration.ofMinutes(1)),
                 now.plus(Duration.ofHours(1)), skus)).dropId();
         admin.publish(drop);
         return drop;
