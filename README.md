@@ -4,8 +4,9 @@
 락 보유 시간 **9.64ms → 5.51ms**(포화 처리량 104 → 192건/초), 재고 행 분할로 처리량 **1.76배 이상**, CI **16분 → 6분 15초**.
 1만 명이 몰리는 판매에서 결제 완료 p95 **30.79초 → 7.67초**(−75%), 정합성 위반 0.
 네 도메인 동시 판매에서 드롭 9개 기준 중 **평소 DB 8개, DB 증설 시 9개 통과**. 평시 1대 ASG를 **108.8초** 만에 4대로 늘렸고, 판매 중 장애 4종에서 정합성 위반 0.
+DB 사양을 바꿀 때 앱 중단을 **78초에서 쓰기 멈춤 약 1초**(복제본 전환, Lambda 자동)로 줄였고, 커밋 손실 0.
 
-> 모든 수치는 아래 [측정 조건](#측정-조건)에서 측정한 값입니다. Redis 대기실 비교만 조건마다 3회이고, 나머지는 각 1회입니다.
+> 모든 수치는 아래 [측정 조건](#측정-조건)에서 측정한 값입니다. Redis 대기실 비교(조건마다 3회)와 DB 전환 반복 회차를 빼면 각 1회입니다.
 
 ## 👤 담당 역할 및 주요 구현
 
@@ -13,11 +14,12 @@
 |---|---|---|
 | 드롭 구매 | 멱등 키를 받는 점유 API, 재고 예약 트랜잭션(TX1), 점유 만료 | [`DropReservationService`](backend/src/main/java/com/restless/drop/application/DropReservationService.java), [`DropReservationTransactions`](backend/src/main/java/com/restless/drop/application/DropReservationTransactions.java) |
 | 재고 버킷 | 한 상품의 재고를 K개 행으로 나누고 `FOR UPDATE SKIP LOCKED`로 빈 행을 고름 | [`DropInventoryRepository`](backend/src/main/java/com/restless/drop/infrastructure/DropInventoryRepository.java), [ADR-0005](docs/decisions/0005-drop-inventory-buckets.md) |
-| 입장 제어 | 대기열 진입, 입장 허가 작업, 조회 간격 안내, 동시 처리 상한, Security 앞 거절 필터와 품절 표시 | [`DropQueueConcurrencyFilter`](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/backend/src/main/java/com/restless/drop/api/DropQueueConcurrencyFilter.java), [`DropSoldOutCache`](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/backend/src/main/java/com/restless/drop/application/DropSoldOutCache.java), [`DropQueueService`](backend/src/main/java/com/restless/drop/application/DropQueueService.java), [`DropQueueAdmissionJob`](backend/src/main/java/com/restless/drop/application/DropQueueAdmissionJob.java) |
+| 입장 제어 | 대기열 진입, 입장 허가 작업, 조회 간격 안내, 동시 처리 상한, Security 앞 거절 필터와 품절 표시 | [`DropQueueConcurrencyFilter`](backend/src/main/java/com/restless/drop/api/DropQueueConcurrencyFilter.java), [`DropSoldOutCache`](backend/src/main/java/com/restless/drop/application/DropSoldOutCache.java), [`DropQueueService`](backend/src/main/java/com/restless/drop/application/DropQueueService.java), [`DropQueueAdmissionJob`](backend/src/main/java/com/restless/drop/application/DropQueueAdmissionJob.java) |
 | 주문 | 공통 주문 생성 | [`OrderService`](backend/src/main/java/com/restless/order/application/OrderService.java) |
 | 결제 | 토스페이먼츠 연동, 트랜잭션 밖 PG 호출, 미완료 결제 재확인 작업 | [`PaymentService`](backend/src/main/java/com/restless/payment/application/PaymentService.java), [`PaymentReconciler`](backend/src/main/java/com/restless/payment/application/PaymentReconciler.java), [ADR-0003](docs/decisions/0003-payment-module-boundary.md) |
 | 부하 테스트 | k6 시나리오, 시드 데이터, EC2 측정 도구 | [`perf/`](perf/README.md) |
-| 통합 부하와 확장 | 도메인별 동시 처리 상한, 드롭 진입 수요 거절, 평시 1대 ASG와 용량 계산 Lambda, 판매 중 장애 실험 | [ADR-0011](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/docs/decisions/0011-domain-concurrency-limit.md), [ADR-0012](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/docs/decisions/0012-event-time-scaling.md) |
+| 통합 부하와 확장 | 도메인별 동시 처리 상한, 드롭 진입 수요 거절, 평시 1대 ASG와 용량 계산 Lambda, 수명 주기 훅 안 워밍업, 무중단 배포, 판매 중 장애 실험 | [ADR-0011](docs/decisions/0011-domain-concurrency-limit.md), [ADR-0012](docs/decisions/0012-event-time-scaling.md), [`perf/asg/`](perf/asg/README.md), [`perf/warmup/`](perf/warmup/README.md) |
+| DB 무중단 교체 | GTID 복제본과 DB VIP 이동으로 DB 사양 교체, 전환 뒤 연결 멈춤 수정 | [`perf/db-switchover/`](perf/db-switchover/README.md), [ADR-0012 복제본 전환](docs/decisions/0012-event-time-scaling.md) |
 | CI와 검증 | 테스트 시간 단축, 위험도별 독립 검증과 머지 게이트 | [`.github/workflows/`](.github/workflows/), [`tools/verification/`](tools/verification/) |
 
 ## 🏗️ 시스템 아키텍처
@@ -54,6 +56,7 @@ flowchart LR
     I[8. 공유 풀 고갈, 앱 CPU<br>c10 드롭 7/9] -->|host 네트워크, 진입 수요 거절| J[DB CPU 100%<br>드롭 8/9]
     J -->|DB만 vCPU 4로 확인| K[드롭 9/9<br>무거운 날만 증설]
     K --> L[9. 평시 1대 ASG<br>판매 중 장애 4종]
+    L -->|DB 교체 중단 78초| M[10. 복제본 전환<br>쓰기 멈춤 약 1초]
 ```
 
 ### 1. 재고 행 하나에 요청이 줄을 서서 104건/초에서 멈춤
@@ -235,7 +238,7 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 
 | 순서 | 병목 | 조치 | 결과 |
 |---|---|---|---|
-| 1 | 공유 커넥션 풀 고갈 | 도메인별 동시 처리 상한 ([ADR-0011](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/docs/decisions/0011-domain-concurrency-limit.md)) | 풀 대기 줄 최대 185 → 14, 지연 1초 안. 대가로 503 |
+| 1 | 공유 커넥션 풀 고갈 | 도메인별 동시 처리 상한 ([ADR-0011](docs/decisions/0011-domain-concurrency-limit.md)) | 풀 대기 줄 최대 185 → 14, 지연 1초 안. 대가로 503 |
 | 2 | 판매 초반 앱 CPU. 그중 약 19%가 커널 | 앱 컨테이너 host 네트워크 (c13, [#659](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/659)) | 14개 중 개선 10, 그대로 4, 악화 0. 채택 |
 | 3 | 사지 못할 사람까지 대기 행을 쓰는 DB 쓰기 | 대기와 허가가 재고 × 1.2를 넘으면 새 진입을 409로 거절 (c14, [#661](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/661)) | 1인당 대기열 503 1.06 → 0.40회, 대기 행 INSERT 2,600 → 1,148. 14개 중 개선 2, 그대로 11, 악화 1. 채택 |
 | 4 | DB CPU 100%(t3.small, vCPU 2) | 서버당 풀 20 → 8 (c15) | 14개 중 개선 1, 그대로 5, 악화 8. DB 안 대기가 앱 커넥션 대기로 옮겨 갔을 뿐이라 기각 |
@@ -250,15 +253,16 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 | c14 host 네트워크와 진입 거절, DB t3.small | 407ms | 0.40 | 9개 중 8 | 통과 |
 | c16 c14에서 DB만 t3.xlarge | 227ms | 0.12 | 9개 중 9 | 통과 |
 
-- **결정**: c16에서 DB CPU 99% 이상 구간이 10초에서 0초가 되어 DB CPU가 병목이라는 진단이 확인됐습니다. 그러나 전체 구성 시간당 비용이 약 $0.13에서 $0.31로 약 2.4배라 상시 증설은 하지 않았습니다. 측정 뒤 t3.small로 되돌렸습니다. DB 일시 증설은 매니저 승인 범위인 기능 검증 1회와 최종 발표 데모 1회에만, SSM에 직접 등록한 일정으로 씁니다. 경매는 통과선이 없고 c16에서 입찰과 관전 전달 p95가 14%, 16% 나빠졌습니다.
+- **결정**: c16에서 DB CPU 99% 이상 구간이 10초에서 0초가 되어 DB CPU가 병목이라는 진단이 확인됐습니다. 그러나 전체 구성 시간당 비용이 약 $0.13에서 $0.31로 약 2.4배라 상시 증설은 하지 않았습니다. 측정 뒤 t3.small로 되돌렸고, 네 도메인이 한 시점에 겹칠 때만 Lambda가 xlarge로 바꿉니다(9번, 10번). 경매는 통과선이 없고 c16에서 입찰과 관전 전달 p95가 14%, 16% 나빠졌습니다.
 - **정정한 측정**: 예열 점유가 섞인 지표를 판매 점유로 읽어 드롭을 9개 중 8개 통과로 봤고, 판매만 다시 재서 9개 중 7개로 고쳤습니다. 판매만 보면 점유 p95는 모든 회차가 기준 300ms를 넘었습니다. k6에 판매 점유 지표를 따로 등록해 재발을 막았습니다 ([#650](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/650)).
 
 ### 9. 평시 1대 ASG와 판매 중 장애: 늘리는 시간을 재고, 일부러 부숨
 
 - **문제**: 드롭 기준에는 앱 4대가 필요했지만 평소 4대를 켜 두면 비용이 듭니다. 평소 1대로 두고 판매 전에만 4대로 늘려도 버티는지, 판매 중 서버나 DB가 죽어도 정합성이 지켜지는지 확인했습니다.
-- **선택**: Auto Scaling 그룹(최대 4대)과 수명 주기 훅으로 앱이 준비된 서버만 받게 했습니다. EventBridge Scheduler가 1분마다 Lambda를 부르고, Lambda가 행사 일정을 보고 대수와 DB 타입을 정합니다 ([ADR-0012](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/blob/dev/docs/decisions/0012-event-time-scaling.md)).
-  - 드롭이 있으면 4대, 없으면 열리는 도메인 수만큼.
-  - 네 도메인이 한 시점에 모두 겹치면 오픈 30분 전에 DB를 t3.xlarge로, 끝나면 바로 t3.small로 되돌리는 규칙을 Lambda에 넣었습니다. 실제로는 DB 일시 증설은 매니저 승인 범위인 기능 검증 1회와 최종 발표 데모 1회에만, SSM에 직접 등록한 일정으로 씁니다.
+- **선택**: 판매 몰림은 약 11초인데 새 서버가 워밍업까지 마치는 데는 약 7분이 걸립니다. 부하를 보고 늘리면 늦으므로 **행사 시각을 보고 미리 늘립니다**. Auto Scaling 그룹(최대 4대)을 두고, EventBridge Scheduler가 1분마다 Lambda를 부르면 Lambda가 네 도메인의 공개 목록과 SSM 일정을 읽어 대수와 DB 타입을 정합니다 ([ADR-0012](docs/decisions/0012-event-time-scaling.md)).
+  - 드롭이 있으면 4대, 없으면 열리는 도메인 수만큼. 확장은 오픈 14분 전에 시작합니다.
+  - 네 도메인이 한 시점에 모두 겹칠 때만 DB를 t3.xlarge로 올리고, 끝나면 t3.small로 내립니다. 올리고 내리는 방법은 10번입니다.
+  - 평소 대수는 서비스 전제로 1대입니다. 부트캠프 계정은 비용 때문에 평일 9~18시 밖에는 0대로 둡니다.
 
 - **검증: 늘리는 시간과 자동 확장**
 
@@ -267,7 +271,7 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 | 1대 → 4대 healthy | 108.8초. 워밍업과 쉼을 더한 리드 타임 약 409초 |
 | Lambda 자동 확장 | 오픈 9분 22초 전 4대 준비 |
 | 자동 4대의 판정 | 고정 4대 c10과 같음. 드롭 9개 중 7, 팬미팅과 티켓팅 통과 |
-| DB 타입 변경 | Lambda 검증에서 정지부터 시작까지 약 50초 |
+| DB 타입 변경 | 정지, 타입 변경, 시작 방식은 앱 중단 올림 78초, 내림 83초. 10번에서 복제본 전환으로 바꿈 |
 
 - **검증: 판매 중 장애 4종**
 
@@ -280,6 +284,45 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 
 - 결과를 모르는 결제는 정책대로 15분 동안 UNKNOWN으로 남았고 실패로 서둘러 닫힌 것은 없었습니다.
 - **틀린 예측**: 예측 14개 중 맞음 5, 틀림 8, 예측보다 짧음 1이었습니다. ASG가 unhealthy 표시 뒤 44초 동안 서버를 바꾸지 않아 직접 종료했고, 교체 서버는 이미지를 받는 데 84초가 걸렸습니다. 재시도하지 않는 팬미팅과 티켓팅 클라이언트는 502 구간 약 17초에 요청을 잃었습니다.
+
+- **실험에는 있고 운영에는 없던 것**: 위 회차에서 워밍업은 시험 실행기가 4대가 붙은 뒤 ALB로 보냈습니다. 운영에는 실행기가 없어서, 장애 실험의 교체 서버는 차가운 JVM으로 붙었습니다. 그래서 **수명 주기 훅 안에서 서버가 스스로 워밍업**하게 바꿨습니다 ([#680](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/680)). user-data가 앱이 뜬 뒤 같은 서버 안에서 k6로 워밍업 전용 대상을 150초 부르고, 150초 기다린 뒤 훅을 넘깁니다. 앱이 안 뜨면 ABANDON, 워밍업만 실패하면 기록을 남기고 붙입니다. 확장, 장애 교체, 배포가 모두 이 길을 탑니다.
+
+| 항목 | 결과 |
+|---|---|
+| 대수 변경 → InService | 401~407초 (앱 UP 약 90초, 워밍업과 대기 약 310초). 예측 약 450초보다 짧음 |
+| 워밍업 오류 | 요청 16,404건 중 503 36건(0.22%), 그 밖의 5xx 0 |
+| 대기 150초의 필요성 | C2 컴파일러 CPU가 워밍업 마지막 10초 114틱, 대기 마지막 10초 0틱 |
+| 리드 타임 | 가장 나빴던 기록으로 다시 계산해 약 502초, 410 → 540초로 올림 ([#681](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/681)) |
+| 무중단 배포 | instance refresh 최소 정상 100%로 새 서버가 InService된 뒤 옛 서버를 내림. 1대 배포 중 데모 요청 2,642건 모두 200, 605초 ([#695](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/695)) |
+
+### 10. DB 사양을 바꾸면 앱이 78초 멈춤: 복제본 전환과 전환 뒤 52초 멈춤
+
+- **문제**: 네 도메인이 겹칠 때만 DB를 t3.xlarge로 올리는데, 실행 중인 EC2는 멈춰야 타입을 바꿀 수 있습니다. 정지, 타입 변경, 시작 방식은 앱 중단이 올림 78초, 내림 83초였습니다. 서비스 전제는 앱이 늘 떠 있는 것이라 앱이 떠 있는 채로 바꿔야 했습니다.
+- **관문 먼저**: 복제본을 쓰려면 바이너리 로그와 GTID를 켜야 합니다. 병목이 판매 초반 COMMIT과 DB CPU라 비용부터 쟀습니다. 같은 통합 부하에서 꺼짐과 켬 모두 드롭 9개 중 8개로 판정이 같아 켠 채 두었습니다 ([#696](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/issues/696)).
+- **선택**: xlarge 복제본을 GTID로 따라오게 하고, 앱이 붙는 고정 사설 IP(DB VIP)만 옮깁니다 ([#702](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/702)). 옛 DB를 읽기 전용으로 막고, GTID가 같아진 뒤에만 새 DB의 쓰기를 엽니다. 두 DB가 동시에 쓰기를 받지 않게 하는 순서입니다. VIP 재할당은 GTID 확인과 병렬로 돌렸고([#719](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/719)), 용량 Lambda가 준비, 전환, 되돌리기, 삭제까지 스스로 합니다. Lambda는 ssh를 쓸 수 없어 두 DB OS에 VIP를 /32로 늘 붙여 두고 AWS 재할당 한 번으로 전환합니다 ([#753](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/753)).
+- **검토한 대안**: RDS 복제본 승격은 비용 때문에 RDS를 지운 뒤라 쓸 수 없었습니다. DNS 이름 전환은 JVM DNS 캐시와 커넥션 풀 때문에 전환 시점이 흐려집니다.
+- **검증**
+
+| 조건 | 쓰기 멈춤 | 커밋 손실, 동시 쓰기, 중복 |
+|---|---|---|
+| 기존 정지 방식 | 앱 중단 78초 / 83초 | |
+| 손 전환, 부하 끝난 뒤 내림 (앱 4대) | 1.98초 | 0, 0, 0 |
+| Lambda 자동 전환, 부하 없음 | 1.0~1.1초 (4회) | 0, 0, 0 |
+| 판매 3초 뒤 올림 (일부러 나쁜 조건) | 9.14초, 그중 복제 지연 대기 6.76초 | 0, 0, 0. UNKNOWN 26건은 재확인 작업이 모두 APPROVED로 바꿈 |
+
+판매 중 올림 수치는 데이터 안전 확인용입니다. 운영에서는 진행 중 행사가 있으면 DB를 바꾸지 않습니다.
+
+- **전환 뒤 52초 멈춤**: 첫 자동 전환에서 남은 앱 1대의 DB 연결 하나가 약 52초 멈췄고, 그동안 풀이 0개가 되어 헬스체크까지 실패했습니다. 처음에는 앱 축소와 겹친 탓으로 봤지만, 축소 없이 손 전환 4회 중 1회에서 53.04초가 재현되어 그 가설을 버렸습니다. 앱과 두 DB에서 tcpdump로 패킷을 따라가 보니, 스크립트가 옛 DB의 앱 연결을 끊자 Hikari가 빈자리를 채우려고 아직 VIP를 가진 옛 DB로 새 연결을 맺었고, 그 연결이 초기화 도중 VIP 이동에 걸려 패킷이 버려졌습니다. DB 주소에 시간 제한이 없어 드라이버가 재전송만 하며 기다렸습니다.
+- **수정**: 앱 DB 주소에 connectTimeout 3초, socketTimeout 10초를 넣었습니다. 긴 마이그레이션이 끊기지 않게 Flyway는 시간 제한 없는 주소로 따로 접속합니다 ([#772](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/772)). COMMIT이 끊겨 결과를 모르는 경우에도 드롭 점유는 한 트랜잭션과 멱등 키 UNIQUE라 같은 키 재요청이 기존 예약을 돌려주는 것을 코드로 확인했습니다 ([#774](https://github.com/prgrms-be-devcourse/NBE12-14-final-RESTLESS/pull/774)).
+
+| 항목 | 수정 전 (AWS 4회) | 수정 후 (AWS 8회) | 로컬 확정 시험 |
+|---|---|---|---|
+| 가장 긴 연결 멈춤 | 53.04초 | 6.62초 | |
+| 풀 0개 구간 | 4회 중 1회 | 0회 | 30.0초 → 10.2초 |
+| ALB unhealthy | 4회 중 1회 | 0회 | |
+| 획득 시간 초과 | 400줄 | 0 | 10건 → 0건 |
+
+- **틀린 판단과 정직한 한계**: 미리 정한 판별 기준대로라면 재전송이 보여서 원인 후보를 기각해야 했지만, 결론을 내지 않고 패킷을 끝까지 따라가 실제 경로를 찾았습니다. 다만 AWS 8회에서는 53초 꼴이 다시 생기지 않아 socketTimeout은 한 번도 동작하지 않았습니다. AWS 결과는 시간 제한이 정상 경로를 끊지 않는다는 것까지만 보여 주고, 효과는 같은 풀과 드라이버로 만든 로컬 블랙홀 시험으로 확정했습니다.
 
 ### 측정 조건
 
@@ -294,7 +337,8 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 | 4번 | 대기열 켠 판매: 참여자 1만 명, 최대 1,000명/초, 재고 1,000개. ALB 뒤 t3.small 2대, RDS db.t4g.small, 가짜 PG 300ms, k6는 노트북. 측정일 2026-11-24. Redis 비교는 앱 t3.small 4대, DB EC2 MySQL 8.4 t3.small, ElastiCache cache.t4g.small, 발생기 m7g.xlarge 1대, 조건마다 3회, 측정일 2026-11-28 |
 | 5~7번 | 판매 시나리오: 워밍업 1,800명 뒤 1만 명, 최대 1,000명/초, 재고 1,000개(SKU 3개). ALB 뒤 t3.small 2대(7번 G 이후 4대), RDS db.t4g.small, 대기열 켬, 가짜 PG 300ms. 측정일 2026-11-25 ~ 11-26 |
 | 8번 | 네 도메인 동시 판매: 드롭 1만 명 최대 1,000명/초, 팬미팅 800명/초 10초, 티켓팅 187건/초 10초, 경매 입찰 8,000건과 관전 연결 8,000개. 앱 t3.small 4대, DB EC2 MySQL 8.4.11 t3.small(c16만 t3.xlarge), 발생기 m7g.xlarge 3대, 판매 전 워밍업 150초. 503 SERVER_BUSY는 오류로 세지 않음. 회차마다 1회, 측정일 2026-11-29 ~ 12-01 |
-| 9번 | 8번 c10과 같은 판매. 앱은 ASG t3.small 최대 4대, DB t3.small. 자동 확장 회차는 c13 이전 이미지, 장애 회차는 c14 구성 이미지. 회차마다 1회, 측정일 2026-11-30 ~ 12-01 |
+| 9번 | 8번 c10과 같은 판매. 앱은 ASG t3.small 최대 4대, DB t3.small. 자동 확장 회차는 c13 이전 이미지, 장애 회차는 c14 구성 이미지. 회차마다 1회, 측정일 2026-11-30 ~ 12-01. 훅 안 워밍업은 1대에서 2대로 늘리며 1회, 무중단 배포는 1대에서 1회, 측정일 2026-12-01 |
+| 10번 | 바이너리 로그 관문은 통합 c14 부하, 앱 4대에서 꺼짐과 켬 각 1회. 손 전환은 앱 4대, 통합 c14 부하 1.0배, 판매 3초 뒤 올림, 부하가 끝난 뒤 내림, 2회. Lambda 자동 전환은 부하 없이 2회 왕복. 52초 멈춤 재현과 수정 확인은 앱 1대, 공개 API 약 20 rps, 손 전환 4회와 8회. 로컬 시험은 같은 HikariCP 7.0.2, Connector/J 9.7.0, 풀 20으로 연결만 골라 30초 버림. DB는 EC2 MySQL 8.4 t3.small, 복제본 t3.xlarge(재현 시험만 t3.small). 측정일 2026-12-01 ~ 12-02 |
 
 원본 측정 데이터는 공개하지 않습니다. 측정 계획과 규약은 [drop-performance-plan](docs/testing/drop-performance-plan.md), [측정 규약](docs/testing/drop-performance-measurement.md)에 있습니다.
 
@@ -319,12 +363,15 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 | 1,000명/초 단계 목표 중 PAID p95 20초만 통과. 첫 응답 p99 1.5초(목표 1초), 재고 점유 p95 0.79~1.04초(목표 300ms) 미달 | 결제 확정 경로의 잠금 시간 분석 후 2,000, 5,000명/초 단계로 진행 |
 | 거절 비용 35~43%는 서버당 약 250건/초에서 잰 단가를 포화 구간에 옮긴 추정이라 위쪽으로 치우칠 수 있음 | JFR 표본으로 교차 확인했고, 결론은 하한 35% 기준으로 씀 |
 | 지연은 HTTP timeout 5초, 10초에서 잘리고 PAID 분위수는 PAID 도달자만의 분포 | timeout을 늘린 회차로 꼬리 확인 |
-| DB가 한 대이고 앱만 최대 4대로 늘림 | DB 쪽 병목은 쿼리와 트랜잭션 구조로 먼저 줄임 |
+| 쓰기를 받는 DB가 한 대. 복제본 전환은 계획된 교체만 다루고 예고 없는 DB 충돌(F4 같은)은 막지 못함 | DB 쪽 병목은 쿼리와 트랜잭션 구조로 먼저 줄임. 장애 조치 자동화는 다음 과제 |
 | 가짜 PG 300ms 기준의 합성 처리량이라 실제 구매 완료 처리량과 다름 | 실제 PG에는 부하 테스트를 하지 않는 것이 원칙. 결과 해석에만 반영 |
-| 네 도메인 동시 판매의 평소 구성(DB t3.small)은 드롭 9개 중 8개. 점유 p95 약 405~415ms가 기준 300ms 미달 | DB 증설(c16)은 1회 측정이고 재현하지 않음. DB 일시 증설은 매니저 승인 범위인 기능 검증 1회와 최종 발표 데모 1회에만, SSM에 직접 등록한 일정으로 증설. Lambda 검증에서 정지부터 시작까지 약 50초 걸리는 DB 교체는 복제본 전환으로 무중단을 노릴 계획 |
+| 네 도메인 동시 판매의 평소 구성(DB t3.small)은 드롭 9개 중 8개. 점유 p95 약 405~415ms가 기준 300ms 미달 | DB 증설(c16)은 1회 측정이고 재현하지 않음. 네 도메인이 겹칠 때만 Lambda가 복제본 전환으로 xlarge를 씀(10번) |
 | 장애 실험에서 가짜 PG가 앱 메모리 안에 있어 서버와 함께 사라짐. 실제 PG 조회로 회복하는 경로와 콜백 누락은 미측정. DB 재시작 때 결제 2건이 15분 뒤 실패로 닫힘 | 결제 재확인 작업의 후보 경쟁 개선. 실제 PG 샌드박스로 소량 확인 |
 | 경매가 실험 중 마감되지 않아 낙찰자 최대 1명 불변식은 장애 상황에서 시험하지 않음 | 마감 시각을 판매 구간 안에 둔 회차 |
-| ASG가 unhealthy 뒤 44초 동안 교체하지 않은 원인 미확인. 교체 서버는 이미지 받기 84초, 워밍업 없음 | AMI에 이미지 넣기, 수명 주기 훅 안에서 워밍업 |
+| ASG가 unhealthy 뒤 44초 동안 교체하지 않은 원인 미확인. 교체 서버는 이미지 받기 84초 | AMI에 이미지 넣기. 워밍업 없이 붙던 문제는 훅 안 워밍업으로 고침(9번) |
+| 훅 안 워밍업만 거친 4대로 판매를 받은 회차가 없음. 드롭 결제 반영과 경매 입찰 수락 경로는 데워지지 않음. 워밍업 k6 이미지를 부팅마다 Docker Hub에서 받음 | 자동 확장부터 판매까지 한 번에 태운 회차, AMI에 k6 이미지 넣기 |
+| 실제 행사에서 복제본 전환 경로는 돈 적이 없음. 부트캠프 계정은 평소 앱 0대라 준비 시점에 꺼진 DB 경로로 감 | 평소 1대인 환경에서 첫 실제 전환 확인 |
+| socketTimeout이 AWS에서 53초 꼴을 끊는 것은 재현 빈도(12회 중 1회)가 낮아 못 봄. 6.6초 멈춤은 남고 그동안 503 최대 28건 | 옛 DB의 앱 연결 끊기를 VIP 이동 뒤로 미루기 |
 
 ## 📋 프로젝트 정보
 
@@ -348,7 +395,7 @@ DB 부담은 실제로 옮겨졌지만 점유와 승인 지연은 15% 개선 기
 | 영역 | 기술 |
 |---|---|
 | 백엔드 | Java 21, Spring Boot 4.1, Spring Data JPA, Flyway |
-| 데이터베이스 | MySQL 8 (RDS, 뒤에 EC2 컨테이너로 옮김) |
+| 데이터베이스 | MySQL 8 (RDS, 뒤에 EC2 컨테이너로 옮김), 바이너리 로그와 GTID 복제 |
 | 결제 | 토스페이먼츠 테스트 환경 |
 | 테스트 | JUnit, Testcontainers, ArchUnit, k6, JFR |
-| 인프라 | AWS EC2, ALB, Auto Scaling, Lambda, EventBridge Scheduler, SSM, RDS, ElastiCache(비교 실험만), Docker, GitHub Actions, GHCR |
+| 인프라 | AWS EC2, ALB, Auto Scaling(수명 주기 훅, instance refresh), Lambda, EventBridge Scheduler, SSM, S3, CloudFront, RDS, ElastiCache(비교 실험만), Docker, GitHub Actions, GHCR |
