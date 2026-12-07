@@ -101,7 +101,8 @@ public enum ErrorCode {
     TICKET_QUEUE_ADMISSION_REQUIRED(HttpStatus.FORBIDDEN, "입장권이 필요합니다. 대기열에 들어와 주세요."),
     TICKET_QUEUE_TOO_MANY_WAITING(HttpStatus.CONFLICT, "다른 창에서 이미 대기 중입니다. 기존 대기 화면을 이용해 주세요."),
     TICKET_QUEUE_TICKET_INVALID(HttpStatus.BAD_REQUEST, "대기표가 올바르지 않습니다. 대기열에 다시 들어와 주세요."),
-    TICKET_QUEUE_REENTRY_REQUIRED(HttpStatus.CONFLICT, "입장 가능 시간이 지났습니다. 대기열에 다시 들어와 주세요.");
+    TICKET_QUEUE_REENTRY_REQUIRED(HttpStatus.CONFLICT, "입장 가능 시간이 지났습니다. 대기열에 다시 들어와 주세요."),
+    FAN_MEETING_OPEN_TIME_TAKEN(HttpStatus.CONFLICT, "이미 다른 팬미팅이 쓰는 응모 오픈 시각입니다.");
 
     private final HttpStatus httpStatus;
     private final String message;

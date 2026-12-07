@@ -57,6 +57,12 @@ enum에는 v0.8의 전체 값을 선언해도 된다. 전이는 이 폴더에 �
 - `meeting_at >= entry_closes_at + 48시간`
 - `promotion_closes_at` 미입력이면 `meeting_at - 24시간`
 - `entry_closes_at + 2시간 <= promotion_closes_at <= meeting_at - 3시간`
+- `entry_opens_at`은 30분 단위(UTC `:00:00`, `:30:00`). 게릴라 행사도 같다. perf 프로필에서만 끈다(7절)
+
+오픈 시각 중복 금지(#808): 오픈 전·응모 중(`SCHEDULED`, `OPEN`) 행사끼리 같은 `entry_opens_at`을 쓸 수 없다. 어기면 409 `FAN_MEETING_OPEN_TIME_TAKEN`이다. 응모 기간이 10분 고정이라 30분 단위와 합치면 응모 기간이 겹치지 않는다. 취소한 행사의 시각은 다시 쓸 수 있다. 오류에는 겹친 행사의 ID, 제목, 시각을 넣지 않는다.
+
+- 이 규칙 전에 만든 행사의 시각(30분 단위가 아니거나 같은 시각)은 바꾸지 않는다.
+- 남은 위험: 하루 칸이 48개라 주최자가 칸마다 생성해 보면 게릴라 행사의 오픈 시각을 알아낼 수 있다. 중복을 막으면서 숨길 방법이 없어 받아들인다.
 
 
 ## 3.1. 공개 목록과 오픈 전 수정·취소
@@ -65,6 +71,7 @@ enum에는 v0.8의 전체 값을 선언해도 된다. 전이는 이 폴더에 �
 - 목록과 상세는 같은 도메인 메서드로 시각 공개를 판단한다. 게릴라 행사는 SCHEDULED·CANCELLED에서 entryOpensAt을 숨긴다. entryClosesAt은 OPEN에서만 공개한다.
 - 수정은 PUT /api/organizer/fan-meetings/{eventId}에 생성과 같은 전체 본문을 보낸다. 본인 주최자 또는 ADMIN만 가능하다. 다른 주최자는 404 FAN_MEETING_NOT_FOUND이다.
 - Event 배타 잠금 뒤 Clock 시각으로 기존 상태 SCHEDULED이며 기존 entry_opens_at보다 이전인지 확인한다. 위반은 409 FAN_MEETING_NOT_EDITABLE이다. 생성과 같은 검증을 적용해 새 설정을 저장하고 organizer_id·status는 보존한다. 검증 실패는 400 INVALID_FAN_MEETING_SETTINGS이며 DTO 형식 검증은 INVALID_REQUEST다.
+- 오픈 시각을 바꿀 때만 30분 단위와 중복 금지(3절)를 본다. 오픈 시각이 그대로면 기존 행사가 규칙 전 시각이어도 수정할 수 있다.
 - 취소는 POST /api/organizer/fan-meetings/{eventId}/cancel이다. 같은 권한·잠금·시각 조건으로 CANCELLED 전환하고 200을 반환한다. 이미 CANCELLED면 권한 확인 뒤 시각과 무관하게 200이다. 취소 사유 코드 BEFORE_OPEN과 실행 회원 ID는 로그에만 남긴다. 요청 본문·추가 컬럼은 없다.
 - CANCELLED는 끝 상태다. 상세는 200이며 응모는 APPLICATION_WINDOW_CLOSED로 거절한다. Open Worker와 OPEN_MISSED 조회는 SCHEDULED만 처리하므로 취소 행사를 건드리지 않는다.
 
@@ -123,4 +130,5 @@ enum에는 v0.8의 전체 값을 선언해도 된다. 전이는 이 폴더에 �
 | 일반 트랜잭션 timeout | 5초 |
 | 추첨 최종화 timeout | 30초 |
 | 응모 재시도 | 최대 3회, 10~50ms 무작위 대기 |
+| 오픈 시각 30분 단위 (`restless.fanmeeting.open-slot.enabled`) | 기본 켬. perf 프로필만 끈다(측정 행사를 바로 열기 위해). 중복 금지는 끄지 않는다 |
 | 가입 시각 검사 `restless.fanmeeting.eligibility.joined-at-check.enabled` | 기본 OFF. 가입 시각은 `users.created_at`(`MemberPort.joinedAt`). 시연·측정에서 켤지는 담당자가 정한다. 테스트 C21·C50은 ON으로 돌린다 |

@@ -10,6 +10,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.restless.payment.application.PaymentReconciler;
 import com.restless.payment.application.payable.ApprovedPayment;
 import com.restless.payment.infrastructure.fake.FakePgClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -42,7 +43,8 @@ import org.springframework.test.web.servlet.MvcResult;
 class FanMeetingWalkthroughTest extends FanMeetingPromotionSupport {
 
     /** 줄거리가 시작하는 날(내일). 시각은 모두 Asia/Seoul. */
-    static final LocalDate DAY = NOON.atZone(SEOUL).toLocalDate();
+    // 같은 오픈 시각은 한 행사만 쓸 수 있다(#808). 같은 DB를 쓰는 다른 테스트가 내일(NOON) 시각을 쓰므로 이틀 뒤로 둔다.
+    static final LocalDate DAY = NOON.atZone(SEOUL).toLocalDate().plusDays(2);
 
     @Autowired PaymentReconciler reconciler;
     @Autowired FakePgClient fakePg;
@@ -249,7 +251,11 @@ class FanMeetingWalkthroughTest extends FanMeetingPromotionSupport {
             int winners = i == 0 ? 2 : 1 + random.nextInt(4);
             int reserves = i == 0 ? 30 : random.nextInt(9);
             long fee = random.nextInt(3) == 0 ? 0L : 50000L;
-            Long eventId = createEvent(winners, reserves, fee, at(0, 10, 0), at(4, 10, 10), at(2, 18, 0));
+            // 같은 오픈 시각은 한 행사만 쓸 수 있다(#808). 30분씩 다른 칸으로 만든 뒤 함께 열리도록 같은 시각으로 옮긴다.
+            Long eventId = createEvent(winners, reserves, fee, at(0, 10, 0).plus(Duration.ofMinutes(30L * i)),
+                    at(4, 10, 10), at(2, 18, 0));
+            jdbc.update("UPDATE fan_meeting_events SET entry_opens_at = ?, first_notice_scheduled_at = ?, entry_closes_at = ? "
+                    + "WHERE event_id = ?", utc(at(0, 10, 0)), utc(at(0, 10, 0)), utc(at(0, 10, 10)), eventId);
             feeByEvent.put(eventId, fee);
             applicantsByEvent.put(eventId, Math.max(1, winners + reserves + random.nextInt(4) - 1));
         }

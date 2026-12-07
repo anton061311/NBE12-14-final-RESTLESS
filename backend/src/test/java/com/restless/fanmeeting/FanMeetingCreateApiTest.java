@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,7 @@ class FanMeetingCreateApiTest extends FanMeetingApiSupport {
 
     @BeforeEach
     void setUp() {
-        opensAt = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+        opensAt = nextOpenSlot();
         meetingAt = opensAt.plus(Duration.ofDays(3));
     }
 
@@ -49,7 +48,8 @@ class FanMeetingCreateApiTest extends FanMeetingApiSupport {
             String bearer = token(role);
             Long userId = userIdOf(bearer);
 
-            String res = create(bearer, body(opensAt, meetingAt))
+            Instant slot = nextOpenSlot();
+            String res = create(bearer, body(slot, slot.plus(Duration.ofDays(3))))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.eventId").isNumber())
                     .andReturn().getResponse().getContentAsString();

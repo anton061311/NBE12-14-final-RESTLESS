@@ -186,6 +186,9 @@ restless:
       # 행사 공지 시각 이후 가입한 회원의 응모를 막는다. 기본 꺼짐 (policy.md 7절).
       joined-at-check:
         enabled: ${FANMEETING_JOINED_AT_CHECK_ENABLED:false}
+    open-slot:
+      # 응모 오픈 시각은 30분 단위만 받는다 (#808). 같은 시각 중복 금지는 이 값과 무관하게 늘 검사한다.
+      enabled: true
 
 logging:
   pattern:

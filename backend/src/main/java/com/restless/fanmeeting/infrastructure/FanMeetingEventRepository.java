@@ -19,6 +19,23 @@ public interface FanMeetingEventRepository extends JpaRepository<FanMeetingEvent
     @Query("select e.title from FanMeetingEvent e where e.id = :id")
     Optional<String> findTitleById(@Param("id") Long id);
 
+    /** 오픈 시각 배정을 한 줄로 세우는 잠금 행을 잡는다. 트랜잭션이 끝날 때 풀린다. */
+    @Query(value = "SELECT id FROM fan_meeting_open_slot_lock WHERE id = 1 FOR UPDATE", nativeQuery = true)
+    Long lockOpenSlots();
+
+    /**
+     * excludedId가 아닌 오픈 전·응모 중 행사가 이 오픈 시각을 쓰는지. 생성은 excludedId에 0을 넘긴다.
+     * 수정은 자기 행사를 빼야 한다. 이 조회 전에 Hibernate가 새 시각으로 바꾼 자기 행사를 먼저 저장(flush)한다.
+     */
+    @Query("""
+            select count(e) > 0 from FanMeetingEvent e
+             where e.entryOpensAt = :opensAt
+               and e.status in (com.restless.fanmeeting.domain.FanMeetingStatus.SCHEDULED,
+                                com.restless.fanmeeting.domain.FanMeetingStatus.OPEN)
+               and e.id <> :excludedId
+            """)
+    boolean isOpenTimeTaken(@Param("opensAt") Instant opensAt, @Param("excludedId") long excludedId);
+
     @Query("""
             select e from FanMeetingEvent e
              where e.status <> com.restless.fanmeeting.domain.FanMeetingStatus.CANCELLED

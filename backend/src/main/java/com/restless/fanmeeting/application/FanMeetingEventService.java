@@ -9,6 +9,7 @@ import com.restless.fanmeeting.infrastructure.FanMeetingEventRepository;
 import com.restless.member.application.MemberService;
 import com.restless.member.domain.MemberRole;
 import java.time.Clock;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 공개 목록·상세 조회와 주최자 행사의 생성·오픈 전 수정·취소. */
@@ -28,11 +30,17 @@ public class FanMeetingEventService {
     private final FanMeetingEventRepository events;
     private final Clock clock;
     private final MemberService members;
+    private final FanMeetingOpenSlotGuard openSlots;
 
-    @Transactional(timeout = 5)
+    /** 오픈 시각이 바뀔 때만 오픈 시각 규칙을 본다. 잠금 순서는 Event → 오픈 시각 잠금 행. */
+    @Transactional(timeout = 5, isolation = Isolation.READ_COMMITTED)
     public FanMeetingEvent update(Long userId, Long eventId, FanMeetingSettings settings) {
         FanMeetingEvent event = lockOwned(userId, eventId);
+        Instant previousOpensAt = event.getEntryOpensAt();
         event.update(settings, clock.instant());
+        if (!settings.entryOpensAt().equals(previousOpensAt)) {
+            openSlots.claim(settings.entryOpensAt(), eventId);
+        }
         return event;
     }
 
@@ -58,9 +66,11 @@ public class FanMeetingEventService {
     }
 
     /** 행사를 만들고 ID를 돌려준다. 만든 회원이 그 행사의 주최자가 된다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long create(Long organizerId, FanMeetingSettings settings) {
-        return events.save(FanMeetingEvent.create(settings, organizerId, clock.instant())).getId();
+        FanMeetingEvent event = FanMeetingEvent.create(settings, organizerId, clock.instant());
+        openSlots.claim(settings.entryOpensAt(), 0L);
+        return events.save(event).getId();
     }
 
     @Transactional(readOnly = true)

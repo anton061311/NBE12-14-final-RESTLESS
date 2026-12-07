@@ -53,6 +53,8 @@
 - 필수 값 누락·형식 오류: 400 `INVALID_REQUEST`
 - `imageUrl`: 대표 이미지 URL. 업로드 없이 URL 문자열만 저장한다. 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 생략, null, 빈 문자열은 이미지 없음(null)이고 화면이 기본 포스터를 보여 준다.
 - 생성 규칙 위반([policy.md 3절](../../domains/fanmeeting/policy.md)): 400 `INVALID_FAN_MEETING_SETTINGS`, `message`에 어긴 규칙
+- `entryOpensAt`은 30분 단위(UTC `:00:00`, `:30:00`)여야 한다. 아니면 400 `INVALID_FAN_MEETING_SETTINGS`
+- 오픈 전·응모 중 행사가 같은 `entryOpensAt`을 쓰면 409 `FAN_MEETING_OPEN_TIME_TAKEN`. 겹친 행사의 정보는 주지 않는다. 취소한 행사의 시각은 다시 쓸 수 있다
 
 ## 행사 상세 `GET /api/fan-meetings/{eventId}`
 
@@ -189,7 +191,8 @@
 | 상황 | HTTP | 코드 |
 |---|---:|---|
 | 행사 없음 | 404 | `FAN_MEETING_NOT_FOUND` |
-| 생성 값 위반 | 400 | `INVALID_FAN_MEETING_SETTINGS` |
+| 생성 값 위반 (30분 단위 아님 포함) | 400 | `INVALID_FAN_MEETING_SETTINGS` |
+| 다른 행사가 쓰는 응모 오픈 시각 | 409 | `FAN_MEETING_OPEN_TIME_TAKEN` |
 | 로그인 안 함 / 토큰 만료 | 401 | `UNAUTHORIZED` (팀 공통) |
 | 관리자 권한 없음 | 403 | `FORBIDDEN` (팀 공통) |
 | 응모 시간 아님·마감 | 409 | `APPLICATION_WINDOW_CLOSED` |
@@ -236,4 +239,5 @@ POST /api/organizer/fan-meetings/{eventId}/cancel은 본문 없이 호출하고 
 최초 수정·취소는 SCHEDULED이고 기존 entry_opens_at보다 이전에만 가능하다. 정확히 같은 시각부터 거절한다.
 없는 행사는 404 FAN_MEETING_NOT_FOUND, 다른 주최자는 404 FAN_MEETING_NOT_FOUND, 상태·시각 위반은 409 FAN_MEETING_NOT_EDITABLE이다.
 일반 회원은 403 FORBIDDEN, 비로그인은 401 UNAUTHORIZED다. 새 설정의 도메인 검증은 400 INVALID_FAN_MEETING_SETTINGS이며 JSON·필수 필드는 400 INVALID_REQUEST다.
+오픈 시각을 바꾸면 생성과 같이 30분 단위(400 INVALID_FAN_MEETING_SETTINGS)와 중복(409 FAN_MEETING_OPEN_TIME_TAKEN)을 본다. 오픈 시각이 그대로면 보지 않는다. 상태·시각 위반(409 FAN_MEETING_NOT_EDITABLE)을 먼저 본다.
 취소 이유 코드 BEFORE_OPEN·실행 회원 ID는 로그에 남기고 컬럼은 추가하지 않는다. 취소 상세는 200 CANCELLED, 응모는 409 APPLICATION_WINDOW_CLOSED다.

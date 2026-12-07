@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 class FanMeetingImageUrlApiTest extends FanMeetingApiSupport {
 
     static String body(String imageUrlJson) {
-        Instant opensAt = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+        Instant opensAt = nextOpenSlot();
         return """
                 {"title":"연말 팬미팅","entryOpensAt":"%s","firstNoticeScheduledAt":"%s",
                  "winnerLimit":300,"reserveLimit":100,"feeAmount":50000,

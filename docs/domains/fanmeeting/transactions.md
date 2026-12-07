@@ -4,8 +4,8 @@ HTTP 응답·오류 코드는 [API 계약](../../contracts/api/fanmeeting.md)에
 
 ## 1. 잠금 규칙 (반드시 지킨다)
 
-1. **격리 수준은 `REPEATABLE READ`**(MySQL 기본)다. 단, 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 연 `READ_COMMITTED` 트랜잭션에서 실행된다. 그래서 Handler는 판정에 쓰는 행을 **먼저 잠근 뒤 읽는다**(잠그지 않은 조회는 바뀌지 않는 `event_id`만).
-2. **팬미팅 행 중에서는 항상 Event를 먼저 잠근다.** 그다음 Application → DrawRun → Order → Selection 순서. 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 결제 행을 먼저 잠근 상태라 `결제 행 → Event → Order → Selection`이 된다. **팬미팅 Worker와 API는 결제 행을 잠그지 않는다**(잠그면 Handler와 거꾸로 잠가 교착할 수 있다).
+1. **격리 수준은 `REPEATABLE READ`**(MySQL 기본)다. 단, 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 연 `READ_COMMITTED` 트랜잭션에서 실행된다. 그래서 Handler는 판정에 쓰는 행을 **먼저 잠근 뒤 읽는다**(잠그지 않은 조회는 바뀌지 않는 `event_id`만). 행사 생성·수정(12절)도 `READ_COMMITTED`다. 오픈 시각 잠금 행을 기다린 뒤 앞 트랜잭션이 커밋한 행사를 봐야 하기 때문이다.
+2. **팬미팅 행 중에서는 항상 Event를 먼저 잠근다.** 그다음 Application → DrawRun → Order → Selection 순서. 오픈 시각 잠금 행(`fan_meeting_open_slot_lock`)은 행사 생성·수정만 잡고, 수정에서는 Event 다음에 잡는다(12절). 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 결제 행을 먼저 잠근 상태라 `결제 행 → Event → Order → Selection`이 된다. **팬미팅 Worker와 API는 결제 행을 잠그지 않는다**(잠그면 Handler와 거꾸로 잠가 교착할 수 있다).
 3. **Event를 읽고 붙잡기만 하면 `FOR SHARE`:** 응모, 응모 취소, 결제 준비·결과 반영(Handler), 만료, 결제 포기.
 4. **Event를 고치거나 "세고 만드는" 일이면 `FOR UPDATE`:** 마감, 추첨 Claim·최종화, 승격(모집 완료 판정 포함).
 5. **`FOR SHARE`로 잡은 트랜잭션은 Event 행을 고치지 않는다.** 공유 잠금에서 배타 잠금으로 올리면 서로 교착한다.
@@ -344,11 +344,13 @@ COMMIT
 - 저장은 알림 전용 스레드가 한다. 요청·Worker 스레드는 알림 때문에 DB를 쓰지 않는다. 잠금 순서와 트랜잭션은 바뀌지 않는다.
 - 당첨·승격은 목록 하나를 작업 하나로 저장하므로 당첨자가 많아도 대기열(1,000)을 채우지 않는다.
 
-## 12. 오픈 전 행사 수정·취소
+## 12. 행사 생성과 오픈 전 수정·취소
+
+생성(`READ_COMMITTED`): 도메인 검증 → 30분 단위 확인 → 오픈 시각 잠금 행 FOR UPDATE → 같은 시각의 SCHEDULED·OPEN 행사가 있으면 409 `FAN_MEETING_OPEN_TIME_TAKEN` → INSERT → COMMIT. 잠금 행이 생성끼리, 생성과 수정을 한 줄로 세워 같은 시각 행사가 둘 생기지 않는다.
 
 회원 application 서비스로 ADMIN 여부를 잠금 전에 확인한다. 행사 존재는 일반 조회로 먼저 확인해 없는 행을 FOR UPDATE로 찾지 않는다.
 Event FOR UPDATE → 잠금 뒤 Clock → 주최자 또는 ADMIN 권한과 상태·기존 오픈 시각 재확인 → 수정 또는 취소 → COMMIT.
-수정은 생성과 같은 검증 메서드로 계산한 새 시각·조건을 저장한다. 취소는 CANCELLED이면 멱등 종료하며 그 외에는 SCHEDULED이고 now < entry_opens_at이어야 한다.
+수정(`READ_COMMITTED`)은 생성과 같은 검증 메서드로 계산한 새 시각·조건을 저장한다. 오픈 시각이 바뀌면 Event 다음에 오픈 시각 잠금 행을 잡고 생성과 같이 확인한다. Worker와 응모는 잠금 행을 잡지 않아 이 순서와 교착하지 않는다. 취소는 CANCELLED이면 멱등 종료하며 그 외에는 SCHEDULED이고 now < entry_opens_at이어야 한다.
 Open Worker도 같은 Event 배타 잠금을 사용한다. 변경이 먼저 커밋하면 Worker는 새 시각·취소 상태를 보고 열지 않는다. 오픈이 먼저 커밋하면 수정·취소는 잠금 뒤 OPEN을 보고 거절한다.
 수정과 취소도 직렬화된다. 취소가 먼저면 수정은 409다. 수정이 먼저이고 새 오픈 전이면 후속 취소도 가능하므로 두 응답이 200이고 최종 상태 CANCELLED일 수 있다.
 목록은 읽기 전용 트랜잭션이며 잠금을 잡지 않는다.
