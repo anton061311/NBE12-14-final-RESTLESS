@@ -15,6 +15,7 @@ import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -32,10 +33,13 @@ public class SellerAuctionService {
     private final MemberService memberService;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final AuctionScheduleGuard scheduleGuard;
 
     /** imageUrl은 대표 이미지 URL이다. null이나 빈 문자열이면 이미지 없이 등록한다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long create(Long sellerUserId, Terms terms, String imageUrl) {
+        scheduleGuard.lock();
+        scheduleGuard.validate(terms.startsAt(), terms.endsAt(), null);
         String url = requireImageUrl(imageUrl);
         Instant now = clock.instant();
         Long auctionId = auctions.save(Auction.schedule(sellerUserId, terms, now)).getId();
@@ -46,10 +50,14 @@ public class SellerAuctionService {
     }
 
     /** 수정은 모든 항목을 다시 받는다. imageUrl이 null이나 빈 문자열이면 대표 이미지를 지운다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Long update(Long userId, Long auctionId, Terms terms, String imageUrl) {
+        scheduleGuard.lock();
         String url = requireImageUrl(imageUrl);
         Auction auction = lockOwned(userId, auctionId);
+        if (!auction.getStartsAt().equals(terms.startsAt()) || !auction.getEndsAt().equals(terms.endsAt())) {
+            scheduleGuard.validate(terms.startsAt(), terms.endsAt(), auctionId);
+        }
         // 잠금을 얻은 뒤에 시각을 읽는다. 먼저 읽으면 잠금을 기다리는 사이 시작된 경매를 "시작 전"으로 본다.
         Instant now = clock.instant();
         auction.update(terms, now);

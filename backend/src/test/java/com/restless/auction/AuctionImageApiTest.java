@@ -99,6 +99,8 @@ class AuctionImageApiTest {
 
     @Test void 등록한_이미지_URL이_display_order_0_행으로_저장되고_목록과_상세에_나온다() throws Exception {
         Long withImage = created("\"https://cdn.example.com/auction/poster.jpg\"");
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long withoutImage = created(null);
         assertThat(imageRows(withImage)).isEqualTo(1);
         assertThat(storedUrl(withImage)).isEqualTo("https://cdn.example.com/auction/poster.jpg");
@@ -121,6 +123,8 @@ class AuctionImageApiTest {
 
     @Test void 빈_문자열은_이미지_없음이고_루트_상대_경로는_받는다() throws Exception {
         Long blank = created("\" \"");
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long relative = created("\"/posters/auction.jpg\"");
         assertThat(imageRows(blank)).isZero();
         assertThat(storedUrl(relative)).isEqualTo("/posters/auction.jpg");

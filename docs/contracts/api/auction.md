@@ -6,7 +6,7 @@
 >
 > 관련 코드: `backend/src/main/java/com/restless/auction/api/`, `backend/src/main/java/com/restless/credit/api/`, `backend/src/main/java/com/restless/common/error/ErrorCode.java`
 >
-> 마지막 확인: 2026-12-01 (#316 크레딧 충전, #623 구매 내역과 환불, #624 모의 출금)
+> 마지막 확인: 2026-12-07 (경매 시간 겹침 금지 추가와 구현 대조). 2026-12-01 (#316 크레딧 충전, #623 구매 내역과 환불, #624 모의 출금)
 
 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 
@@ -195,9 +195,11 @@ Content-Type: application/json
 - `extensionDurationSeconds`는 생략하면 60이고, 30 ~ 300만 받는다.
 - `imageUrl`은 선택이고 대표 이미지 URL이다. 업로드 없이 URL 문자열만 `auction_images`에 `display_order = 0` 행 하나로 저장한다. 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 생략, null, 빈 문자열은 이미지 없음이고 화면이 기본 포스터를 보여 준다.
 - 응답: 201 `{ "auctionId": 12 }`
+- 다른 경매와 간격: 예정(`SCHEDULED`)·진행 중(`OPEN`)인 다른 경매와 앞뒤로 30분 이상 떨어져야 한다. 주최자와 관계없이 전체 경매 기준이고, 다른 경매의 종료는 연장이 반영된 `endsAt`으로 본다. `새 startsAt < 다른 endsAt + 30분` 이고 `다른 startsAt < 새 endsAt + 30분`이면 409 `AUCTION_SCHEDULE_CONFLICT`다. 정확히 30분 간격은 허용한다 ([policy.md 4.1절](../../domains/auction/policy.md#41-경매-시간-겹침-금지-2026-12-07)).
 - 수정(PATCH)은 같은 필드를 **모두** 다시 받는다 (부분 수정 아님). 응답은 200과 상세 형식.
   `extensionDurationSeconds`를 빼면 기존 값을 유지하지 않고 60으로 바뀐다. 기존 값을 지키려면 함께 보낸다.
   `imageUrl`도 같다. 빼거나 null, 빈 문자열로 보내면 대표 이미지를 지운다. 이미지도 다른 항목처럼 시작 전에만 바꿀 수 있다.
+  수정도 같은 간격 검사를 하고 자기 자신은 뺀다. `startsAt`, `endsAt`이 저장된 값과 같으면 검사하지 않는다 (이미 겹친 기존 경매의 다른 항목을 고칠 수 있게).
 - 삭제(DELETE)는 204, 본문 없음.
 
 ## 목록
@@ -375,6 +377,7 @@ data: {"auctionId":12,"status":"OPEN","revision":15,
 | `AUCTION_CLOSED` | 409 | 종료 시각이 지남 |
 | `AUCTION_FORBIDDEN` | 403 | 본인 경매가 아님 |
 | `AUCTION_ALREADY_STARTED` | 409 | 시작된 경매는 수정·삭제 불가 |
+| `AUCTION_SCHEDULE_CONFLICT` | 409 | 다른 경매와 시간이 겹침 (앞뒤 30분 간격 미만). 등록·수정 |
 | `BID_AMOUNT_TOO_LOW` | 409 | 최소 입찰 가능 금액 미만. `details.minimumBidAmount` 포함 |
 | `BID_BY_SELLER` | 409 | 판매자 본인 입찰 |
 | `BID_ALREADY_HIGHEST` | 409 | 이미 현재 최고 입찰자 |

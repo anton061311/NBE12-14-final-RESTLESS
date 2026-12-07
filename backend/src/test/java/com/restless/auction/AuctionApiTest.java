@@ -195,7 +195,11 @@ class AuctionApiTest {
 
     @Test void 목록은_상태로_거르고_페이지를_나눈다() throws Exception {
         Long a = createdId(organizer);
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long b = createdId(organizer);
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long c = createdId(organizer);
         jdbc.update("UPDATE auctions SET status = 'OPEN' WHERE auction_id = ?", c);
 

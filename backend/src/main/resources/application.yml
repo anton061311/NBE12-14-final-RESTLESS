@@ -143,6 +143,9 @@ restless:
       cookie-secure: ${REFRESH_COOKIE_SECURE:true}
       same-site: Strict
   auction:
+    schedule-guard:
+      enabled: ${AUCTION_SCHEDULE_GUARD_ENABLED:true}
+      gap: 30m
     scheduler:
       # 경매 시작·종료 스케줄러. 테스트에서는 build.gradle이 false로 끈다.
       enabled: ${AUCTION_SCHEDULER_ENABLED:true}

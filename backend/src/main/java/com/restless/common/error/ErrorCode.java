@@ -50,6 +50,7 @@ public enum ErrorCode {
     AUCTION_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "아직 종료되지 않아 경매 결과가 없습니다."),
     AUCTION_FORBIDDEN(HttpStatus.FORBIDDEN, "이 경매를 변경할 권한이 없습니다."),
     AUCTION_ALREADY_STARTED(HttpStatus.CONFLICT, "이미 시작된 경매는 수정하거나 삭제할 수 없습니다."),
+    AUCTION_SCHEDULE_CONFLICT(HttpStatus.CONFLICT, "다른 경매와 시간이 겹칩니다. 앞뒤 경매와 30분 이상 띄워 주세요."),
     AUCTION_NOT_OPEN(HttpStatus.CONFLICT, "아직 시작하지 않은 경매입니다."),
     AUCTION_CLOSED(HttpStatus.CONFLICT, "종료된 경매입니다."),
     BID_BY_SELLER(HttpStatus.CONFLICT, "자신의 경매에는 입찰할 수 없습니다."),
