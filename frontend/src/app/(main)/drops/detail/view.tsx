@@ -13,6 +13,7 @@ import { IntroGate } from "@/lib/intro";
 import { closeTossPayment, openTossPayment } from "@/lib/toss";
 import { countdown, msLeft, won } from "@/lib/format";
 import { useLoad, useNow } from "@/lib/hooks";
+import { dropSale } from "@/lib/schedule";
 import LoadError from "@/components/LoadError";
 import { checkoutHref, isPaymentDeadlineError } from "@/lib/orders";
 import type { DropDetail, DropReservationCreated, DropReservationDetail, OrderDetail, OrderPage, PreparedPayment, QueueView } from "@/lib/types";
@@ -147,7 +148,8 @@ function DropPurchaseView({ id }: { id: number }) {
     };
   }, []);
 
-  const open = d ? ["ON_SALE", "OPEN"].includes(d.saleStatus) && msLeft(d.closesAt, now) > 0 && msLeft(d.opensAt, now) <= 0 : false;
+  // 화면을 연 시점의 saleStatus가 UPCOMING이어도 오픈 시각이 지나면 새로고침 없이 결제하기를 연다
+  const open = d ? dropSale(d, now) === "ON_SALE" : false;
   const variant = d?.variants.find((v) => v.variantId === variantId);
   const hasDefault = !!(profile?.defaultRecipient || profile?.defaultPhone || profile?.defaultAddress);
 
@@ -291,6 +293,11 @@ function DropPurchaseView({ id }: { id: number }) {
       } catch (e) {
         if (stopped) return;
         const err = e instanceof ApiError ? e : null;
+        if (err?.status === 401) {
+          // 로그인이 풀렸다. 조용히 반복하지 않고 멈춘다
+          setStep("idle");
+          return toast("로그인이 풀렸어요. 다시 로그인한 뒤 결제하기를 눌러 주세요.", "err");
+        }
         if (err?.status === 404) return leaveQueue("오래 응답이 없어 대기열에서 빠졌어요. 결제하기를 다시 누르면 맨 뒤에서 다시 기다려요.");
         if (err && (isBusy(err) || err.status === 429)) delay = retryDelay(err.retryAfterMs, 1000);
         else delay = pollDelay(queueRef.current);
@@ -512,8 +519,15 @@ function DropPurchaseView({ id }: { id: number }) {
     setNotice(null);
     if (!rec) {
       const err = failure;
-      setRetryReserve(true);
-      switch (reserveFailure(err)) {
+      const kind = reserveFailure(err);
+      // 결과를 모르는 경우만 같은 키로 다시 확인한다. 그 밖의 거절은 이 키로 만든 점유가 없다
+      setRetryReserve(kind === "unknown");
+      if (err?.status === 401) {
+        // 갱신까지 실패한 로그인 만료. 같은 키를 다시 보내지 않고 저장된 요청을 버린다
+        leaveToIdle("로그인이 풀렸어요. 다시 로그인한 뒤 결제하기를 눌러 주세요.");
+        return router.push(`/login?next=${encodeURIComponent(`/drops/detail?id=${id}`)}`);
+      }
+      switch (kind) {
         case "unknown":
           // 결과를 모른다. 실패로 단정하지 않고 같은 요청을 다시 보낼 수 있게 남긴다
           return toast("결과를 확인하지 못했어요. 결과 다시 확인을 눌러 주세요. 같은 요청이라 두 번 주문되지 않아요.", "err");
@@ -548,7 +562,7 @@ function DropPurchaseView({ id }: { id: number }) {
           return toast("이 드롭에 진행 중인 주문이 있어요. 내 주문에서 이어서 결제해 주세요.", "err");
         }
         case "invalid": return leaveToIdle("배송지 정보를 다시 확인해 주세요.");
-        default: return toast(err?.message ?? "주문하지 못했어요.", "err");
+        default: return leaveToIdle(err?.message ?? "주문하지 못했어요.");
       }
     }
     setPending(null);
@@ -576,9 +590,43 @@ function DropPurchaseView({ id }: { id: number }) {
       setDone(null); setQueue(null); setStep("idle"); setConfirmed(null); setPending(null);
       refreshDrop();
       toast("구매를 취소했어요. 다시 사려면 결제하기를 눌러 주세요.", "ok");
-    } catch (e) { if (active.current) toast((e as ApiError).message, "err"); }
+    } catch (e) {
+      if (active.current) {
+        toast((e as ApiError).message, "err");
+        // 이미 만료, 결제된 주문이면 서버 상태를 다시 읽어 화면을 맞춘다
+        if (e instanceof ApiError && e.status === 409 && e.code === "DROP_INVALID_STATE") syncReservation(done);
+      }
+    }
     finally { inflight.current = false; if (active.current) setBusy(false); }
   };
+
+  /** 서버의 재고 점유 상태를 읽어 RESERVED가 아니면 화면 상태를 맞춘다. 읽지 못하면 그대로 둔다 */
+  const syncReservation = (rec: DoneReservation): Promise<string | null> =>
+    api<DropReservationDetail>(`/api/drops/${id}/reservations/${rec.reservationId}`)
+      .then((r) => {
+        if (!active.current) return null;
+        if (r.status !== "RESERVED") setDoneStatus(r.status);
+        return r.status;
+      })
+      .catch(() => null);
+  const syncReservationEvent = useEffectEvent(syncReservation);
+
+  // 결제 기한이 지나면 새로고침 없이 상태를 다시 읽는다. 서버가 아직 만료로 바꾸지 않았으면 몇 번 더 읽는다
+  const deadlineAt = done && doneStatus === "RESERVED" ? done.expiresAt : null;
+  useEffect(() => {
+    if (!done || !deadlineAt) return;
+    const rec = done;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async (left: number) => {
+      const status = await syncReservationEvent(rec);
+      if (stopped || status !== "RESERVED" || left <= 0) return;
+      timer = setTimeout(() => void check(left - 1), 3000);
+    };
+    timer = setTimeout(() => void check(5), Math.max(0, msLeft(deadlineAt, Date.now())) + 1000);
+    return () => { stopped = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadlineAt, done?.reservationId]);
 
   /** 결제가 끝났거나 만료된 지난 주문을 접고 처음부터 고른다 */
   const startOver = () => {
@@ -719,9 +767,9 @@ function DropPurchaseView({ id }: { id: number }) {
                 </>
               ) : done ? (
                 <>
-                  <h3>{["EXPIRED", "RELEASED"].includes(doneStatus) ? "지난 주문이 끝났어요" : doneStatus === "DEADLINE" ? "결제 기한이 지났어요" : doneStatus === "CONFIRMED" ? "결제가 끝난 주문이 있어요" : "결제 확인 중이에요"}</h3>
+                  <h3>{["EXPIRED", "RELEASED"].includes(doneStatus) ? "지난 주문이 끝났어요" : doneStatus === "RESTORED" ? "환불된 주문이에요" : doneStatus === "DEADLINE" ? "결제 기한이 지났어요" : doneStatus === "CONFIRMED" ? "결제가 끝난 주문이 있어요" : "결제 확인 중이에요"}</h3>
                   <p className="fq-muted">
-                    {["RESERVED", "EXPIRED", "RELEASED", "DEADLINE", "CONFIRMED"].includes(doneStatus)
+                    {["RESERVED", "EXPIRED", "RELEASED", "DEADLINE", "CONFIRMED", "RESTORED"].includes(doneStatus)
                       ? `주문번호 #${done.orderId}의 상태는 주문 결제 화면에서 볼 수 있어요.`
                       : `주문번호 #${done.orderId}의 결제 결과를 확인하고 있어요. 확인이 끝나기 전에는 이 드롭을 새로 구매할 수 없어요.`}
                   </p>
@@ -731,7 +779,7 @@ function DropPurchaseView({ id }: { id: number }) {
                   >
                     주문 상태 보기
                   </Link>
-                  {["EXPIRED", "RELEASED"].includes(doneStatus) ? <button className="fq-btn is-ghost is-block" onClick={startOver}>옵션 다시 고르기</button> : null}
+                  {["EXPIRED", "RELEASED", "CONFIRMED", "RESTORED"].includes(doneStatus) ? <button className="fq-btn is-ghost is-block" onClick={startOver}>{doneStatus === "CONFIRMED" ? "다시 구매하기" : "옵션 다시 고르기"}</button> : null}
                 </>
               ) : (
                 <>

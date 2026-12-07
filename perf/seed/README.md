@@ -94,7 +94,7 @@ ID를 명시적으로 넣어서 시나리오가 값을 예측할 수 있다. 앱
 
 | 구분 | 이메일 | 닉네임 |
 |---|---|---|
-| 회원 | `fanq{ID}@fanq.com` | `{ID}번 회원` |
+| 회원 | `user{ID}@fanq.com`, ID는 최소 3자리로 0을 채운다 (user001, user1000) | `{ID}번 회원` |
 | 관리자 | `admin@fanq.com` | FANQ Administrator |
 | 주최자 n | `organizer{n}@fanq.com` | `organizer-{n}` |
 

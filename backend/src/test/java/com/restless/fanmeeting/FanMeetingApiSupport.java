@@ -14,10 +14,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -61,13 +61,26 @@ abstract class FanMeetingApiSupport {
         return Long.valueOf(tokenProvider.decoder().decode(bearer.substring("Bearer ".length())).getSubject());
     }
 
-    /** 주최자 API로 행사를 만든다. 오픈은 1시간 뒤, 팬미팅은 3일 뒤. 당첨 300명, 예비 100명. */
+    private static final long SLOT_SECONDS = 1800;
+    private static final Instant FIRST_SLOT = Instant.ofEpochSecond(
+            (Instant.now().plus(Duration.ofDays(30)).getEpochSecond() / SLOT_SECONDS + 1) * SLOT_SECONDS);
+    private static final AtomicLong USED_SLOTS = new AtomicLong();
+
+    /**
+     * 30분 단위 오픈 시각. 같은 JVM 안에서는 부를 때마다 다음 칸을 줘서 행사끼리 시각이 겹치지 않는다.
+     * 30일 뒤부터 쓴다. 시계를 내일 정오 등에 고정한 테스트가 직접 정한 오픈 시각과 겹치지 않게 한다.
+     */
+    static Instant nextOpenSlot() {
+        return FIRST_SLOT.plusSeconds(SLOT_SECONDS * USED_SLOTS.getAndIncrement());
+    }
+
+    /** 주최자 API로 행사를 만든다. 오픈은 빈 30분 칸, 팬미팅은 그 3일 뒤. 당첨 300명, 예비 100명. */
     Long createEvent(boolean opensAtPublic) throws Exception {
         return createEvent(opensAtPublic, 300, 100);
     }
 
     Long createEvent(boolean opensAtPublic, int winnerLimit, int reserveLimit) throws Exception {
-        Instant opensAt = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+        Instant opensAt = nextOpenSlot();
         String body = """
                 {"title":"연말 팬미팅","entryOpensAt":"%s","firstNoticeScheduledAt":"%s",
                  "winnerLimit":%d,"reserveLimit":%d,"feeAmount":50000,

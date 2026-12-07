@@ -30,7 +30,7 @@ INSERT INTO _perf_products VALUES
 INSERT INTO drops (id, concert_id, title, description, image_url, opens_at, closes_at, status, created_at)
 SELECT 1, 1, CONCAT(a.name, ' <', a.tour, '> 공식 응원봉 한정판'),
        CONCAT(a.name, ' 2026 투어 기념 한정 수량 응원봉. 1인 1개 구매.'),
-       'https://cdn.fanq.com/drops/hot.png',
+       '/drops/hot.svg',
        @t0 - INTERVAL 1 MINUTE, @t0 + INTERVAL @hot_window_hours HOUR, 'OPEN', @t0 - INTERVAL 7 DAY
 FROM _perf_artists a
 WHERE a.i = 0;
@@ -65,7 +65,7 @@ SELECT s.n + 2,
        2 + s.n DIV 10,
        CONCAT(a.name, ' <', a.tour, '> ', p.name),
        CONCAT(a.name, ' ', 2026 - (1 + s.n DIV 10) DIV 10, ' 투어 공식 MD. 판매 종료.'),
-       CONCAT('https://cdn.fanq.com/drops/archive-', s.n + 1, '.png'),
+       CONCAT('/drops/p-', MOD(s.n, 10), '.svg'),
        @t0 - INTERVAL ((@bg_drops - s.n) * 48 + 24) HOUR,
        @t0 - INTERVAL ((@bg_drops - s.n) * 48) HOUR,
        'CLOSED',
@@ -158,7 +158,7 @@ FROM drop_reservations r;
 INSERT INTO drops (id, concert_id, title, description, image_url, opens_at, closes_at, status, created_at)
 SELECT @warm_drop_id, 1, CONCAT(a.name, ' <', a.tour, '> 워밍업 전용 응원봉'),
        '부하 테스트 워밍업 전용. 측정 대상이 아니다.',
-       'https://cdn.fanq.com/drops/warmup.png',
+       '/drops/warmup.svg',
        @t0 - INTERVAL 1 MINUTE, @t0 + INTERVAL @hot_window_hours HOUR, 'OPEN', @t0 - INTERVAL 7 DAY
 FROM _perf_artists a
 WHERE a.i = 0 AND @warm_stock > 0;

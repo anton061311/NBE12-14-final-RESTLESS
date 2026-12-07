@@ -49,6 +49,7 @@ class OrganizerConcertApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mockMvc;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired org.testcontainers.mysql.MySQLContainer mysql;
     private Long ownerId;
     private Long otherId;
     private Long adminId;
@@ -70,6 +71,84 @@ class OrganizerConcertApiTest {
         entityManager.clear();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CREATE_CREATE", "UPDATE_UPDATE", "CREATE_UPDATE"})
+    void openingTimeIsExclusiveAcrossConcurrentOrganizers(String mode) throws Exception {
+        Long layout = layoutFor(venueId);
+        Long firstId = concertWithPeriod(null, null, layout, false);
+        Long secondId = concertWithPeriod(null, null, layout, false);
+        jdbc.update("UPDATE concerts SET seller_id=? WHERE id=?", otherId, secondId);
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        String target = "2037-01-01T00:00:00Z";
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Integer> first = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return openingRequest(mode.startsWith("CREATE"), ownerId, firstId, layout, target);
+            };
+            java.util.concurrent.Callable<Integer> second = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return openingRequest(mode.endsWith("CREATE"), otherId, secondId, layout, target);
+            };
+            var a = pool.submit(first); var b = pool.submit(second);
+            var statuses = java.util.List.of(a.get(20, java.util.concurrent.TimeUnit.SECONDS), b.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(statuses.stream().filter(x -> x == 200 || x == 201).count()).isEqualTo(1);
+            assertThat(statuses).contains(400);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE booking_opens_at=? AND deleted_at IS NULL", Integer.class,
+                    java.sql.Timestamp.from(Instant.parse(target)))).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            jdbc.update("DELETE FROM concerts WHERE seller_id IN (?,?)", ownerId, otherId);
+        }
+    }
+
+    @Test
+    void openingTimeValidationPreservesLegacyData() throws Exception {
+        Long layout = layoutFor(venueId);
+        Long id = concertWithPeriod(null, null, layout, false);
+        Long duplicate = concertWithPeriod(null, null, layout, false);
+        // Legacy duplicate times remain usable for an unchanged replay.
+        assertThat(openingRequest(false, ownerId, id, layout, OPENS)).isEqualTo(200);
+        assertThat(openingRequest(true, otherId, id, layout, OPENS)).isEqualTo(400);
+        for (String time : new String[]{"2037-01-01T00:01:00Z", "2037-01-01T00:30:01Z", "2037-01-01T00:30:00.001Z"}) {
+            assertThat(openingRequest(true, ownerId, id, layout, time)).isEqualTo(400);
+            assertThat(openingRequest(false, ownerId, id, layout, time)).isEqualTo(400);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE id IN (?,?) AND booking_opens_at=?", Integer.class,
+                id, duplicate, java.sql.Timestamp.from(Instant.parse(OPENS)))).isEqualTo(2);
+    }
+
+    @Test
+    void cancelledConcertOpeningCanBeReusedForCreateAndChange() throws Exception {
+        Long layout = layoutFor(venueId);
+        Long cancelled = concertWithPeriod(null, null, layout, false);
+        Long changing = concertWithPeriod(null, null, layout, false);
+        String reused = "2037-02-01T00:00:00Z";
+        jdbc.update("UPDATE concerts SET status='CANCELLED', booking_opens_at=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.parse(reused)), cancelled);
+        assertThat(openingRequest(false, ownerId, changing, layout, reused)).isEqualTo(200);
+        entityManager.flush();
+        assertThat(openingRequest(true, otherId, changing, layout, reused)).isEqualTo(400);
+        jdbc.update("UPDATE concerts SET booking_opens_at=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.parse("2037-02-01T01:00:00Z")), changing);
+        assertThat(openingRequest(true, otherId, changing, layout, reused)).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE booking_opens_at=? AND status='CANCELLED'", Integer.class,
+                java.sql.Timestamp.from(Instant.parse(reused)))).isEqualTo(1);
+    }
+
+    private int openingRequest(boolean create, Long actorId, Long id, Long layout, String time) throws Exception {
+        if (create) return mockMvc.perform(post("/api/organizer/concerts").with(actor(actorId, "ORGANIZER"))
+                .contentType("application/json").content("{\"venueId\":" + venueId + ",\"layoutId\":" + layout
+                        + ",\"title\":\"오픈 경합\",\"bookingOpensAt\":\"" + time + "\"}"))
+                .andReturn().getResponse().getStatus();
+        return mockMvc.perform(put("/api/organizer/concerts/{id}/booking-opens-at", id).with(actor(actorId, "ORGANIZER"))
+                .contentType("application/json").content("{\"bookingOpensAt\":\"" + time + "\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
     private Long member(String role) {
         Member member = Member.register(UUID.randomUUID() + "@example.com", "hash", "member", Instant.now());
         entityManager.persist(member);
@@ -82,6 +161,39 @@ class OrganizerConcertApiTest {
         return jwt().jwt(token -> token.subject(id.toString()))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
+
+    @Test
+    void previewsVenueLayoutSeatsWithAuthorization() throws Exception {
+        Long layout = layoutFor(venueId);
+        addSellableSeat(layout);
+        entityManager.flush();
+        String path = "/api/organizer/venues/{venueId}/layouts/{layoutId}/seats";
+        mockMvc.perform(get(path, venueId, layout).with(actor(ownerId, "ORGANIZER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].posX").exists())
+                .andExpect(jsonPath("$[0].sectionLabel").exists());
+        mockMvc.perform(get(path, venueId, layout).with(actor(userId, "USER"))).andExpect(status().isForbidden());
+        mockMvc.perform(get(path, venueId, layout)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path, venueId + 999999, layout).with(actor(ownerId, "ORGANIZER"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void listsVenuesAndTheirLayoutsForOrganizers() throws Exception {
+        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES ('Archived Hall', 'address', 'Asia/Seoul', 'ARCHIVED', UTC_TIMESTAMP(6))");
+        Long first = layoutFor(venueId);
+        Long second = layoutFor(venueId);
+        addSellableSeat(first);
+        entityManager.flush();
+        mockMvc.perform(get("/api/organizer/venues").with(actor(ownerId, "ORGANIZER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.name == 'Archived Hall')]").isEmpty())
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].name").value(org.hamcrest.Matchers.hasItem("Hall")))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[0].layoutId").value(org.hamcrest.Matchers.hasItem(first.intValue())))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[1].layoutId").value(org.hamcrest.Matchers.hasItem(second.intValue())))
+                .andExpect(jsonPath("$[?(@.venueId == " + venueId + ")].layouts[0].sellableSeats").value(org.hamcrest.Matchers.hasItem(1)));
+        mockMvc.perform(get("/api/organizer/venues").with(actor(userId, "USER"))).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/organizer/venues")).andExpect(status().isUnauthorized());
+    }
+
 
     @Test
     @DisplayName("주최자의 공연 등록은 로그인한 회원을 소유자로 저장하고 공개 전에는 고객 조회에 노출하지 않는다")
@@ -329,27 +441,21 @@ class OrganizerConcertApiTest {
     }
 
     @Test
-    void dropAndAuctionReferencesRemainAfterDeletion() throws Exception {
+    void auctionReferenceRemainsAfterDeletion() throws Exception {
         Long layoutId = layoutFor(venueId);
-        Long dropConcert = concertWithPeriod(null, null, layoutId, false);
         Long auctionConcert = concertWithPeriod(null, null, layoutId, false);
-        jdbc.update("INSERT INTO drops (concert_id,title,description,image_url,opens_at,closes_at,status,created_at) VALUES (?, 'drop','x','x','2027-01-01','2027-01-02','DRAFT',UTC_TIMESTAMP(6))", dropConcert);
         jdbc.update("INSERT INTO auctions (seller_user_id,performance_id,title,item_name,item_description,starting_price_amount,minimum_increment_amount,access_policy,status,starts_at,base_ends_at,ends_at,extension_duration_seconds,created_at,updated_at) VALUES (?,?,'auction','item','x',1,1,'PUBLIC','SCHEDULED','2027-01-01','2027-01-02','2027-01-02',30,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))", ownerId, auctionConcert);
         // 운영처럼 요청마다 별도 트랜잭션에서 FK 위반이 롤백되도록 준비 데이터를 커밋한다.
         org.springframework.test.context.transaction.TestTransaction.flagForCommit();
         org.springframework.test.context.transaction.TestTransaction.end();
         try {
-            for (Long id : java.util.List.of(dropConcert, auctionConcert)) {
-                mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/organizer/concerts/{id}", id)
-                        .with(actor(adminId, "ADMIN"))).andExpect(status().isNoContent());
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE id=? AND deleted_at IS NOT NULL", Integer.class, id)).isEqualTo(1);
-            }
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM drops WHERE concert_id=?", Integer.class, dropConcert)).isEqualTo(1);
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/organizer/concerts/{id}", auctionConcert)
+                    .with(actor(adminId, "ADMIN"))).andExpect(status().isNoContent());
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE id=? AND deleted_at IS NOT NULL", Integer.class, auctionConcert)).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auctions WHERE performance_id=?", Integer.class, auctionConcert)).isEqualTo(1);
         } finally {
-            jdbc.update("DELETE FROM drops WHERE concert_id=?", dropConcert);
             jdbc.update("DELETE FROM auctions WHERE performance_id=?", auctionConcert);
-            jdbc.update("DELETE FROM concerts WHERE id IN (?, ?)", dropConcert, auctionConcert);
+            jdbc.update("DELETE FROM concerts WHERE id=?", auctionConcert);
         }
     }
 
@@ -545,11 +651,16 @@ class OrganizerConcertApiTest {
                 .content(body.replace("1000", "0"))).andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concert_section_prices WHERE concert_id=?", Integer.class, concertId)).isZero();
         mockMvc.perform(put(path, concertId).with(actor(adminId, "ADMIN")).contentType("application/json").content(body))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].sectionLabel").value("A")).andExpect(jsonPath("$[0].price").value(1000));
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].sectionLabel").value("A"))
+                .andExpect(jsonPath("$[0].price").value(1000));
         mockMvc.perform(put(path, concertId).with(actor(ownerId, "ORGANIZER")).contentType("application/json")
                 .content(body.replace("1000", "2000").replace("VIP", "R"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].grade").value("R"));
         assertThat(jdbc.queryForObject("SELECT price FROM concert_section_prices WHERE concert_id=?", Long.class, concertId)).isEqualTo(2000L);
+        assertThat(jdbc.queryForObject("SELECT section_label FROM concert_section_prices WHERE concert_id=?", String.class, concertId)).isEqualTo("A");
+        mockMvc.perform(get("/api/organizer/concerts/{id}/layouts", concertId).with(actor(ownerId, "ORGANIZER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].sections[0].sectionLabel").value("A"))
+                .andExpect(jsonPath("$[0].sections[0].displayName").doesNotExist());
         entityManager.flush();
         jdbc.update("UPDATE concerts SET is_published=TRUE, ever_published=TRUE WHERE id=?", concertId);
         entityManager.clear();
@@ -890,39 +1001,6 @@ class OrganizerConcertApiTest {
     }
 
     @Test
-    @DisplayName("공연 삭제와 드롭 참조가 경합해도 드롭 참조를 유지한다")
-    void concertDeletionWaitsForUncommittedDropReference() throws Exception {
-        Long concertId = concertWithPeriod(null, null, layoutFor(venueId), false);
-        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
-        org.springframework.test.context.transaction.TestTransaction.end();
-        var inserted = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
-        try {
-            var reference = executor.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactionManager)
-                    .executeWithoutResult(status -> {
-                        jdbc.update("INSERT INTO drops (concert_id,title,description,image_url,opens_at,closes_at,status,created_at) VALUES (?, 'drop','x','x','2027-01-01','2027-01-02','DRAFT',UTC_TIMESTAMP(6))", concertId);
-                        inserted.countDown();
-                        try { release.await(20, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                    }));
-            assertThat(inserted.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var deletion = executor.submit(() -> mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                    .delete("/api/organizer/concerts/{id}", concertId).with(actor(adminId, "ADMIN"))).andReturn().getResponse().getStatus());
-            release.countDown();
-            reference.get(20, java.util.concurrent.TimeUnit.SECONDS);
-            assertThat(deletion.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(204);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM drops WHERE concert_id=?", Integer.class, concertId)).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM concerts WHERE id=?", Integer.class, concertId)).isEqualTo(1);
-        } finally {
-            release.countDown(); executor.shutdownNow();
-            assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            jdbc.update("DELETE FROM drops WHERE concert_id=?", concertId);
-            jdbc.update("DELETE FROM concert_section_prices WHERE concert_id=?", concertId);
-            jdbc.update("DELETE FROM concerts WHERE id=?", concertId);
-        }
-    }
-
-    @Test
     @DisplayName("공개된 공연의 회차 수정은 진행 중인 선점을 기다리지 않고 거절된다")
     void publishedPerformanceUpdateDoesNotWaitForHolds() throws Exception {
         Long layoutId = layoutFor(venueId);
@@ -1004,6 +1082,7 @@ class OrganizerConcertApiTest {
         org.springframework.test.context.transaction.TestTransaction.end();
         var firstDone = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
+        var firstConnectionId = new java.util.concurrent.atomic.AtomicLong();
         var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
         java.util.concurrent.Callable<Integer> create = () -> mockMvc.perform(post("/api/organizer/concerts/{id}/performances", concertId)
                 .with(actor(ownerId, "ORGANIZER")).contentType("application/json")
@@ -1013,6 +1092,7 @@ class OrganizerConcertApiTest {
         try {
             var first = executor.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
                 try {
+                    firstConnectionId.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
                     int result = (creationFirst ? create : remove).call();
                     firstDone.countDown();
                     if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("선행 트랜잭션 대기 초과");
@@ -1023,8 +1103,19 @@ class OrganizerConcertApiTest {
             var secondStarted = new java.util.concurrent.CountDownLatch(1);
             var second = executor.submit(() -> { secondStarted.countDown(); return (creationFirst ? remove : create).call(); });
             assertThat(secondStarted.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> second.get(500, java.util.concurrent.TimeUnit.MILLISECONDS))
-                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            try (var root = java.sql.DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
+                 var statement = root.prepareStatement("""
+                         SELECT COUNT(*) FROM performance_schema.data_lock_waits w
+                         JOIN performance_schema.data_locks blocking ON blocking.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                         JOIN performance_schema.threads holder ON holder.THREAD_ID = blocking.THREAD_ID
+                         WHERE blocking.OBJECT_SCHEMA = DATABASE() AND blocking.OBJECT_NAME = 'concerts'
+                           AND holder.PROCESSLIST_ID = ?
+                         """)) {
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).until(() -> {
+                    statement.setLong(1, firstConnectionId.get());
+                    try (var rows = statement.executeQuery()) { return rows.next() && rows.getInt(1) > 0; }
+                });
+            }
             release.countDown();
             assertThat(first.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(creationFirst ? 201 : 204);
             assertThat(second.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(creationFirst ? 204 : 404);
@@ -1137,6 +1228,7 @@ class OrganizerConcertApiTest {
         mockMvc.perform(put(pricePath, concertId).with(actor(adminId, "ADMIN"))
                 .contentType("application/json").content(prices)).andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM performance_seats ps JOIN performances p ON p.id=ps.performance_id WHERE p.concert_id=? AND ps.price=200", Integer.class, concertId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM performance_seats ps JOIN performances p ON p.id=ps.performance_id WHERE p.concert_id=? AND ps.grade='VIP'", Integer.class, concertId)).isEqualTo(2);
     }
 
     @Test

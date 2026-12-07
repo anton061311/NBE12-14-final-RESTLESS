@@ -2,8 +2,6 @@ package com.restless.drop.application;
 
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
-import com.restless.concert.application.ConcertQueryService;
-import com.restless.concert.application.OrganizerConcertService;
 import com.restless.drop.application.dto.CreateDropRequest;
 import com.restless.drop.application.dto.DropCatalogResponse.Admin;
 import com.restless.drop.application.dto.DropCatalogResponse.Managed;
@@ -14,60 +12,63 @@ import com.restless.member.application.MemberService;
 import com.restless.member.domain.MemberRole;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.HashSet;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 public class DropAdminService {
     static final ZoneId ORGANIZER_ZONE = ZoneId.of("Asia/Seoul");
-    static final int FIRST_OPEN_HOUR = 8;
-    static final int LAST_OPEN_HOUR = 22;
+    static final LocalTime FIRST_OPEN_TIME = LocalTime.of(8, 0);
+    static final LocalTime LAST_OPEN_TIME = LocalTime.of(22, 0);
 
     private final DropRepository drops;
     private final DropVariantRepository variants;
     private final DropInventoryRepository inventories;
-    private final ConcertQueryService concerts;
-    private final OrganizerConcertService organizerConcerts;
     private final MemberService members;
     private final DropQueueGateRepository queueGates;
     private final DropInventorySettings inventorySettings;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
+    private final DropOpenTimeGuard openTimeGuard;
 
     /** 관리자 등록. 주최자가 없는 드롭이 되고 관리자만 관리한다. 권한은 {@code /api/admin/**} 경로가 막는다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Admin create(CreateDropRequest request) {
         validate(request);
         return register(request, null);
     }
 
     /**
-     * 주최자 등록 (#429). 주최자는 본인 공연에만, 관리자는 모든 공연에 등록한다. 드롭 주최자는 공연 주최자다.
-     * 남의 공연과 없는 공연은 모두 404다.
+     * 주최자 등록 (#429). 드롭은 공연과 연결하지 않는다 (#740). 주최자가 등록하면 본인이 드롭 주최자가 된다.
+     * 관리자가 등록하면 관리자 API처럼 주최자가 없는 드롭이 되고 관리자만 관리한다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Admin createAsOrganizer(Long actorId, CreateDropRequest request) {
+        Long organizerId = isAdmin(actorId) ? null : actorId;
         validate(request);
         requireOrganizerOpenHour(request.opensAt());
-        Long organizerId = organizerConcerts.getManageable(actorId, request.concertId()).organizerId();
         return register(request, organizerId);
     }
 
     /**
-     * 주최자 오픈 시각은 KST 정각, 08:00부터 22:00까지만 받는다 (#438). 트래픽이 몰리는 시각을 운영이 예측할 수 있게 한다.
+     * 주최자 오픈 시각은 KST 08:00부터 22:00까지, 00분이나 30분만 받는다 (#438, #706). 트래픽이 몰리는 시각을 운영이 예측할 수 있게 한다.
      * 관리자 등록에는 적용하지 않는다.
      */
     static void requireOrganizerOpenHour(Instant opensAt) {
-        var local = opensAt.atZone(ORGANIZER_ZONE);
-        boolean onTheHour = local.getMinute() == 0 && local.getSecond() == 0 && local.getNano() == 0;
-        if (!onTheHour || local.getHour() < FIRST_OPEN_HOUR || local.getHour() > LAST_OPEN_HOUR) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "오픈 시각은 08시부터 22시까지 정각만 고를 수 있습니다.");
+        var time = opensAt.atZone(ORGANIZER_ZONE).toLocalTime();
+        boolean halfHour = time.getMinute() % 30 == 0 && time.getSecond() == 0 && time.getNano() == 0;
+        if (!halfHour || time.isBefore(FIRST_OPEN_TIME) || time.isAfter(LAST_OPEN_TIME)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "오픈 시각은 08시부터 22시까지 00분이나 30분만 고를 수 있습니다.");
         }
     }
 
@@ -76,6 +77,8 @@ public class DropAdminService {
         if (!request.opensAt().isBefore(request.closesAt()) || !request.closesAt().isAfter(now)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
+        // 관리자와 주최자 모두 00분이나 30분만 받는다. 중복 검사가 1초 차이로 빠져나가지 않게 한다 (#807).
+        DropOpenTimeGuard.requireHalfHour(request.opensAt());
         var codes = new HashSet<String>();
         for (var sku : request.variants()) {
             if (!codes.add(sku.skuCode())) {
@@ -85,9 +88,10 @@ public class DropAdminService {
     }
 
     private Admin register(CreateDropRequest request, Long organizerId) {
+        // 취소되지 않은 드롭과 같은 오픈 시각이면 거절한다. 잠금은 커밋까지 유지한다 (#807).
+        openTimeGuard.lockAndRequireFree(request.opensAt());
         var now = clock.instant();
-        concerts.getDetail(request.concertId());
-        Drop drop = drops.save(Drop.draft(request.concertId(), organizerId, request.title(), request.description(),
+        Drop drop = drops.save(Drop.draft(organizerId, request.title(), request.description(),
                 request.imageUrl(), request.opensAt(), request.closesAt(), now));
         for (var sku : request.variants()) {
             DropVariant variant;
@@ -140,7 +144,9 @@ public class DropAdminService {
         Drop drop = drops.findByIdForUpdate(dropId)
                 .filter(d -> d.isManageableBy(actorId, admin))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        drop.cancel(clock.instant());
+        Instant cancelledAt = clock.instant();
+        drop.cancel(cancelledAt);
+        events.publishEvent(new DropCancelledEvent(dropId, cancelledAt));
         return new Admin(drop.getId(), drop.getStatus());
     }
 
@@ -149,7 +155,7 @@ public class DropAdminService {
     public ManagedPage listManaged(Long actorId) {
         var sort = Sort.by(Sort.Direction.DESC, "createdAt", "id");
         var result = isAdmin(actorId) ? drops.findAll(sort) : drops.findAllByOrganizerId(actorId, sort);
-        return new ManagedPage(result.stream().map(d -> new Managed(d.getId(), d.getConcertId(), d.getOrganizerId(),
+        return new ManagedPage(result.stream().map(d -> new Managed(d.getId(), d.getOrganizerId(),
                 d.getTitle(), d.getStatus(), d.getOpensAt(), d.getClosesAt(), d.getCreatedAt())).toList());
     }
 

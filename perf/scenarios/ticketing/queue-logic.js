@@ -1,6 +1,7 @@
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { sleep } from 'k6';
+import { reserveWithRetry } from './reservation-retry.js';
 
 function json(res) { try { return res.json(); } catch (_) { return null; } }
 
@@ -79,8 +80,9 @@ export function runQueue(data, context) {
     if (!ids.length) break;
     const seatId = ids[(n + attempt * 7919) % ids.length];
     holdAttempts.add(1);
-    const hold = http.post(`${base}/api/ticket-reservations`, JSON.stringify({ performanceId, seatIds: [seatId] }),
-      { headers: withPass(headers(user, `perf-${runId}-${user.id}-${attempt}`)), tags: { name: 'POST reservation' } });
+    const key = `perf-${runId}-${user.id}-${attempt}`;
+    const hold = reserveWithRetry({ base, userId: user.id, performanceId, seatIds: [seatId], key,
+      requestHeaders: withPass(headers(user, key)) });
     holdCompleted.add(1);
     const code = (json(hold) || {}).code;
     if (hold.status === 201) {

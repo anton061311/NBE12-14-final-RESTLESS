@@ -180,6 +180,7 @@ class TicketSeatQueryApiTest {
                 .andExpect(jsonPath("$[1].grade").value("VIP"))
                 .andExpect(jsonPath("$[1].price").value(3_000_000_000L))
                 .andExpect(jsonPath("$[1].status").value("HELD"))
+                .andExpect(jsonPath("$[1].sectionName").doesNotExist())
                 .andExpect(jsonPath("$[1].currentHoldId").doesNotExist())
                 .andExpect(jsonPath("$[1].userId").doesNotExist());
     }

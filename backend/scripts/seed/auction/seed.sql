@@ -15,7 +15,7 @@
 --
 -- 입찰, 크레딧 확보, 낙찰은 넣지 않는다. 크레딧 지갑·내역과 맞춰야 해서 화면에서 직접 만든다.
 -- 유찰 경매는 입찰이 없으므로 크레딧과 무관하게 결과 행만 둔다.
--- 이미지는 1차 범위 밖이라 auction_images에 넣지 않는다 (policy.md).
+-- 대표 이미지는 frontend/public/posters/의 임시 포스터를 쓴다. 실제 사진이 생기면 주소만 바꾼다.
 -- revision: 시작 전 0, 시작하면 1, 종료하면 1 더 오른다.
 
 SET @seed_now = UTC_TIMESTAMP(6);
@@ -54,6 +54,14 @@ VALUES (1, 901, 'NOVA:LINE <AFTERGLOW> 서울 공연 친필 사인 포스터', '
         40000, 1000, 'ALL', 'CLOSED',
         @seed_now - INTERVAL 3 DAY, @seed_now - INTERVAL 1 DAY, @seed_now - INTERVAL 1 DAY, 60, @seed_now - INTERVAL 1 DAY, 2,
         @seed_now - INTERVAL 4 DAY, @seed_now - INTERVAL 1 DAY);
+
+INSERT INTO auction_images (auction_id, image_url, display_order, created_at)
+VALUES (1, '/posters/auction-1.svg', 0, @seed_now),
+       (2, '/posters/auction-2.svg', 0, @seed_now),
+       (3, '/posters/auction-3.svg', 0, @seed_now),
+       (4, '/posters/auction-4.svg', 0, @seed_now),
+       (5, '/posters/auction-5.svg', 0, @seed_now),
+       (6, '/posters/auction-6.svg', 0, @seed_now);
 
 INSERT INTO auction_results (auction_id, result_type, winning_bid_id, finalized_at)
 VALUES (6, 'UNSOLD', NULL, @seed_now - INTERVAL 1 DAY);

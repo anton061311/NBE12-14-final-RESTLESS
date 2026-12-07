@@ -2,7 +2,7 @@
 
 > 상태: 각 도메인 문서의 머리말을 따른다. 문서 머리말 양식과 상태 용어는 [contracts/README.md](../README.md)에 있다.
 >
-> 마지막 확인: 2026-11-23 (팬미팅 공개 목록·오픈 전 수정·취소 반영. #290 요청 횟수 제한 및 #271 공통 429 응답 설명 유지)
+> 마지막 확인: 2026-12-02 (#765 전체 엔드포인트 색인에 주최자 드롭 API 4개와 `GET /api/payments/latest` 추가). 이전: 2026-11-23 (팬미팅 공개 목록, 오픈 전 수정, 취소 반영. #290 요청 횟수 제한 및 #271 공통 429 응답 설명 유지)
 
 - 경로: `/api/...` ([ADR-0002](../../decisions/0002-common-conventions.md))
 - 인증: JWT Bearer. 토큰, Refresh 쿠키, 공개 경로, 역할 규칙은 [인증·회원 API](auth.md#인증-규칙)에 있다.
@@ -104,7 +104,7 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 
 - 권한: `공개` 로그인 없이 호출, `로그인` 토큰 필요, 역할 이름은 그 역할만 (`SecurityConfig` 기준)
 - `*` 경매 목록·상세·결과는 지금 공개 경로에 있지만, 경매 정책은 로그인 필요다. 공개 경로에서 빼는 작업이 남아 있다 ([auction.md](auction.md)).
-- 구현: 2026-11-17 컨트롤러 기준. `미구현`은 문서에만 있는 계획이다.
+- 구현: 2026-11-17 컨트롤러 기준. 주최자 드롭 API와 `GET /api/payments/latest` 행은 2026-12-02 컨트롤러로 확인해 더했다. `미구현`은 문서에만 있는 계획이다.
 
 | 도메인 | Method | Endpoint | 권한 | 구현 | 문서 |
 |---|---|---|---|---|---|
@@ -129,6 +129,10 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 | 티켓팅 | GET | `/api/tickets/{ticketId}` | 로그인 | 구현 | [ticketing.md](ticketing.md) |
 | 드롭 | POST | `/api/admin/drops` | ADMIN | 구현 | [drop.md](drop.md) |
 | 드롭 | POST | `/api/admin/drops/{dropId}/publish` | ADMIN | 구현 | [drop.md](drop.md) |
+| 드롭 | POST | `/api/organizer/drops` | ORGANIZER, ADMIN | 구현 | [drop.md](drop.md) |
+| 드롭 | GET | `/api/organizer/drops` | ORGANIZER, ADMIN | 구현 | [drop.md](drop.md) |
+| 드롭 | POST | `/api/organizer/drops/{dropId}/publish` | ORGANIZER, ADMIN | 구현 | [drop.md](drop.md) |
+| 드롭 | DELETE | `/api/organizer/drops/{dropId}` | ORGANIZER, ADMIN | 구현 | [drop.md](drop.md) |
 | 드롭 | GET | `/api/drops` | 공개 | 구현 | [drop.md](drop.md) |
 | 드롭 | GET | `/api/drops/{dropId}` | 공개 | 구현 | [drop.md](drop.md) |
 | 드롭 | POST | `/api/drops/{dropId}/queue/entries` | 로그인 | 구현 | [drop.md](drop.md) |
@@ -140,6 +144,7 @@ API를 찾을 때 쓰는 색인이다. 요청·응답·오류는 문서 열의 �
 | 주문 | GET | `/api/orders/{orderId}` | 로그인 | 구현 | [payment.md](payment.md) |
 | 결제 | POST | `/api/payments` | 로그인 | 구현 | [payment.md](payment.md) |
 | 결제 | POST | `/api/payments/confirm` | 로그인 | 구현 | [payment.md](payment.md) |
+| 결제 | GET | `/api/payments/latest` | 로그인 | 구현 | [payment.md](payment.md) |
 | 결제 | GET | `/api/payments/{paymentId}` | 로그인 | 구현 | [payment.md](payment.md) |
 | 결제 | POST | `/api/payments/{paymentId}/refunds` | 로그인 | 구현 | [payment.md](payment.md) |
 | 팬미팅 | GET | `/api/admin/fan-meetings/{eventId}/summary` | ADMIN | 구현 | [fanmeeting.md](fanmeeting.md) |

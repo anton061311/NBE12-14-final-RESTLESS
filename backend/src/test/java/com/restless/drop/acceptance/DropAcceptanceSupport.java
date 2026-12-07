@@ -1,5 +1,6 @@
 package com.restless.drop.acceptance;
 
+import com.restless.drop.DropOpenSlots;
 import com.jayway.jsonpath.JsonPath;
 import com.restless.TestcontainersConfiguration;
 import com.restless.auth.infrastructure.JwtProperties;
@@ -62,13 +63,11 @@ abstract class DropAcceptanceSupport {
     JwtTokenProvider tokens;
     final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     Long admin;
-    Long concertId;
 
     @BeforeEach
     void setUpSupport() {
         tokens = new JwtTokenProvider(jwtProperties, Clock.systemUTC());
         admin = newMember("ADMIN");
-        concertId = seedConcert();
     }
 
     @AfterEach
@@ -79,7 +78,7 @@ abstract class DropAcceptanceSupport {
         }
     }
 
-    // ---- 회원, 공연 ----
+    // ---- 회원 ----
 
     Long newMember(String role) {
         String email = UUID.randomUUID() + "@drop.test";
@@ -98,15 +97,6 @@ abstract class DropAcceptanceSupport {
     String token(Long memberId) {
         String role = jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, memberId);
         return tokens.issue(memberId, role).value();
-    }
-
-    Long seedConcert() {
-        Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES ('drop hall', 'seoul', 'Asia/Seoul', 'ACTIVE', ?)", now);
-        Long venueId = jdbc.queryForObject("SELECT MAX(id) FROM venues", Long.class);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, 'drop concert', 'SCHEDULED', ?)",
-                venueId, admin, now);
-        return jdbc.queryForObject("SELECT MAX(id) FROM concerts", Long.class);
     }
 
     // ---- 드롭 준비 (D1 API 사용) ----
@@ -145,27 +135,21 @@ abstract class DropAcceptanceSupport {
                     .formatted(s.skuCode(), s.optionName(), s.priceAmount(), s.totalQuantity()));
         }
         return """
-                {"concertId":%d,"title":"후드티 드롭","description":"한정판","imageUrl":"https://example.com/a.png",
+                {"title":"후드티 드롭","description":"한정판","imageUrl":"https://example.com/a.png",
                  "opensAt":"%s","closesAt":"%s","variants":[%s]}"""
-                .formatted(concertId, opensAt, closesAt, variants);
+                .formatted(opensAt, closesAt, variants);
     }
 
-    /** 등록만 한다 (DRAFT). */
     /**
-     * 등록 API로 만든다. 이미 끝난 기간은 등록 검증(D1 {@code closesAt > 서버 시각})에 걸리므로,
-     * 그때는 앞으로의 기간으로 등록한 뒤 시각만 옮긴다. 끝난 판매를 검증하는 테스트용이다.
+     * 등록만 한다 (DRAFT). 등록 API는 00분, 30분과 다른 드롭이 쓰지 않는 오픈 시각만 받으므로 (#807),
+     * 빈 시각으로 등록한 뒤 요청한 기간으로 옮긴다. 끝난 기간도 이렇게 만든다.
      */
     Long createDrop(Instant opensAt, Instant closesAt, List<Sku> skus) {
-        boolean ended = !closesAt.isAfter(now());
-        Instant registerOpens = ended ? now().plus(Duration.ofHours(1)) : opensAt;
-        Instant registerCloses = ended ? now().plus(Duration.ofHours(2)) : closesAt;
-        Response r = post("/api/admin/drops", admin, dropJson(registerOpens, registerCloses, skus));
+        Instant slot = DropOpenSlots.next();
+        Response r = post("/api/admin/drops", admin, dropJson(slot, slot.plus(Duration.ofHours(1)), skus));
         assertThat(r.status()).as(r.body()).isEqualTo(201);
         Long dropId = r.longAt("$.dropId");
-        if (ended) {
-            jdbc.update("UPDATE drops SET opens_at = ?, closes_at = ? WHERE id = ?",
-                    Timestamp.from(opensAt), Timestamp.from(closesAt), dropId);
-        }
+        DropOpenSlots.movePeriod(jdbc, dropId, opensAt, closesAt);
         return dropId;
     }
 

@@ -28,6 +28,8 @@
   letter-spacing: 0.5em;
   box-shadow: 0 20px 60px -10px rgba(123, 97, 255, 0.6);
 }
+.fq-stage-center rect { fill: var(--ux-accent); stroke: var(--ux-line-2); stroke-width: 2; }
+.fq-stage-center text { fill: #fff; font: 800 13px/1 var(--fq-mono); letter-spacing: 0.12em; text-anchor: middle; }
 .fq-hall-map {
   position: relative;
   width: 100%;
@@ -35,6 +37,8 @@
   margin-top: 18px;
   min-height: 260px;
 }
+.fq-hall-map.is-zoomed { aspect-ratio: 4 / 3; }
+.fq-hall-map.is-wide-layout { aspect-ratio: 3 / 1; }
 .fq-seat-refresh {
   position: absolute;
   right: 12px;
@@ -75,6 +79,14 @@
 .fq-seat.is-off {
   background: var(--ux-surface-3);
   cursor: not-allowed;
+}
+.fq-seat.is-dense {
+  border-radius: 18%;
+}
+.fq-seat.is-dense:hover:not(:disabled),
+.fq-seat.is-dense.is-mine {
+  transform: none;
+  box-shadow: none;
 }
 .fq-seat.is-mine {
   background: #ff5a6e;
@@ -236,7 +248,7 @@
 .fq-map-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 16px; font-size: 12px; color: var(--ux-ink-2); }
 .fq-map-meta b { color: var(--ux-accent); }
 .fq-section-dim { opacity: 0.15; pointer-events: none; }
-.fq-map-row { fill: var(--ux-ink-2); font-size: 7px; text-anchor: end; }
+.fq-map-row { fill: var(--ux-ink); font-size: 3px; font-weight: 700; paint-order: stroke; stroke: var(--ux-surface); stroke-width: 0.6px; stroke-linejoin: round; pointer-events: none; }
 .fq-map-empty { display: grid; place-content: center; min-height: 240px; text-align: center; font-size: 14px; line-height: 1.8; }
 .fq-section-picker { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--ux-line); }
 .fq-section-picker>.fq-between { gap: 12px; margin-bottom: 14px; }

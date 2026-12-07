@@ -33,9 +33,9 @@ class FanMeetingEventTest {
     void 오픈_시각이_현재와_같거나_과거면_거절() {
         Instant meetingAt = NOW.plus(Duration.ofDays(3));
 
-        assertInvalid(new FanMeetingSettings("팬미팅", NOW, NOW, 300, 100, 50_000L, meetingAt, null, true));
+        assertInvalid(new FanMeetingSettings("팬미팅", NOW, NOW, 300, 100, 50_000L, meetingAt, null, true, null));
         assertInvalid(new FanMeetingSettings("팬미팅", NOW.minusSeconds(1), NOW.minusSeconds(1), 300, 100, 50_000L,
-                meetingAt, null, true));
+                meetingAt, null, true, null));
     }
 
     @Test
@@ -82,7 +82,7 @@ class FanMeetingEventTest {
     private static FanMeetingSettings settings(Instant noticeAt, int winnerLimit, int reserveLimit, long feeAmount,
                                                Instant meetingAt, Instant promotionClosesAt) {
         return new FanMeetingSettings("팬미팅", OPENS, noticeAt, winnerLimit, reserveLimit, feeAmount, meetingAt,
-                promotionClosesAt, true);
+                promotionClosesAt, true, null);
     }
 
     private static void assertValid(FanMeetingSettings settings) {

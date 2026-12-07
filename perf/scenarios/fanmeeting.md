@@ -258,6 +258,7 @@ perf/scenarios/fanmeeting-check.sh
 | `START_OFFSET` | A `2s`, B `-2s`, C `-3s` | 기준 시각에서 부하 시작까지. `-2s`, `500ms`, `2s` |
 | `START_AT` | 기준 시각 + `START_OFFSET` | 시작 시각을 ISO-8601로 직접 줄 때 |
 | `PARTICIPANTS`, `USER_OFFSET` | 1000, 0 | `users.csv`의 USER 행 중 `USER_OFFSET` 다음부터 쓰는 계정 수. C는 같은 행사에 응모하지 않은 계정을 쓰도록 `USER_OFFSET`을 준다 |
+| `APPLY_RETRY` | `0` | `1`이면 응모의 `APPLICATION_BUSY`·`SERVER_BUSY`에 `Retry-After`(없으면 1초)와 0~50% 지터를 더해 최대 5회 재시도한다. 재시도 뒤 `ALREADY_APPLIED`는 내 응모를 조회해 `APPLIED`면 성공으로 처리한다. `fm_apply_retries`는 재전송 횟수, `fm_retry_final_failures`는 재시도 후 최종 실패 수다. 기본 `0`은 기존 요청과 임계값을 유지한다 |
 | `PEAK_RATE`, `RAMP`, `HOLD` | 1000, 5s, 20s | 최고 도착률(초당 반복), 오르는 시간, 유지 시간 (G는 쓰지 않음) |
 | `POLL_MIN`, `POLL_MAX`, `OPEN_WAIT` | 1s, 3s, 120s | G만. 회원마다 무작위 새로고침 간격, 오픈 뒤 OPEN이 보일 때까지 기다리는 최대 시간 |
 | `PRE_VUS`, `MAX_VUS` | 500, 3000 | 미리 만들 VU, 최대 VU |

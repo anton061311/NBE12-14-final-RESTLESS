@@ -6,6 +6,7 @@ import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.TransactionTimedOutException;
@@ -25,6 +26,21 @@ class FanMeetingApplicationRetrierTest {
         RuntimeException e = new RuntimeException(new SQLTimeoutException("Statement cancelled due to timeout"));
 
         assertThat(FanMeetingApplicationRetrier.retryReason(e)).contains("QUERY_TIMEOUT");
+    }
+
+    @Test
+    void DB_읽기전용_1290은_즉시_APPLICATION_BUSY로_분류한다() {
+        RuntimeException e = new RuntimeException(new SQLException("read only", "HY000", 1290));
+
+        assertThat(FanMeetingApplicationRetrier.retryReason(e)).contains("DB_READ_ONLY");
+    }
+
+    @Test
+    void 트랜잭션_시작_전_연결실패도_원인을_따라가_분류한다() {
+        RuntimeException e = new CannotCreateTransactionException("connection unavailable",
+                new RuntimeException(new SQLException("connection lost", "08006", 0)));
+
+        assertThat(FanMeetingApplicationRetrier.retryReason(e)).contains("DB_CONNECTION");
     }
 
     @Test

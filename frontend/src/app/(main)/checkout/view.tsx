@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import LoadError from "@/components/LoadError";
 import { useToast } from "@/components/Toast";
 import { ApiError, api } from "@/lib/api";
@@ -15,6 +15,25 @@ import type { MyFanMeetingOrder, OrderDetail, PaymentDetail, PreparedPayment } f
 type Phase = "FORM" | "PAID" | "FAILED" | "PAYMENT_REVIEW" | "REFUND_REVIEW" | "REFUNDED";
 type Hint = { kind?: string; title?: string; amount?: number; expires?: string; back?: string; eventId?: number; expired?: boolean };
 const newKey = () => crypto.randomUUID();
+const POLL_MS = 3000;
+const POLL_MAX = 100;
+const PAYMENT_STATUS_TEXT: Record<string, string> = {
+  PROCESSING: "승인 처리 중",
+  UNKNOWN: "결과 확인 중",
+  CANCEL_PENDING: "취소 처리 중",
+  CANCEL_UNKNOWN: "취소 결과 확인 중",
+};
+const paymentStatusText = (status: string | null) => (status && PAYMENT_STATUS_TEXT[status]) || "확인 중";
+
+/** 다시 조회해도 소용없는 응답이면 사용자에게 보여 줄 안내를 돌려준다 */
+function pollStopNotice(e: unknown): string | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.status === 401) return "로그인이 만료됐어요. 다시 로그인한 뒤 주문 내역에서 결과를 확인해 주세요.";
+  if (e.status === 403) return "이 결제를 확인할 권한이 없어요. 로그인한 계정을 확인해 주세요.";
+  if (e.status === 404) return "결제 정보를 찾을 수 없어요. 주문 내역에서 다시 확인해 주세요.";
+  return null;
+}
+const POLL_TIMEOUT_NOTICE = "확인이 오래 걸리고 있어요. 주문 내역에서 결과를 다시 확인해 주세요.";
 
 export default function CheckoutView({ orderId, hint }: { orderId: number; hint: Hint }) {
   const now = useNow();
@@ -45,6 +64,9 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
   const [busy, setBusy] = useState(false);
   const [paymentId, setPaymentId] = useState<number | null>(null);
   const paymentIdRef = useRef<number | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  // 재조회가 실패해도 이미 알고 있는 화면은 유지한다. 실패는 다음 조회에서 다시 확인한다.
+  const refresh = useCallback(() => { reload().catch(() => undefined); }, [reload]);
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [refundStatus, setRefundStatus] = useState<string | null>(null);
   const [refundFailed, setRefundFailed] = useState(false);
@@ -71,30 +93,44 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
   }, [order?.payment?.paymentId, order?.payment?.status, order?.status]);
 
   useEffect(() => {
-    if (phase !== "PAYMENT_REVIEW" || paymentId === null) return;
+    if (phase !== "PAYMENT_REVIEW") return;
     let stopped = false;
+    setReviewNotice(null);
     const poll = async () => {
-      while (!stopped) {
+      for (let n = 0; !stopped; n++) {
+        if (n >= POLL_MAX) { setReviewNotice(POLL_TIMEOUT_NOTICE); return; }
         try {
-          const payment = await api<PaymentDetail>(`/api/payments/${paymentId}`);
-          if (stopped) return;
-          setPaymentStatus(payment.status);
-          if (payment.status === "APPROVED") { setPhase("PAID"); void reload(); return; }
-          if (payment.status === "FAILED") { setPhase("FAILED"); void reload(); return; }
-          if (payment.status === "CANCELLED") { setPhase("REFUNDED"); void reload(); return; }
-        } catch { /* 다음 주기에 상태를 다시 확인 */ }
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+          if (paymentId === null) {
+            // 이번 시도의 결제 번호를 모른다. 이전 결제 기록으로 판정하지 않고 서버의 주문을 다시 읽는다.
+            // 새 결제가 확인되면 주문 상태 효과가 화면을 바꾼다.
+            await reload();
+          } else {
+            const payment = await api<PaymentDetail>(`/api/payments/${paymentId}`);
+            if (stopped) return;
+            setPaymentStatus(payment.status);
+            if (payment.status === "APPROVED") { setPhase("PAID"); refresh(); return; }
+            if (payment.status === "FAILED") { setPhase("FAILED"); refresh(); return; }
+            if (payment.status === "CANCELLED") { setPhase("REFUNDED"); refresh(); return; }
+          }
+        } catch (e) {
+          const notice = pollStopNotice(e);
+          if (notice && !stopped) { setReviewNotice(notice); return; }
+          /* 다음 주기에 상태를 다시 확인 */
+        }
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
     };
     void poll();
     return () => { stopped = true; };
-  }, [phase, paymentId, reload]);
+  }, [phase, paymentId, reload, refresh]);
 
   useEffect(() => {
     if (phase !== "REFUND_REVIEW" || paymentId === null) return;
     let stopped = false;
+    setReviewNotice(null);
     const poll = async () => {
-      while (!stopped) {
+      for (let n = 0; !stopped; n++) {
+        if (n >= POLL_MAX) { setReviewNotice(POLL_TIMEOUT_NOTICE); return; }
         try {
           const payment = await api<PaymentDetail>(`/api/payments/${paymentId}`);
           if (stopped) return;
@@ -102,20 +138,26 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
           const status = payment.refund?.status === "FAILED" && refundKey.current && refundStatus === "UNKNOWN"
             ? "UNKNOWN" : payment.refund?.status ?? "UNKNOWN";
           setRefundStatus(status);
-          if (status === "COMPLETED") { setPhase("REFUNDED"); void reload(); return; }
-          if (status === "FAILED") { refundKey.current = null; setRefundFailed(true); setPhase("PAID"); void reload(); return; }
-        } catch { /* 다음 주기에 다시 조회 */ }
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+          if (status === "COMPLETED") { setPhase("REFUNDED"); refresh(); return; }
+          if (status === "FAILED") { refundKey.current = null; setRefundFailed(true); setPhase("PAID"); refresh(); return; }
+        } catch (e) {
+          const notice = pollStopNotice(e);
+          if (notice && !stopped) { setReviewNotice(notice); return; }
+          /* 다음 주기에 다시 조회 */
+        }
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
     };
     void poll();
     return () => { stopped = true; };
-  }, [phase, paymentId, refundStatus, reload]);
+  }, [phase, paymentId, refundStatus, refresh]);
 
   const pay = async () => {
     if (!order) return;
     if (!order.payable) { toast("이 주문은 지금 결제할 수 없어요.", "err"); return; }
     setBusy(true);
+    // 이번 시도에서 서버가 준 결제 번호. 이전 실패 결제의 번호와 섞이지 않게 따로 둔다.
+    let preparedId: number | null = null;
     try {
       const payable = order.payable!;
       const prepared = await api<PreparedPayment>("/api/payments", {
@@ -123,9 +165,10 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
         idempotent: prepareKey.current,
         body: { payableType: payable.payableType, payableId: payable.payableId },
       });
+      preparedId = prepared.paymentId;
       setPaymentId(prepared.paymentId);
       paymentIdRef.current = prepared.paymentId;
-      if (prepared.status === "APPROVED") { setPhase("PAID"); void reload(); return; }
+      if (prepared.status === "APPROVED") { setPhase("PAID"); refresh(); return; }
       if (["PROCESSING", "UNKNOWN", "CANCEL_PENDING", "CANCEL_UNKNOWN"].includes(prepared.status)) {
         setPaymentStatus(prepared.status); setPhase("PAYMENT_REVIEW"); return;
       }
@@ -146,14 +189,17 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
         prepareKey.current = newKey();
       } else if (err.code === "PAYMENT_REJECTED") {
         const refund = err.details?.refund;
+        if (refund !== "COMPLETED" && preparedId === null) setPaymentId(null);
         setPhase(refund === "COMPLETED" ? "REFUNDED" : "PAYMENT_REVIEW");
-        void reload();
+        refresh();
         toast(refund === "COMPLETED" ? "주문을 처리할 수 없어 결제를 취소했어요. 결제 금액은 환불돼요." : "주문 결과와 환불 여부를 확인하고 있어요.", "info");
       } else if (isPaymentDeadlineError(err)) {
         setServerExpired(true);
-        void reload().catch(() => undefined);
+        refresh();
         toast("결제 기한이 지났어요.", "err");
-      } else if (err.isUnavailable && paymentIdRef.current !== null) {
+      } else if (err.isUnavailable && (preparedId !== null || paymentIdRef.current !== null)) {
+        // 결과를 모른다. 이전 실패 결제의 번호로 판정하지 않고, 번호를 모르면 주문을 다시 읽는다.
+        if (preparedId === null) setPaymentId(null);
         setPhase("PAYMENT_REVIEW");
         toast("결제 결과를 확인하고 있어요.", "info");
       } else toast(err.message, "err");
@@ -175,20 +221,21 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
       const result = await api<{ refundId: number; status: string }>(`/api/payments/${paymentId}/refunds`, {
         method: "POST", idempotent: refundKey.current, body: { reason: "사용자 환불 요청" },
       });
-      if (result.status === "COMPLETED") { setPhase("REFUNDED"); void reload(); }
+      if (result.status === "COMPLETED") { setPhase("REFUNDED"); refresh(); }
       else if (result.status === "FAILED") { refundKey.current = null; setRefundFailed(true); setPhase("PAID"); }
       else { setRefundStatus(result.status); setPhase("REFUND_REVIEW"); }
     } catch (e) {
       const err = e as ApiError;
-      if (err.code === "PAYMENT_REFUND_REJECTED" || err.code === "PAYMENT_NOT_REFUNDABLE") { refundKey.current = null; if (err.code === "PAYMENT_REFUND_REJECTED") setRefundFailed(true); toast(err.message, "err"); void reload().catch(() => undefined); }
+      if (err.code === "PAYMENT_REFUND_REJECTED" || err.code === "PAYMENT_NOT_REFUNDABLE") { refundKey.current = null; if (err.code === "PAYMENT_REFUND_REJECTED") setRefundFailed(true); toast(err.message, "err"); refresh(); }
       else if (err.code === "PAYMENT_REFUND_IN_PROGRESS" || err.code === "PAYMENT_ALREADY_REFUNDED") { setRefundStatus("UNKNOWN"); setPhase("REFUND_REVIEW"); }
       else if (err.isUnavailable) { setPhase("REFUND_REVIEW"); setRefundStatus("UNKNOWN"); }
       else toast(err.message, "err");
     } finally { setBusy(false); }
   };
 
-  if (error) return <LoadError error={error} backHref={backHref} />;
-  if (loading || !order) return <div className="fq-skel" style={{ height: 420, maxWidth: 560, margin: "0 auto" }} />;
+  // 이미 받은 주문이 있으면 재조회 실패나 로딩으로 화면을 바꾸지 않는다.
+  if (error && !order) return <LoadError error={error} backHref={backHref} />;
+  if (!order) return <div className="fq-skel" style={{ height: 420, maxWidth: 560, margin: "0 auto" }} />;
   const kind = hint.kind === "FAN_MEETING" ? ORDER_KIND.FAN_MEETING : ORDER_KIND[order.orderType];
   const title = orderTitle(order);
   const payableExpiresAt = order.payableExpiresAt;
@@ -203,7 +250,7 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
       {phase === "PAID" ? (
         <div className="fq-receipt-wrap">
           {/* 결제 완료: 종이 영수증 한 장. 값은 모두 서버가 준 주문 정보다 */}
-          <article className="fq-receipt" aria-label="결제 영수증">
+          <article className="fq-receipt" aria-label="결제 영수증" role="status">
             <header>
               <span>FANQ RECEIPT</span>
               <i className="fq-receipt-stamp" aria-hidden="true">PAID</i>
@@ -223,11 +270,11 @@ export default function CheckoutView({ orderId, hint }: { orderId: number; hint:
           <Link href="/me/orders" className="fq-btn is-grad is-block">주문과 참여 내역 보기</Link>
         </div>
       ) : phase === "FAILED" ? (
-        <div className="fq-card is-pad fq-done is-bad"><div className="fq-done-ico">!</div><span className="fq-chip is-live" style={{ alignSelf: "center" }}>결제 실패</span><h3>{left > 0 ? "결제가 거절됐어요" : "결제 기한이 지났어요"}</h3><p className="fq-muted">{left > 0 ? `${payableExpiresAt ? `결제 기한이 ${countdown(payableExpiresAt, now)} 남았어요` : "결제 기한이 남아 있어요"}. 다시 결제할 수 있어요.` : "결제 기한이 지났어요."}</p><button className="fq-btn is-hot is-block fq-big" disabled={left <= 0} onClick={retry}>다시 시도</button></div>
+        <div className="fq-card is-pad fq-done is-bad" role="status"><div className="fq-done-ico" aria-hidden="true">!</div><span className="fq-chip is-live" style={{ alignSelf: "center" }}>결제 실패</span><h3>{left > 0 ? "결제가 거절됐어요" : "결제 기한이 지났어요"}</h3><p className="fq-muted">{left > 0 ? `${payableExpiresAt ? `결제 기한이 ${countdown(payableExpiresAt, now)} 남았어요` : "결제 기한이 남아 있어요"}. 다시 결제할 수 있어요.` : "결제 기한이 지났어요."}</p><button className="fq-btn is-hot is-block fq-big" disabled={left <= 0} onClick={retry}>다시 시도</button></div>
       ) : phase === "PAYMENT_REVIEW" || phase === "REFUND_REVIEW" ? (
-        <div className="fq-card is-pad fq-done is-wait"><div className="fq-done-ico">…</div><span className="fq-chip is-warn" style={{ alignSelf: "center" }}>{phase === "PAYMENT_REVIEW" ? "결제 확인 중" : "환불 확인 중"}</span><h3>{phase === "PAYMENT_REVIEW" ? "결과를 확인하고 있어요" : "환불 결과를 확인하고 있어요"}</h3><p className="fq-muted">{phase === "PAYMENT_REVIEW" ? `결제 상태를 확인하고 있어요 (${paymentStatus ?? "확인 중"}).` : refundStatus === "REQUESTED" ? "환불 요청을 처리하고 있어요. 결과가 확인되면 상태가 바뀝니다." : "환불 결과가 아직 확정되지 않았어요. 자동으로 다시 확인하고 있어요."}</p>{phase === "REFUND_REVIEW" && refundKey.current && refundStatus === "UNKNOWN" ? <button className="fq-btn is-ghost is-block" disabled={busy} onClick={refund}>{busy ? "확인 중…" : "같은 환불 요청 확인"}</button> : null}<Link href="/me/orders" className="fq-btn is-ghost is-block">주문과 참여 내역으로</Link></div>
+        <div className="fq-card is-pad fq-done is-wait" role="status"><div className="fq-done-ico" aria-hidden="true">…</div><span className="fq-chip is-warn" style={{ alignSelf: "center" }}>{phase === "PAYMENT_REVIEW" ? "결제 확인 중" : "환불 확인 중"}</span><h3>{phase === "PAYMENT_REVIEW" ? "결과를 확인하고 있어요" : "환불 결과를 확인하고 있어요"}</h3><p className="fq-muted">{phase === "PAYMENT_REVIEW" ? `결제 상태를 확인하고 있어요 (${paymentStatusText(paymentStatus)}).` : refundStatus === "REQUESTED" ? "환불 요청을 처리하고 있어요. 결과가 확인되면 상태가 바뀝니다." : "환불 결과가 아직 확정되지 않았어요. 자동으로 다시 확인하고 있어요."}</p>{reviewNotice ? <p className="fq-muted" role="alert">{reviewNotice}{reviewNotice.startsWith("로그인") ? <> <Link href="/login">로그인</Link></> : null}</p> : null}{phase === "REFUND_REVIEW" && refundKey.current && refundStatus === "UNKNOWN" ? <button className="fq-btn is-ghost is-block" disabled={busy} onClick={refund}>{busy ? "확인 중…" : "같은 환불 요청 확인"}</button> : null}<Link href="/me/orders" className="fq-btn is-ghost is-block">주문과 참여 내역으로</Link></div>
       ) : phase === "REFUNDED" ? (
-        <div className="fq-card is-pad fq-done is-ok"><div className="fq-done-ico">↩</div><span className="fq-chip is-mint">환불 완료</span><h3>전액 환불이 확인됐어요</h3><Link href="/me/orders" className="fq-btn is-grad is-block">주문과 참여 내역 보기</Link></div>
+        <div className="fq-card is-pad fq-done is-ok" role="status"><div className="fq-done-ico" aria-hidden="true">↩</div><span className="fq-chip is-mint">환불 완료</span><h3>전액 환불이 확인됐어요</h3><Link href="/me/orders" className="fq-btn is-grad is-block">주문과 참여 내역 보기</Link></div>
       ) : (
         <div className="fq-card is-pad fq-done" style={{ textAlign: "left" }}><div className="fq-between"><div><span className="fq-eyebrow">ORDER #{order.orderId}, {kind.icon} {kind.label}</span><h3 style={{ marginTop: 4 }}>공통 결제</h3></div><span className={`fq-chip ${ORDER_STATUS[order.status]?.tone ?? ""}`}>{ORDER_STATUS[order.status]?.label ?? order.status}</span></div>
           <dl className="fq-kv"><dt>상품</dt><dd>{title}</dd>{payableExpiresAt && !closed ? <><dt>결제 기한까지</dt><dd className="fq-num">{left > 0 ? countdown(payableExpiresAt, now) : "기한 지남"}</dd></> : null}</dl>

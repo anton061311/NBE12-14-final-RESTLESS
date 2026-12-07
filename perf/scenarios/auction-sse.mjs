@@ -112,7 +112,7 @@ async function login(email) {
   if (response.status !== 200 || !body.accessToken) throw new Error(`login failed for account ${email.replace(/@.*/, '')}: HTTP ${response.status}`);
   return body.accessToken;
 }
-/** users.csv에서 fanq{first}~fanq{first+count-1}의 Access Token을 순서대로 읽는다. 빠지면 멈춘다. */
+/** users.csv에서 user{first}~user{first+count-1}의 Access Token을 순서대로 읽는다. 빠지면 멈춘다. */
 function loadSeedTokens(first, count) {
   const lines = readFileSync(`${SEED_OUT}/users.csv`, 'utf8').split('\n');
   const header = lines[0].split(',');
@@ -122,12 +122,12 @@ function loadSeedTokens(first, count) {
   for (const line of lines.slice(1)) {
     if (!line) continue;
     const cols = line.split(',');
-    const match = /^fanq(\d+)@fanq\.com$/.exec(cols[emailAt]);
+    const match = /^user(\d+)@fanq\.com$/.exec(cols[emailAt]);
     const offset = match ? Number(match[1]) - first : -1;
     if (offset >= 0 && offset < count) tokens[offset] = cols[tokenAt];
   }
   const missing = tokens.findIndex((token) => !token);
-  if (missing >= 0) throw new Error(`users.csv has no token for fanq${first + missing}@fanq.com; check SEED_OUT and the seed scale`);
+  if (missing >= 0) throw new Error(`users.csv has no token for user${String(first + missing).padStart(3, "0")}@fanq.com; check SEED_OUT and the seed scale`);
   return tokens;
 }
 /** 첫·마지막 토큰의 exp가 needUntilMs 전이면 멈춘다. 서명은 확인하지 않는다. */
@@ -491,7 +491,7 @@ async function main() {
   for (let i = 0; !seedTokens && i < ACCOUNTS; i++) {
     const scheduled = loginEpoch + i * 1000 / LOGIN_RATE;
     if (performance.now() < scheduled) await delay(scheduled - performance.now());
-    accountTokens.push(await login(`fanq${FIRST_ID + i}@fanq.com`));
+    accountTokens.push(await login(`user${String(FIRST_ID + i).padStart(3, "0")}@fanq.com`));
     metrics.observerLoginSucceeded++;
   }
   const observerLoginSeconds = (performance.now() - loginStartedAt) / 1000;
@@ -499,7 +499,7 @@ async function main() {
   measurementTokens = seedTokens && MEASURE_BID ? seedTokens.slice(ACCOUNTS, ACCOUNTS + 2) : [];
   for (const id of !seedTokens && MEASURE_BID ? metrics.measurementBidderIds : []) {
     await delay(1000 / LOGIN_RATE);
-    measurementTokens.push(await login(`fanq${id}@fanq.com`));
+    measurementTokens.push(await login(`user${String(id).padStart(3, "0")}@fanq.com`));
   }
   console.log(seedTokens
     ? `using seed tokens for ${ACCOUNTS} observers${MEASURE_BID ? ' and two measurement bidders' : ''} (${SEED_OUT}/users.csv)`

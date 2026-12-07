@@ -49,6 +49,7 @@ class AuctionApiTest {
         jdbc.update("DELETE FROM credit_holds");
         jdbc.update("DELETE FROM auction_results");
         jdbc.update("DELETE FROM auction_bids");
+        jdbc.update("DELETE FROM auction_images");
         jdbc.update("DELETE FROM auctions");
         organizer = token("ORGANIZER", "주최자");
         otherOrganizer = token("ORGANIZER", "다른주최자");
@@ -194,7 +195,11 @@ class AuctionApiTest {
 
     @Test void 목록은_상태로_거르고_페이지를_나눈다() throws Exception {
         Long a = createdId(organizer);
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long b = createdId(organizer);
+        startsAt = startsAt.plus(3, ChronoUnit.HOURS);
+        endsAt = endsAt.plus(3, ChronoUnit.HOURS);
         Long c = createdId(organizer);
         jdbc.update("UPDATE auctions SET status = 'OPEN' WHERE auction_id = ?", c);
 

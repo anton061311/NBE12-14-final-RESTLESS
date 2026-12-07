@@ -1,6 +1,6 @@
 # ADR-0001. 이벤트 처리 방식: Spring Event로 시작
 
-- 상태: DECIDED. 드롭 이벤트는 아직 구현하지 않았다
+- 상태: IMPLEMENTED. 드롭은 #685에서 `DropCancelledEvent`, `DropReservationResultEvent`를 발행하고 `DropNotificationListener`가 `AFTER_COMMIT`으로 받아 알림을 만든다 ([이벤트 계약](../contracts/events/drop.md)). 구매 완료(TX3 정상 승인) 이벤트와 알림은 아직 없다
 - 날짜: 2026-11-08
 - 관련: Drop 구매 확정(TX3), 전액 환불 확정(TX5)
 
@@ -27,6 +27,7 @@ Outbox + Kafka는 이벤트 유실을 막고 재처리를 지원하지만, 구�
 ## 관측 방법
 
 - PAID 주문 수와 생성된 알림 수를 비교하는 누락 확인 쿼리를 둔다.
+  - 현재 동작 (2026-12-02): 누락 확인 쿼리 `backend/src/test/resources/harness/notification-missing-events.sql`의 드롭 부분은 삭제 취소(`DROP_CANCELLED`)와 환불 완료(`DROP_REFUNDED`)만 센다. 구매 완료(PAID) 알림이 없으므로 PAID 주문 대비 알림은 세지 않는다. 이 관측 방법을 지금 쿼리에 맞출지, 구매 완료 알림을 만들어 PAID 를 셀지는 결정 필요다.
 - 장애 테스트: 부하를 거는 중 구매 확정 직후 서버를 강제 종료한 뒤 누락 건수를 측정한다.
 
 ## 재검토 조건 (결과를 보기 전에 미리 정함)

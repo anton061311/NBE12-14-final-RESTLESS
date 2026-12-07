@@ -408,7 +408,7 @@ class TicketReservationServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.TICKET_SCHEDULE_CHANGE_CLOSED));
         Long concertId = jdbc.queryForObject("SELECT concert_id FROM performances WHERE id=?", Long.class, fixture.performanceId());
         assertThatThrownBy(() -> organizerConcerts.update(fixture.firstUserId(), concertId, "공연", null,
-                java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2030, 12, 31), 121))
+                java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2030, 12, 31), 121, null))
                 .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.TICKET_SCHEDULE_CHANGE_CLOSED));
     }
 

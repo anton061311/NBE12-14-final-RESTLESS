@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class NotificationQueryService {
+    private static final int READ_BATCH_SIZE = 500;
     private final NotificationRepository notifications;
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -56,10 +57,20 @@ public class NotificationQueryService {
         if (maxId == null) return;
         userLock.acquire(userId);
         Instant now = clock.instant();
-        jdbc.update("""
+        // 범위 조건으로 바로 바꾸면 index merge가 다른 회원의 행까지 잠가 교착한다 (L-08). 잠금 없이 골라 PK로만 바꾼다.
+        // 같은 회원의 저장과 읽음은 회원 잠금으로 막혀 있어 고른 뒤에 바뀌지 않는다.
+        List<Long> unreadIds = jdbc.queryForList("""
+                SELECT notification_id FROM notifications
+                 WHERE user_id = ? AND notification_id <= ? AND read_at IS NULL ORDER BY notification_id
+                """, Long.class, userId, maxId);
+        jdbc.batchUpdate("""
                 UPDATE notifications SET read_at = ?, collapse_key = NULL, updated_at = ?
-                 WHERE user_id = ? AND notification_id <= ? AND read_at IS NULL
-                """, NotificationWriter.utc(now), NotificationWriter.utc(now), userId, maxId);
+                 WHERE notification_id = ? AND read_at IS NULL
+                """, unreadIds, READ_BATCH_SIZE, (statement, id) -> {
+            statement.setObject(1, NotificationWriter.utc(now));
+            statement.setObject(2, NotificationWriter.utc(now));
+            statement.setLong(3, id);
+        });
     }
 
     public record NotificationPage(List<NotificationItem> items, int page, int size, long totalElements, int totalPages) {}

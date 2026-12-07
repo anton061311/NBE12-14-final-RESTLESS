@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import com.restless.TestcontainersConfiguration;
 import com.restless.drop.application.dto.CreateDropRequest;
 import com.restless.drop.domain.DropReservation;
@@ -57,13 +58,7 @@ class DropWithdrawalGuardIntegrationTest {
     void stockHoldStatesBlockOnlyTheirOwnerEvenAfterDeadline(DropReservationStatus status) {
         var now = Instant.now();
         var name = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)",
-                name, Timestamp.from(now));
-        Long venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, name);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, user, name, Timestamp.from(now));
-        Long concert = jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, name);
-        Long drop = admin.create(new CreateDropRequest(concert, "상품", "설명", "url", now, now.plusSeconds(3600),
+        Long drop = DropOpenSlots.create(admin, jdbc, new CreateDropRequest("상품", "설명", "url", now, now.plusSeconds(3600),
                 List.of(new CreateDropRequest.Variant("FREE", "FREE", 1000L, 1)))).dropId();
         Long variant = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, drop);
         Long order = orders.saveAndFlush(Order.pendingPayment(user, OrderType.DROP, 1000, now)).getId();

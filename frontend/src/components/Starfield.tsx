@@ -8,8 +8,6 @@ type Props = {
   warp: boolean;
   /** 별 개수 배율(화면 넓이에 맞춰 조금씩 늘린다) */
   density?: number;
-  /** dark: 우주(기본), light: 새벽하늘 */
-  tone?: "dark" | "light";
   /** 페이지를 스크롤하면 그 속도만큼 잠깐 빨라진다 */
   scrollBoost?: boolean;
   /** false면 마우스를 따라 소실점이 움직이지 않는다(배경용) */
@@ -23,17 +21,16 @@ type Props = {
 
 type Star = { x: number; y: number; z: number; pz: number; c: number };
 
-const BG = { dark: "2,3,10", light: "236,233,247" };
+const BG = "2,3,10";
 
 /**
  * 원근 투영 별빛 공간. 화면 좌표 = 소실점 + (x, y) ÷ 깊이.
  * 지난 깊이에서 지금 깊이까지 선을 그어 속도만큼 늘어난 빛줄기를 만든다.
- * 원본(#330)의 고정 340×330 캔버스를 부모 크기에 맞춰 늘리고, 밝은 테마와 스크롤 가속을 더했다.
+ * 원본(#330)의 고정 340×330 캔버스를 부모 크기에 맞춰 늘리고, 스크롤 가속을 더했다.
  */
 export default function Starfield({
   warp,
   density = 1,
-  tone = "dark",
   scrollBoost = false,
   interactive = true,
   speed = 1,
@@ -42,10 +39,8 @@ export default function Starfield({
 }: Props) {
   const cvRef = useRef<HTMLCanvasElement>(null);
   const warpRef = useRef(warp);
-  const toneRef = useRef(tone);
   const speedCb = useRef(onSpeed);
   warpRef.current = warp;
-  toneRef.current = tone;
   speedCb.current = onSpeed;
 
   useEffect(() => {
@@ -65,7 +60,7 @@ export default function Starfield({
       s.c = Math.random();
       return s;
     };
-    const bg = (a: number) => `rgba(${BG[toneRef.current]},${a})`;
+    const bg = (a: number) => `rgba(${BG},${a})`;
 
     const resize = () => {
       const r = cv.getBoundingClientRect();
@@ -92,7 +87,6 @@ export default function Starfield({
     const steer = { x: 0, y: 0 };
 
     const draw = (dt: number) => {
-      const light = toneRef.current === "light";
       cx.fillStyle = bg(warpRef.current || v > 0.5 ? 0.35 : 0.9);
       cx.fillRect(0, 0, W, H);
       const ox = W / 2 + steer.x * W * 0.2;
@@ -118,17 +112,9 @@ export default function Starfield({
         const w = Math.max(0.6, (1 - s.z) * 2.6);
         // 워프할수록 푸르게, 일부 별은 축제 느낌의 분홍, 보라로
         const pinkish = s.c > 0.82;
-        let r: number, g: number, b: number;
-        if (light) {
-          r = pinkish ? 214 : Math.round(106 - blue * 40 * s.c);
-          g = pinkish ? 80 : Math.round(87 + blue * 50);
-          b = pinkish ? 150 : 242;
-        } else {
-          r = pinkish ? 255 : Math.round(255 - blue * 120 * s.c);
-          g = pinkish ? Math.round(170 + 60 * (1 - blue)) : Math.round(255 - blue * 40);
-          b = 255;
-        }
-        cx.strokeStyle = `rgba(${r},${g},${b},${(light ? a * 0.75 : a).toFixed(2)})`;
+        const r = pinkish ? 255 : Math.round(255 - blue * 120 * s.c);
+        const g = pinkish ? Math.round(170 + 60 * (1 - blue)) : Math.round(255 - blue * 40);
+        cx.strokeStyle = `rgba(${r},${g},255,${a.toFixed(2)})`;
         cx.lineWidth = w;
         cx.beginPath();
         cx.moveTo(px, py);
@@ -137,7 +123,7 @@ export default function Starfield({
       }
       if (blue > 0.05) {
         const gl = cx.createRadialGradient(ox, oy, 0, ox, oy, Math.max(W, H) * 0.35);
-        const c = light ? "123,97,255" : "120,190,255";
+        const c = "120,190,255";
         gl.addColorStop(0, `rgba(${c},${(0.25 * blue).toFixed(2)})`);
         gl.addColorStop(1, `rgba(${c},0)`);
         cx.fillStyle = gl;

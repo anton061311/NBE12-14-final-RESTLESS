@@ -1,5 +1,6 @@
 package com.restless.drop.acceptance;
 
+import com.restless.drop.DropOpenSlots;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -89,13 +90,17 @@ class DropSearchAcceptanceTest extends DropAcceptanceSupport {
     }
 
     private Long createDrop(String title, Instant opensAt) {
-        String json = dropJson(opensAt, opensAt.plus(Duration.ofHours(1)),
+        // 등록은 빈 30분 경계 시각만 받으므로 (#807) 빈 시각으로 등록한 뒤 기간을 옮긴다.
+        Instant slot = DropOpenSlots.next();
+        String json = dropJson(slot, slot.plus(Duration.ofHours(1)),
                 List.of(new Sku("SKU-" + UUID.randomUUID().toString().substring(0, 8), "M", 39000, 1)))
                 .replace("\"title\":\"후드티 드롭\"", "\"title\":\"" + title + "\"");
         assertThat(json).contains(title);
         Response r = post("/api/admin/drops", admin, json);
         assertThat(r.status()).as(r.body()).isEqualTo(201);
-        return r.longAt("$.dropId");
+        Long dropId = r.longAt("$.dropId");
+        DropOpenSlots.movePeriod(jdbc, dropId, opensAt, opensAt.plus(Duration.ofHours(1)));
+        return dropId;
     }
 
     private Long published(String title) {

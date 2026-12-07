@@ -2,10 +2,12 @@ package com.restless.auction.application;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.restless.auction.domain.Auction;
+import com.restless.auction.domain.AuctionImage;
 import com.restless.auction.domain.AuctionResult;
 import com.restless.auction.domain.AuctionResultType;
 import com.restless.auction.domain.AuctionStatus;
 import com.restless.auction.domain.Bid;
+import com.restless.auction.infrastructure.AuctionImageRepository;
 import com.restless.auction.infrastructure.AuctionRepository;
 import com.restless.auction.infrastructure.AuctionResultRepository;
 import com.restless.auction.infrastructure.BidRepository;
@@ -33,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuctionQueryService {
 
     private final AuctionRepository auctions;
+    private final AuctionImageRepository images;
     private final BidRepository bids;
     private final AuctionResultRepository results;
     private final MemberService memberService;
@@ -42,8 +45,9 @@ public class AuctionQueryService {
     public AuctionPage list(AuctionStatus status, int page, int size) {
         PageRequest pageable = PageRequest.of(page, size, sortFor(status));
         Page<Auction> result = status == null ? auctions.findAll(pageable) : auctions.findByStatus(status, pageable);
-        return new AuctionPage(result.map(AuctionSummary::of).getContent(), result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+        Map<Long, String> imageUrls = representativeImageUrls(result.map(Auction::getId).getContent());
+        return new AuctionPage(result.map(a -> AuctionSummary.of(a, imageUrls.get(a.getId()))).getContent(),
+                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
     @Transactional(readOnly = true)
@@ -63,7 +67,20 @@ public class AuctionQueryService {
                 auction.getMinimumIncrementAmount(), highestBid,
                 auction.minimumBidAmount(highest == null ? null : highest.getBidAmount()),
                 auction.getStartsAt(), auction.getEndsAt(), auction.getExtensionDurationSeconds(),
-                auction.getRevision(), clock.instant());
+                auction.getRevision(), clock.instant(),
+                images.findByAuctionIdAndDisplayOrder(auctionId, AuctionImage.REPRESENTATIVE_ORDER)
+                        .map(AuctionImage::getImageUrl).orElse(null));
+    }
+
+    private Map<Long, String> representativeImageUrls(List<Long> auctionIds) {
+        Map<Long, String> urls = new HashMap<>();
+        if (auctionIds.isEmpty()) {
+            return urls;
+        }
+        for (AuctionImage image : images.findByAuctionIdInAndDisplayOrder(auctionIds, AuctionImage.REPRESENTATIVE_ORDER)) {
+            urls.put(image.getAuctionId(), image.getImageUrl());
+        }
+        return urls;
     }
 
     /** 잠금 전 입찰 사전 확인용 최소 상태. API 응답에는 사용하지 않는다. */
@@ -164,11 +181,12 @@ public class AuctionQueryService {
     public record AuctionPage(List<AuctionSummary> items, int page, int size, long totalElements, int totalPages) {
     }
 
+    /** imageUrl은 대표 이미지(display_order 0) URL이고, 없으면 null이다. */
     public record AuctionSummary(Long auctionId, String title, String itemName, AuctionStatus status,
-                                 long startingPriceAmount, Instant startsAt, Instant endsAt) {
-        static AuctionSummary of(Auction a) {
+                                 long startingPriceAmount, Instant startsAt, Instant endsAt, String imageUrl) {
+        static AuctionSummary of(Auction a, String imageUrl) {
             return new AuctionSummary(a.getId(), a.getTitle(), a.getItemName(), a.getStatus(),
-                    a.getStartingPriceAmount(), a.getStartsAt(), a.getEndsAt());
+                    a.getStartingPriceAmount(), a.getStartsAt(), a.getEndsAt(), imageUrl);
         }
     }
 
@@ -179,11 +197,11 @@ public class AuctionQueryService {
                                 String sellerNickname, AuctionStatus status, long startingPriceAmount,
                                 long minimumIncrementAmount, HighestBid highestBid, long minimumBidAmount,
                                 Instant startsAt, Instant endsAt, int extensionDurationSeconds, long revision,
-                                Instant serverTime) {
+                                Instant serverTime, String imageUrl) {
         public AuctionDetail withServerTime(Instant currentTime) {
             return new AuctionDetail(auctionId, title, itemName, itemDescription, sellerNickname, status,
                     startingPriceAmount, minimumIncrementAmount, highestBid, minimumBidAmount, startsAt, endsAt,
-                    extensionDurationSeconds, revision, currentTime);
+                    extensionDurationSeconds, revision, currentTime, imageUrl);
         }
     }
 

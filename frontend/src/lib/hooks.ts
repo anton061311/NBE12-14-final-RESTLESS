@@ -58,16 +58,3 @@ export function useReducedMotion() {
     () => false,
   );
 }
-
-/** 현재 테마(data-theme). 기본은 우주(dark) */
-export function useTheme(): "light" | "dark" {
-  return useSyncExternalStore(
-    (cb) => {
-      const mo = new MutationObserver(cb);
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-      return () => mo.disconnect();
-    },
-    () => (document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"),
-    () => "dark",
-  );
-}

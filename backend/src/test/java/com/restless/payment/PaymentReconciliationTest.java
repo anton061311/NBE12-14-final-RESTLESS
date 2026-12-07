@@ -1,8 +1,15 @@
 package com.restless.payment;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.restless.TestcontainersConfiguration;
+import com.restless.auth.infrastructure.JwtProperties;
+import com.restless.auth.infrastructure.JwtTokenProvider;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
 import com.restless.support.RecordedLogs;
 import com.restless.payment.application.*;
 import com.restless.payment.application.payable.*;
@@ -19,6 +26,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.*;
 import org.springframework.context.ApplicationContext;
@@ -39,6 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     // 재확인 작업을 직접 실행해 검증하므로 IntelliJ JUnit 직접 실행에서도 자동 실행을 끈다.
     "restless.payment.reconcile.enabled=false"
 })
+@AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, PaymentReconciliationTest.Config.class})
 class PaymentReconciliationTest {
     static final Instant NOW = PaymentFlowTest.NOW;
@@ -56,6 +65,8 @@ class PaymentReconciliationTest {
     @PersistenceContext EntityManager entityManager;
     @Autowired PlatformTransactionManager tm;
     @Autowired ApplicationContext context;
+    @Autowired MockMvc mockMvc;
+    @Autowired JwtProperties jwtProperties;
     Long user;
 
     @BeforeEach
@@ -136,6 +147,260 @@ class PaymentReconciliationTest {
                             }
                             return refund;
                         });
+    }
+
+    @Test
+    void processingReviewIncludesInProgressAndDoesNotRepeat() throws Exception {
+        var p = prepare(1);
+        processing(p);
+        pg.results.put(p.pgOrderId(), new PgQueryResult.InProgress("IN_PROGRESS"));
+        double before = reviewCount("PROCESSING");
+        try (var logs = new RecordedLogs(PaymentTransactions.class)) {
+            age(299);
+            reconciler.runOnce();
+            assertThat(payment(p).getOperationReviewAt()).isNull();
+            age(329); // next eligible processing check; domain boundary is tested separately
+            concurrent(reconciler::runOnce, reconciler::runOnce);
+            assertThat(payment(p).getOperationReviewOpenAt()).isEqualTo(clock.now);
+            age(360);
+            reconciler.runOnce();
+            assertThat(reviewCount("PROCESSING")).isEqualTo(before + 1);
+            assertThat(logs.entries().stream().filter(e -> e.contains("operation_review.registered")))
+                    .hasSize(1);
+        }
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.PROCESSING);
+        assertThat(handler.approved).isEmpty();
+        assertThat(handler.failed).isEmpty();
+        assertThat(handler.refunded).isEmpty();
+        pg.results.put(p.pgOrderId(), approved(p));
+        age(391);
+        reconciler.runOnce();
+        assertThat(payment(p).getOperationReviewOpenAt()).isNull();
+        assertThat(payment(p).getOperationReviewResolvedAt()).isEqualTo(clock.now);
+        assertThat(payment(p).getOperationReviewAt()).isEqualTo(NOW.plusSeconds(329));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPROVED", "REJECTED"})
+    void recoveredPaymentDisappearsFromAdminListWhileUnresolvedPaymentRemains(String outcome) throws Exception {
+        var recovering = prepare(1);
+        fake.willLoseResponse(recovering.pgOrderId());
+        assertThat(confirm(recovering).status()).isEqualTo(PaymentStatus.UNKNOWN);
+        pg.results.put(recovering.pgOrderId(), new PgQueryResult.Unknown("temporarily unresolved"));
+        var stillPending = prepare(2);
+        processing(stillPending);
+        pg.results.put(stillPending.pgOrderId(), new PgQueryResult.InProgress("IN_PROGRESS"));
+        age(300);
+        reconciler.runOnce();
+        String token = authorization("ADMIN");
+        var before = mockMvc.perform(get("/api/admin/payments/operation-reviews").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2)).andReturn();
+        assertThat(com.jayway.jsonpath.JsonPath.<List<Number>>read(before.getResponse().getContentAsString(), "$.items[*].paymentId"))
+                .extracting(Number::longValue).containsExactlyInAnyOrder(recovering.paymentId(), stillPending.paymentId());
+        pg.results.put(recovering.pgOrderId(), outcome.equals("APPROVED") ? approved(recovering)
+                : new PgQueryResult.NotApproved("ABORTED", "DECLINED", "final rejection"));
+        age(331);
+        reconciler.runOnce();
+        assertThat(payment(recovering).getStatus()).isEqualTo(
+                outcome.equals("APPROVED") ? PaymentStatus.APPROVED : PaymentStatus.FAILED);
+        assertThat(payment(recovering).getOperationReviewOpenAt()).isNull();
+        assertThat(payment(recovering).getOperationReviewResolvedAt()).isEqualTo(clock.now);
+        assertThat(payment(stillPending).getOperationReviewOpenAt()).isNotNull();
+        mockMvc.perform(get("/api/admin/payments/operation-reviews").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].paymentId").value(stillPending.paymentId()));
+        assertThat(pg.approvals.get()).isEqualTo(1); // recovery queried the original payment, never approved again
+    }
+
+    @Test
+    void unknownReviewUsesFirstUnknownTimeAndRecovers() {
+        var p = prepare(1);
+        fake.willTimeout(p.pgOrderId());
+        confirm(p);
+        pg.results.put(p.pgOrderId(), new PgQueryResult.Unknown("timeout"));
+        age(290);
+        reconciler.runOnce();
+        assertThat(payment(p).getOperationReviewAt()).isNull();
+        age(300);
+        reconciler.runOnce();
+        assertThat(payment(p).getOperationReviewOpenAt()).isEqualTo(clock.now);
+        assertThat(payment(p).getUnknownSinceAt()).isEqualTo(NOW);
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.UNKNOWN);
+        pg.results.put(p.pgOrderId(), new PgQueryResult.NotApproved("ABORTED", "DECLINED", "declined"));
+        age(310);
+        reconciler.runOnce();
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(payment(p).getOperationReviewOpenAt()).isNull();
+    }
+
+    @Test
+    void failedUnknownCallbackStillRegistersProcessingReview() {
+        var p = prepare(1);
+        processing(p);
+        handler.unknownHook = () -> { throw new IllegalStateException("unknown handler failed"); };
+        pg.results.put(p.pgOrderId(), new PgQueryResult.Unknown("timeout"));
+        age(300);
+        reconciler.runOnce();
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.PROCESSING);
+        assertThat(payment(p).getUnknownSinceAt()).isNull();
+        assertThat(payment(p).getOperationReviewOpenAt()).isEqualTo(clock.now);
+    }
+
+    @Test
+    void approvedCallbackFailureRegistersAndFailedRecoveryDoesNotResolve() {
+        var p = prepare(1);
+        processing(p);
+        pg.results.put(p.pgOrderId(), approved(p));
+        handler.throwApproved = true;
+        age(300);
+        reconciler.runOnce();
+        assertThat(payment(p).getOperationReviewOpenAt()).isEqualTo(clock.now);
+        age(331);
+        reconciler.runOnce();
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.PROCESSING);
+        assertThat(payment(p).getOperationReviewResolvedAt()).isNull();
+        handler.throwApproved = false;
+        handler.approvedHook = failPaymentFlush(p);
+        age(362);
+        reconciler.runOnce();
+        assertThat(payment(p).getOperationReviewOpenAt()).isEqualTo(NOW.plusSeconds(300));
+        assertThat(payment(p).getOperationReviewResolvedAt()).isNull();
+        handler.approvedHook = () -> {};
+        handler.approvedDecision = ApprovalDecision.reject("cannot fulfill");
+        pg.cancelMode = "UNKNOWN";
+        age(393);
+        reconciler.runOnce();
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.CANCEL_UNKNOWN);
+        assertThat(payment(p).getOperationReviewOpenAt()).isNull();
+        assertThat(payment(p).getOperationReviewResolvedAt()).isEqualTo(clock.now);
+    }
+
+    @Test
+    void successfulLateApprovalDoesNotRegisterReview() {
+        var p = prepare(1);
+        processing(p);
+        pg.results.put(p.pgOrderId(), approved(p));
+        age(600);
+        double before = reviewCount("PROCESSING");
+        reconciler.runOnce();
+        assertThat(payment(p).getStatus()).isEqualTo(PaymentStatus.APPROVED);
+        assertThat(payment(p).getOperationReviewAt()).isNull();
+        assertThat(reviewCount("PROCESSING")).isEqualTo(before);
+    }
+
+    @Test
+    void currentSchemaRejectsProcessingWithoutApprovalStart() {
+        var p = prepare(1);
+        processing(p);
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE payments SET approval_started_at=NULL WHERE id=?", p.paymentId()))
+                .hasMessageContaining("ck_payments_approval_started_with_key");
+        assertThat(payment(p).getApprovalStartedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void adminReviewListIsPagedOrderedAndExcludesResolvedAndSecrets() throws Exception {
+        var first = prepare(1);
+        var second = prepare(2);
+        var resolved = prepare(3);
+        for (var p : List.of(first, second, resolved)) {
+            processing(p);
+            change(p, x -> x.registerOperationReview(NOW.plusSeconds(300)));
+        }
+        change(resolved, x -> x.approve(NOW, NOW.plusSeconds(301)));
+        var countPlan = jdbc.queryForMap("EXPLAIN SELECT COUNT(*) FROM payments WHERE operation_review_open_at IS NOT NULL");
+        assertThat(countPlan.get("key")).isEqualTo("idx_payments_operation_review_open");
+        var listPlan = jdbc.queryForMap("EXPLAIN SELECT * FROM payments WHERE operation_review_open_at IS NOT NULL ORDER BY operation_review_open_at, id LIMIT 20");
+        assertThat(String.valueOf(listPlan.get("possible_keys"))).contains("idx_payments_operation_review_open");
+        String token = authorization("ADMIN");
+        var response = mockMvc.perform(get("/api/admin/payments/operation-reviews?page=0&size=1")
+                        .header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].paymentId").value(first.paymentId()))
+                .andReturn();
+        assertThat(response.getResponse().getContentAsString())
+                .doesNotContain("paymentKey", "failureMessage", "idempotencyKey", first.pgOrderId());
+        mockMvc.perform(get("/api/admin/payments/operation-reviews?page=1&size=1")
+                        .header("Authorization", token))
+                .andExpect(jsonPath("$.items[0].paymentId").value(second.paymentId()));
+        for (String query : List.of("page=-1", "size=0", "size=101")) {
+            mockMvc.perform(get("/api/admin/payments/operation-reviews?" + query).header("Authorization", token))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void reviewListRequiresAdmin() throws Exception {
+        for (String role : List.of("USER", "ORGANIZER")) {
+            mockMvc.perform(get("/api/admin/payments/operation-reviews")
+                            .header("Authorization", authorization(role)))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/admin/payments/operation-reviews"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    String authorization(String role) {
+        // Reconciliation uses a historical mutable clock; JWT validation uses actual wall time.
+        return "Bearer " + new JwtTokenProvider(
+                jwtProperties, Clock.systemUTC()).issue(user, role).value();
+    }
+
+    @Test
+    void reviewNotifiesOnlyActiveAdminsAfterCommitOnceAndRollbackDoesNotNotify() throws Exception {
+        List<Long> recipients = new ArrayList<>();
+        try {
+            for (String role : List.of("ADMIN", "ADMIN", "ADMIN", "ORGANIZER")) {
+                jdbc.update("INSERT INTO users (email,password_hash,nickname,role,status,created_at,updated_at) VALUES (?, 'hash','review-admin',?,'ACTIVE',?,?)",
+                        UUID.randomUUID() + "@review.test", role, java.sql.Timestamp.from(NOW), java.sql.Timestamp.from(NOW));
+                recipients.add(jdbc.queryForObject("SELECT MAX(id) FROM users", Long.class));
+            }
+            jdbc.update("UPDATE users SET status='WITHDRAWN', deleted_at=UTC_TIMESTAMP(6) WHERE id=?", recipients.get(2));
+            var p = prepare(1);
+            processing(p);
+            pg.results.put(p.pgOrderId(), new PgQueryResult.InProgress("IN_PROGRESS"));
+            age(300);
+            reconciler.runOnce();
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                    assertThat(jdbc.queryForList("SELECT user_id FROM notifications WHERE event_key=? ORDER BY user_id", Long.class,
+                            "PAYMENT_REVIEW:" + p.paymentId())).containsExactly(recipients.get(0), recipients.get(1)));
+            age(331);
+            reconciler.runOnce();
+            // Replaying a committed event cannot duplicate existing users' notifications.
+            var event = new PaymentOperationReviewRegisteredEvent(p.paymentId(), PayableType.DROP, 1L,
+                    PaymentStatus.PROCESSING, clock.now);
+            new TransactionTemplate(tm).executeWithoutResult(tx -> context.publishEvent(event));
+            var rolledBack = new PaymentOperationReviewRegisteredEvent(-1L, PayableType.DROP, 1L,
+                    PaymentStatus.PROCESSING, clock.now);
+            new TransactionTemplate(tm).executeWithoutResult(tx -> {
+                context.publishEvent(rolledBack);
+                tx.setRollbackOnly();
+            });
+            // Wait for both executor lanes to finish earlier work before checking absence/counts.
+            var executor = context.getBean("notificationExecutor", com.restless.notification.application.NotificationExecutor.class);
+            CountDownLatch entered = new CountDownLatch(2), release = new CountDownLatch(1);
+            for (int i = 0; i < 2; i++) executor.execute(() -> { entered.countDown(); await(release); });
+            try { assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue(); }
+            finally { release.countDown(); }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE event_key=?", Long.class,
+                    "PAYMENT_REVIEW:" + p.paymentId())).isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE event_key='PAYMENT_REVIEW:-1'", Long.class)).isZero();
+            var notification = jdbc.queryForMap("SELECT type,title,body,target_type FROM notifications WHERE event_key=? LIMIT 1",
+                    "PAYMENT_REVIEW:" + p.paymentId());
+            assertThat(notification.get("type")).isEqualTo("PAYMENT_OPERATION_REVIEW");
+            assertThat(notification.get("body").toString()).contains("결제 #" + p.paymentId(), "DROP #1")
+                    .doesNotContain("key-", p.pgOrderId());
+        } finally {
+            for (Long id : recipients) jdbc.update("UPDATE users SET role='USER' WHERE id=?", id);
+        }
+    }
+
+    double reviewCount(String status) {
+        return meters.counter("payment.operation_review.registered", "status", status).count();
     }
 
     @Test

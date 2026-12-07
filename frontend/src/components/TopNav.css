@@ -1,0 +1,246 @@
+/* 제목 줄 메뉴. 왼쪽 로고와 페이지 제목, 오른쪽 도메인 메뉴와 알림, 프로필. 글자는 흰색이다 */
+.u040 {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+/* 본 화면 뒤의 별빛 하늘과 성운 */
+.u040-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.u040-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 520px at 85% -10%, var(--fq-aurora-a), transparent 60%),
+    radial-gradient(700px 520px at 5% 105%, var(--fq-aurora-b), transparent 60%),
+    radial-gradient(520px 420px at 55% 55%, var(--fq-aurora-c), transparent 70%);
+}
+
+.fq-top {
+  /* 별도 바 없이 제목 줄이 메뉴를 겸한다. 고정하지 않는다: 스크롤 연출 무대들이 top 14px에 붙는다 */
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 3vw, 40px);
+  color: #fff;
+}
+.fq-top a {
+  color: #fff;
+}
+.fq-top a:focus-visible,
+.fq-top button:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+
+.fq-top-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.fq-top-logo {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--ux-grad);
+  color: #0b0c12 !important;
+  font-size: 18px;
+  font-weight: 950;
+  transition: transform 0.35s var(--ux-ease), box-shadow 0.35s;
+}
+.fq-top-logo:hover,
+.fq-top-logo[aria-current="page"] {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 26px -2px rgba(255, 255, 255, 0.45);
+}
+.fq-top-logo:hover {
+  transform: translateY(-1px);
+}
+
+.fq-top-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(4px, 1.5vw, 20px);
+  flex: 1;
+  min-width: 0;
+}
+.fq-top-nav a {
+  position: relative;
+  padding: 8px 10px;
+  font-size: 14.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  opacity: 0.72;
+  transition: opacity 0.2s;
+}
+.fq-top-nav a:hover,
+.fq-top-nav a[aria-current="page"] {
+  opacity: 1;
+}
+.fq-top-nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ux-grad);
+}
+
+.fq-top-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+/* 알림은 종 모양만 보인다 */
+.fq-top .notification-bell {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+}
+.fq-top .notification-bell > span {
+  display: none;
+}
+.fq-top-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.fq-top-icon:hover {
+  opacity: 1;
+}
+.fq-top-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fq-top-icon span {
+  display: none;
+}
+.fq-top-me {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.fq-top-me i {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd3a8, #ff7a93 60%, #8b6cff);
+  transition: box-shadow 0.2s;
+}
+.fq-top-me:hover i,
+.fq-top-me[aria-current="page"] i {
+  box-shadow: 0 0 0 2px #fff;
+}
+.fq-top-login {
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+/* 로그아웃은 버튼이라 기본 테두리와 배경을 지운다 */
+button.fq-top-login {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+/* 본 화면. 제목 줄과 본문이 같은 좌우 여백을 쓴다 */
+.u040 > .u040-main {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding: 28px clamp(16px, 3vw, 40px) 60px;
+  animation: u040-arrive-main 1s 0.2s var(--ux-ease) backwards;
+}
+.u040-head {
+  margin-bottom: 22px;
+}
+.u040-head small {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--ux-ink-3);
+}
+.u040-head h1 {
+  margin: 4px 0 0;
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 880;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  text-shadow: 0 0 30px color-mix(in srgb, var(--ux-accent) 45%, transparent);
+  transition: opacity 0.2s, transform 0.4s var(--ux-spring);
+}
+.u040-head h1.swap {
+  opacity: 0;
+  transform: translateY(8px);
+}
+@keyframes u040-arrive-main {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+    filter: blur(8px);
+  }
+}
+
+/* 좁은 화면: 로고, 제목, 아이콘이 첫 줄, 메뉴가 둘째 줄에서 옆으로 넘긴다 */
+@media (max-width: 760px) {
+  .fq-top {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .fq-top-r {
+    margin-left: auto;
+  }
+  .fq-top-nav {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin: 0 -10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 6px;
+  }
+  .fq-top-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .fq-top-nav a {
+    font-size: 14px;
+  }
+  .u040 > .u040-main {
+    padding: 20px 16px 40px;
+  }
+}

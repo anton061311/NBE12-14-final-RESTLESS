@@ -108,7 +108,7 @@
 1. 경매 행 `FOR UPDATE`
 2. 본인(`seller_user_id`) 또는 ADMIN인지 확인. 아니면 `AUCTION_FORBIDDEN`
 3. `지금 < starts_at`인지 확인. 아니면 `AUCTION_ALREADY_STARTED`
-4. 수정이면 값을 검증한 뒤 바꾸고(`revision += 1`), 삭제면 행을 지운다
+4. 수정이면 값을 검증한 뒤 바꾸고(`revision += 1`) 대표 이미지 행을 추가, 교체, 삭제한다. 삭제면 대표 이미지 행을 먼저 지우고 경매 행을 지운다 (`auction_images`가 FK로 가리킨다)
 5. 커밋 → `AuctionChangedEvent` 발행 (시작 전 화면을 보던 연결에 바뀐 상태를 보내거나, 삭제면 연결을 닫는다)
 
 잠금을 얻은 뒤 읽은 시각으로 시작 시각을 확인하므로, 시작 스케줄러나 입찰과 경합해도 시작된 경매는 바뀌지 않는다. 잠금을 기다리는 사이 시작 시각이 지나면 `AUCTION_ALREADY_STARTED`다 (`SellerAuctionLockOrderTest`).

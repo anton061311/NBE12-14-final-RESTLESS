@@ -6,7 +6,7 @@
 >
 > 관련 코드: `backend/src/main/java/com/restless/notification/api/NotificationController.java`
 >
-> 마지막 확인: 2026-11-30 (#626 구현과 대조)
+> 마지막 확인: 2026-12-01 (#683, #684, #685 구현과 대조)
 
 모든 API는 로그인이 필요하고 본인 알림만 다룬다. 오류 응답 형식은 [README 공통 규칙 3](README.md#공통-규칙)을 따른다.
 
@@ -39,7 +39,7 @@
 }
 ```
 
-- `targetType`: `AUCTION`(경매 상세), `CREDIT_CHARGE`(구매 내역). 이동할 주소는 화면이 정한다.
+- `targetType`: `AUCTION`(경매 상세), `CREDIT_CHARGE`(구매 내역), `FAN_MEETING`(팬미팅 결과, #683), `TICKET`(내 티켓, #684), `ORDER`(주문 내역, #684, #685). `PAYMENT_OPERATION_REVIEW`(결제 ID, 관리자 운영 확인 최초 등록)도 제공한다. 이 값은 `/admin/payment-reviews`로 이동하며 읽음 처리한다. 값이 늘 수 있으므로 화면은 모르는 값이면 이동하지 않는다. 이동할 주소는 화면이 정한다.
 - 정렬은 `occurredAt` 내림차순, 같으면 `notificationId` 내림차순이다.
 
 ## 안 읽은 개수

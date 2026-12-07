@@ -7,6 +7,7 @@ import com.restless.concert.application.OrganizerLayoutService;
 import com.restless.concert.application.dto.OrganizerConcertInfo;
 import com.restless.concert.application.dto.OrganizerLayoutInfo;
 import com.restless.concert.application.dto.PerformanceInfo;
+import com.restless.common.validation.ImageUrl;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -53,7 +54,8 @@ public class OrganizerConcertController {
     @ResponseStatus(HttpStatus.CREATED)
     public OrganizerConcertInfo create(@LoginMember Long userId, @Valid @RequestBody CreateConcertRequest request) {
         return concerts.create(userId, request.venueId(), request.layoutId(), request.title(), request.description(),
-                request.periodStartDate(), request.periodEndDate(), request.durationMinutes(), request.bookingOpensAt());
+                request.periodStartDate(), request.periodEndDate(), request.durationMinutes(), request.bookingOpensAt(),
+                request.imageUrl());
     }
 
     @GetMapping("/{concertId}")
@@ -79,7 +81,7 @@ public class OrganizerConcertController {
     public OrganizerConcertInfo update(@LoginMember Long userId, @PathVariable Long concertId,
                                        @Valid @RequestBody UpdateConcertRequest request) {
         return concerts.update(userId, concertId, request.title(), request.description(), request.periodStartDate(),
-                request.periodEndDate(), request.durationMinutes());
+                request.periodEndDate(), request.durationMinutes(), request.imageUrl());
     }
 
     @PutMapping("/{concertId}/venue-layout")
@@ -139,13 +141,16 @@ public class OrganizerConcertController {
                                        @NotBlank @Size(max = 200) String title,
                                        @Size(max = 5000) String description,
                                        LocalDate periodStartDate, LocalDate periodEndDate,
-                                       @Positive Integer durationMinutes, Instant bookingOpensAt) { }
+                                       @Positive Integer durationMinutes, Instant bookingOpensAt,
+                                       @ImageUrl String imageUrl) { }
 
     /** 예매 오픈은 공연 값을 쓴다. 예매 마감을 비우면 회차 시작 전날 17시(공연장 시간대)다. */
     public record CreatePerformanceRequest(@NotNull Instant startsAt, Instant bookingClosesAt,
                                            @NotNull @Positive Integer maxTicketsPerUser) { }
 
+    /** 화면의 전체 값을 보낸다. imageUrl을 빼거나 비우면 이미지를 지운다. */
     public record UpdateConcertRequest(@NotBlank @Size(max = 200) String title,
                                        @Size(max = 5000) String description, LocalDate periodStartDate,
-                                       LocalDate periodEndDate, @Positive Integer durationMinutes) { }
+                                       LocalDate periodEndDate, @Positive Integer durationMinutes,
+                                       @ImageUrl String imageUrl) { }
 }

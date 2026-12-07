@@ -3,6 +3,7 @@ package com.restless.fanmeeting.application;
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
 import com.restless.fanmeeting.domain.FanMeetingApplication;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.util.Optional;
@@ -49,6 +50,7 @@ public class FanMeetingApplicationRetrier {
 
     private final FanMeetingApplicationService applicationService;
     private final FanMeetingApplicationEligibility eligibility;
+    private final MeterRegistry meterRegistry;
 
     /**
      * 가입 시각 검사(트랜잭션 전) 뒤 응모를 시도한다.
@@ -76,9 +78,11 @@ public class FanMeetingApplicationRetrier {
                 if (reason.isEmpty()) {
                     throw e;
                 }
+                if (reason.get().equals("DB_READ_ONLY") || reason.get().equals("DB_CONNECTION")) {
+                    throw busy(eventId, attempt, reason.get());
+                }
                 if (attempt >= MAX_ATTEMPTS) {
-                    log.warn("FANMEETING_APPLY_BUSY eventId={} attempts={} reason={}", eventId, attempt, reason.get());
-                    throw new BusinessException(ErrorCode.APPLICATION_BUSY);
+                    throw busy(eventId, attempt, reason.get());
                 }
                 log.info("FANMEETING_APPLY_RETRY eventId={} attempt={} reason={}", eventId, attempt, reason.get());
                 pause();
@@ -86,8 +90,15 @@ public class FanMeetingApplicationRetrier {
         }
     }
 
-    /** 재시도할 실패면 이유(오류 번호)를, 아니면 빈 값을 준다. 업무 예외(BusinessException)는 재시도하지 않는다. */
+    /**
+     * 503으로 끝낼 실패면 이유를, 아니면 빈 값을 준다. DB 전환 중 실패(DB_READ_ONLY, DB_CONNECTION)는 재시도하지 않고 바로
+     * 503이고(#717), 그 밖의 이유(오류 번호, 시간 초과)는 재시도한다. 업무 예외(BusinessException)는 빈 값이다.
+     */
     static Optional<String> retryReason(Throwable e) {
+        Optional<String> switchReason = databaseSwitchReason(e);
+        if (switchReason.isPresent()) {
+            return switchReason;
+        }
         if (e instanceof BusinessException) {
             return Optional.empty();
         }
@@ -106,6 +117,30 @@ public class FanMeetingApplicationRetrier {
             }
         }
         return Optional.empty();
+    }
+
+    /** DB 전환 중 실패는 재시도하지 않고 바로 응답한다. */
+    private static Optional<String> databaseSwitchReason(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && sql.getErrorCode() == 1290) {
+                return Optional.of("DB_READ_ONLY");
+            }
+        }
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql) {
+                String state = sql.getSQLState();
+                if (state != null && state.startsWith("08")) {
+                    return Optional.of("DB_CONNECTION");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private BusinessException busy(Long eventId, int attempts, String reason) {
+        log.warn("FANMEETING_APPLY_BUSY eventId={} attempts={} reason={}", eventId, attempts, reason);
+        meterRegistry.counter("fanmeeting.apply.busy", "reason", reason).increment();
+        return new BusinessException(ErrorCode.APPLICATION_BUSY);
     }
 
     /** 응모 행이 이미 있어 난 고유 키 위반인지: 1062이고 (event_id, user_id) 고유 키 이름이 오류 문구에 있다. */

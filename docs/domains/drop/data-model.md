@@ -2,7 +2,7 @@
 
 > 관련 코드: `backend/src/main/resources/db/migration/V*__drop_*.sql`, `backend/src/main/java/com/restless/drop/domain/`
 >
-> 마지막 확인: 2026-11-28 (#551 게이트 행의 입장 속도 창 V20261128_1800과 대조). 이전: 2026-11-25 (#430 삭제 시각 V20261125_1700과 대조. #429 주최자 컬럼 V20261125_1500과 대조. 이전: 2026-11-24 (#377 입장 순번 인덱스 V20261124_1700과 대조. 2026-11-22 #330 재고 버킷 분할 migration V20261122_1400, 1401과 대조. 2026-11-20 #285 용어를 재고 점유로 통일. 2026-11-19 #254 SKU별 입장 제어 migration과 대조. 나머지는 2026-11-14 #92 구현과 대조)
+> 마지막 확인: 2026-12-07 (#807 DROP_OPEN_TIME_LOCK과 idx_drops_opens_at을 V20261207_1000과 대조). 이전: 2026-12-02 (#765 concert_id 삭제 후속 작업이 남았음을 적음. 마이그레이션 목록과 대조, 스키마 변경 없음). 이전: 2026-12-01 (#740 공연 연결 해제 V20261201_1700과 대조). 이전: 2026-11-28 (#551 게이트 행의 입장 속도 창 V20261128_1800과 대조). 이전: 2026-11-25 (#430 삭제 시각 V20261125_1700과 대조. #429 주최자 컬럼 V20261125_1500과 대조. 이전: 2026-11-24 (#377 입장 순번 인덱스 V20261124_1700과 대조. 2026-11-22 #330 재고 버킷 분할 migration V20261122_1400, 1401과 대조. 2026-11-20 #285 용어를 재고 점유로 통일. 2026-11-19 #254 SKU별 입장 제어 migration과 대조. 나머지는 2026-11-14 #92 구현과 대조)
 
 ![Drop ERD](drop-erd.svg)
 
@@ -17,8 +17,8 @@
 | 컬럼 | 의미 |
 |---|---|
 | id | PK |
-| concert_id | 공연 FK. 현재 구현은 필수(NOT NULL FK, 등록 API도 필수). NULL 허용으로 바꿀지는 팀 확인 ([열린 결정](../../product/open-questions.md)) |
-| organizer_id | 드롭 주최자 회원 ID (#429). 주최자 API로 등록하면 공연 주최자(`concerts.seller_id`)를 복사한다. 관리자 API로 등록한 드롭과 기존 드롭은 NULL이고 관리자만 관리한다. users로 물리 FK는 두지 않는다. 인덱스 `idx_drops_organizer` |
+| concert_id | 쓰지 않음 (#740). FK를 지우고 NULL 허용으로 바꿨다. 앱은 읽지도 쓰지도 않는다. 모든 앱 서버가 #740 이후 이미지로 바뀌면 후속 마이그레이션에서 삭제한다. 그 후속 이슈 #744는 닫혔지만 삭제 마이그레이션과 perf 시드의 concert_id 정리는 아직 안 됐다(2026-12-02 기준 마지막 드롭 마이그레이션은 V20261201_1700). 남은 일을 추적할 이슈가 필요하다 |
+| organizer_id | 드롭 주최자 회원 ID (#429). 주최자가 주최자 API로 등록하면 본인 ID다 (#740). 관리자가 등록한 드롭은 NULL이고 관리자만 관리한다. #740 이전에 주최자 API로 등록한 드롭은 당시 공연 주최자 ID를 그대로 갖는다. users로 물리 FK는 두지 않는다. 인덱스 `idx_drops_organizer` |
 | cancelled_at | 삭제 시각 (#430). 삭제하면 상태가 `CANCELLED`가 되고 이 값이 채워진다. 기존 행은 NULL |
 | title | 상품명 |
 | description | 설명 |
@@ -150,8 +150,14 @@ SKU 재고 버킷. SKU 수량은 버킷 합이다
 - gate row lock은 transaction 종료 시 자동 해제된다. TX1과 PG 호출은 이 게이트를 사용하지 않는다.
 - 기존 SKU는 expand migration에서, 새 SKU는 운영자 생성 transaction에서 게이트를 만든다. 작업이 누락 gate를 발견하면 로그와 `drop.queue.gate.missing` 합계를 남기고 별도 짧은 transaction의 INSERT IGNORE로 보완한 뒤 한 번 재시도한다.
 
+## DROP_OPEN_TIME_LOCK
+
+- `id`: PK. 행은 `id = 1` 하나뿐이다 (`V20261207_1000__drop_open_time_lock.sql`, #807).
+- 드롭 등록 트랜잭션이 이 행을 `FOR UPDATE`로 잠근 뒤 같은 `opens_at`의 취소되지 않은 드롭이 있는지 본다. 서버가 여러 대여도 오픈 시각 배정은 한 번에 하나다. 같은 migration이 `drops(opens_at)` 인덱스 `idx_drops_opens_at`을 만든다.
+- 이미 겹친 기존 드롭이 있을 수 있어 UNIQUE 제약 대신 잠금으로 지킨다. 취소된 드롭의 시각을 다시 쓰게 하려는 이유도 있다.
+
 ## 공통 테이블 (Drop 소유 아님)
 
-USERS/Member Profile, CONCERTS, ORDERS, ORDER_ITEMS, ORDER_SHIPPING_SNAPSHOTS, PAYMENTS, PAYMENT_REFUNDS
+USERS/Member Profile, ORDERS, ORDER_ITEMS, ORDER_SHIPPING_SNAPSHOTS, PAYMENTS, PAYMENT_REFUNDS
 
 Drop은 Order, Payment Repository를 직접 수정하지 않는다. 공통 Application Service 또는 Coordinator를 통해 조정한다.

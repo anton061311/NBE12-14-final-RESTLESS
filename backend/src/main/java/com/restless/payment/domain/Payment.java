@@ -69,6 +69,15 @@ public class Payment {
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     private Instant expiresAt;
 
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    private Instant operationReviewAt;
+
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    private Instant operationReviewOpenAt;
+
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
+    private Instant operationReviewResolvedAt;
+
     @Column(length = 100)
     private String failureCode;
 
@@ -119,11 +128,13 @@ public class Payment {
         Objects.requireNonNull(approvedAt);
         transition(PaymentStatus.APPROVED, now);
         this.approvedAt = approvedAt;
+        resolveOperationReview(now);
     }
 
     /** Call only after failure is confirmed, or to close an expired READY attempt. */
     public void fail(String code, String message, Instant now) {
         transition(PaymentStatus.FAILED, now);
+        resolveOperationReview(now);
         failureCode = code;
         failureMessage = message;
     }
@@ -144,6 +155,27 @@ public class Payment {
             throw new IllegalStateException("Cancellation rejection requires a pending cancellation");
         }
         transition(PaymentStatus.APPROVED, now);
+    }
+
+    /** Approval delay only: never changes domain resources or the reconciliation cadence. */
+    public boolean registerOperationReview(Instant now) {
+        Objects.requireNonNull(now);
+        if (operationReviewAt != null) return false;
+        Instant since;
+        if (status == PaymentStatus.PROCESSING) since = approvalStartedAt;
+        else if (status == PaymentStatus.UNKNOWN) since = unknownSinceAt;
+        else return false;
+        // Missing legacy timestamps must not leave an unresolved approval invisible forever.
+        if (since != null && now.isBefore(since.plusSeconds(300))) return false;
+        operationReviewAt = now;
+        operationReviewOpenAt = now;
+        return true;
+    }
+
+    private void resolveOperationReview(Instant now) {
+        if (operationReviewOpenAt == null) return;
+        operationReviewOpenAt = null;
+        operationReviewResolvedAt = now;
     }
 
     private void transition(PaymentStatus target, Instant now) {

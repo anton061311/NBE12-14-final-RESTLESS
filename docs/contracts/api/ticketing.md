@@ -18,6 +18,7 @@
 | GET | `/api/concerts/{concertId}` | 공연 상세 | 구현 |
 | GET | `/api/concerts/{concertId}/performances` | 공연 회차 목록 | 구현 |
 | POST | `/api/organizer/concerts` | 주최자 공연 등록 | 구현 |
+| GET | `/api/organizer/venues` | 주최자용 공연장·배치 목록 | 구현 |
 | POST | `/api/organizer/concerts/{concertId}/unpublish` | 공연 비공개 전환 | 구현 |
 | POST | `/api/organizer/concerts/{concertId}/publish` | 공연과 등록된 전체 회차 공개 | 구현 |
 | GET | `/api/organizer/concerts` | 본인 공연 목록 (페이지 조회) | 구현 |
@@ -50,13 +51,13 @@
 
 ## 주최자 정책과의 관계
 
-[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 공개 뒤 회차 추가와 비공개·재공개도 지원한다. soft delete도 지원한다. 주최 측 취소·전액 환불 배치도 지원한다. 고객 환불 기한·비율은 아직 정책대로 구현 전이며 차이는 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절에 있다. 구현할 때 이 문서의 해당 API를 함께 고친다.
+[주최자 정책](../../domains/ticketing/organizer-policy.md)(2026-11-26 개정)이 정본이다. 아래 주최자 API 본문은 현재 구현 기록이다. 개정 정책 중 공연 단위 예매 오픈과 예매 마감 기본값은 구현했다(#458). 공개 뒤 회차 추가와 비공개·재공개도 지원한다. soft delete도 지원한다. 주최 측 취소·전액 환불 배치도 지원한다. 고객 환불은 공연장 현지 날짜 기준 D-7 날짜까지의 전액 환불을 지원한다. 부분 환불 구간은 공통 결제 기능이 지원될 때까지 거절한다. 세부 내용은 아래 [티켓 전액 환불](#티켓-전액-환불)과 [구현 계약](../../domains/ticketing/organizer-implementation.md) 2절을 따른다.
 
 ## 주최자 공연 등록과 관리 조회
 
-`POST /api/organizer/concerts`는 로그인한 ORGANIZER 또는 ADMIN이 공연을 등록한다. 본문은 `venueId`, `layoutId`(각각 양수), `title`(공백만 제외, 최대 200자), 선택 항목 `description`(최대 5,000자), `periodStartDate`, `periodEndDate`, `durationMinutes`, `bookingOpensAt`(공연 예매 오픈 시각)이다. 기간은 공연장 기준 날짜 `YYYY-MM-DD`로 시작일과 종료일을 함께 입력하며 시작일은 종료일보다 늦을 수 없다. 소요 시간은 분 단위 양수다. 미입력 상세 정보는 null이다. 주최자는 요청의 값이 아니라 인증된 회원으로 지정한다. 등록자는 활성 회원이어야 한다. 공연장은 기존에 등록돼 있어야 하며 이 단계에서 공연장 상태별 등록 정책은 추가하지 않는다. 없는 공연장과 선택한 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
+`POST /api/organizer/concerts`는 로그인한 ORGANIZER 또는 ADMIN이 공연을 등록한다. 본문은 `venueId`, `layoutId`(각각 양수), `title`(공백만 제외, 최대 200자), 선택 항목 `description`(최대 5,000자), `periodStartDate`, `periodEndDate`, `durationMinutes`, `bookingOpensAt`(공연 예매 오픈 시각), `imageUrl`(대표 이미지 URL)이다. 기간은 공연장 기준 날짜 `YYYY-MM-DD`로 시작일과 종료일을 함께 입력하며 시작일은 종료일보다 늦을 수 없다. 소요 시간은 분 단위 양수다. 미입력 상세 정보는 null이다. `imageUrl`은 업로드 없이 URL 문자열만 저장하며, 값이 있으면 500자 이하이고 `https://` 주소이거나 `/`로 시작하는 경로여야 한다. `//`로 시작하는 주소, `http://`, `javascript:` 같은 다른 형식과 공백, 역슬래시가 든 값은 400 `INVALID_REQUEST`다 (`details.fields.imageUrl`). 빈 문자열은 이미지 없음(null)으로 저장한다. 이미지가 없으면 화면이 기본 포스터를 보여 준다. 주최자는 요청의 값이 아니라 인증된 회원으로 지정한다. 등록자는 활성 회원이어야 한다. 공연장은 기존에 등록돼 있어야 하며 이 단계에서 공연장 상태별 등록 정책은 추가하지 않는다. 없는 공연장과 선택한 공연장에 속하지 않은 배치는 404 `NOT_FOUND`다.
 
-성공하면 `201 Created`와 공연 ID, 공연장 ID·이름·주소, 공통 배치 ID(`layoutId`), 주최자 ID, 제목, 상태, 등록 시각, 입력한 상세 정보, 공개 여부(`published`), 최초 공개 시각(`publishedAt`, 공개 전 null), 공통 가격 설정 여부(`pricingConfigured`), 공연 예매 오픈 시각(`bookingOpensAt`, 회차별 값이 다른 기존 공연은 null)을 반환한다. 등록된 공연은 비공개 초안이며 공개 전까지 고객 공연 목록·상세와 예매 경로에서 조회되지 않는다. 공연 등록은 회차나 판매 좌석을 생성하지 않는다.
+성공하면 `201 Created`와 공연 ID, 공연장 ID, 이름, 주소, 공통 배치 ID(`layoutId`), 주최자 ID, 제목, 상태, 등록 시각, 입력한 상세 정보, 공개 여부(`published`), 최초 공개 시각(`publishedAt`, 공개 전 null), 공통 가격 설정 여부(`pricingConfigured`), 공연 예매 오픈 시각(`bookingOpensAt`, 회차별 값이 다른 기존 공연은 null), 대표 이미지 URL(`imageUrl`, 없으면 null)을 반환한다. 등록된 공연은 비공개 초안이며 공개 전까지 고객 공연 목록, 상세와 예매 경로에서 조회되지 않는다. 공연 등록은 회차나 판매 좌석을 생성하지 않는다.
 
 `GET /api/organizer/concerts/{concertId}`는 같은 응답을 반환한다. ORGANIZER는 본인 공연만 조회할 수 있고 ADMIN은 다른 주최자의 공연도 조회할 수 있다. ORGANIZER의 타인 공연과 없는 공연은 모두 404다. 인증 실패는 401, 역할이 없으면 403, 잘못된 입력은 400, 존재하지 않는 공연장은 404다.
 
@@ -64,7 +65,7 @@
 
 ### 공연과 회차 정보 수정
 
-`PUT /api/organizer/concerts/{concertId}`의 본문은 `title`, `description`, `periodStartDate`, `periodEndDate`, `durationMinutes`다. 전체 교체 방식으로 선택 항목을 생략하거나 null로 보내면 지워진다. 입력 제약과 응답은 공연 등록과 같다. 활성 주최자는 본인 공연을, 관리자는 모든 공연을 수정할 수 있으며, 공연장·소유자·상태·예매 오픈 시각은 바꾸지 않는다.
+`PUT /api/organizer/concerts/{concertId}`의 본문은 `title`, `description`, `periodStartDate`, `periodEndDate`, `durationMinutes`, `imageUrl`이다. 전체 교체 방식으로 선택 항목을 생략하거나 null로 보내면 지워진다. `imageUrl`도 생략, null, 빈 문자열이면 이미지를 지우므로 화면은 기존 값을 다시 보낸다. 대표 이미지는 공개 여부와 관계없이 바꿀 수 있다. 입력 제약과 응답은 공연 등록과 같다. 활성 주최자는 본인 공연을, 관리자는 모든 공연을 수정할 수 있으며, 공연장, 소유자, 상태, 예매 오픈 시각은 바꾸지 않는다.
 
 공연 제목과 소개는 예매 시작 또는 선점 이력과 관계없이 변경할 수 있다. 공연 기간이나 소요 시간을 바꾸려면 공개 이력이 없고 모든 회차가 예매 시작 전이고 선점 이력이 없어야 한다. 새 기간은 공연장 시간대 기준으로 모든 회차 시작일을 포함하고 변경된 소요 시간에 회차가 겹치지 않아야 하며, 회차가 있으면 기간과 소요 시간을 지울 수 없다. 기간·소요 시간을 그대로 보내고 제목·소개만 변경하는 경우에는 이 제한이 적용되지 않는다.
 
@@ -118,10 +119,13 @@
 
 ## 배치 조회와 구역별 가격 설정
 
-`GET /api/organizer/concerts/{concertId}/layouts`는 본인 공연장에 등록된 배치 ID·이름·상태와 판매 가능한 구역별 좌석 수를 반환한다. 주최자는 본인 공연을, 관리자는 모든 공연을 조회할 수 있다. 판매 제외 좌석은 구역별 수량에 포함하지 않으며 구역이 없는 배치도 빈 목록으로 표시한다. 공연 등록 시 공연장에 속한 배치 ID를 선택한다.
+`GET /api/organizer/concerts/{concertId}/layouts`는 본인 공연장에 등록된 배치 ID·이름·상태와 판매 가능한 구역별 좌석 수를 반환한다. 각 구역은 배치 식별값인 `sectionLabel`로 식별한다. 화면의 구역 표시는 좌석 배치에 포함된 구역을 자연 순서로 정렬해 1구역, 2구역처럼 만든다. 주최자는 본인 공연을, 관리자는 모든 공연을 조회할 수 있다. 판매 제외 좌석은 구역별 수량에 포함하지 않으며 구역이 없는 배치도 빈 목록으로 표시한다. 공연 등록 시 공연장에 속한 배치 ID를 선택한다.
 
 `PUT /api/organizer/concerts/{concertId}/section-prices`는 공개 전이며 회차가 없는 본인 공연의 공통 구역별 등급과 가격을 전체 설정한다.
 
+`GET /api/organizer/venues`는 활성 ORGANIZER·ADMIN에게 ACTIVE 공연장의 ID·이름·주소와 소속 배치 ID·이름·상태·판매 가능 좌석 수를 반환한다. 비활성 공연장은 목록에서 제외하며 기존 공연 이력은 보존한다. 좌석 수는 해당 배치의 판매 가능 좌석을 집계하며 공연장 고정 수용 인원은 아니다.
+
+`GET /api/organizer/venues/{venueId}/layouts/{layoutId}/seats`는 활성 ORGANIZER·ADMIN에게 지정한 공연장에 속한 배치의 판매 가능 좌석을 물리 좌석 ID 순으로 반환한다. 각 항목은 `venueSeatId`, `sectionLabel`, `rowLabel`, `seatNumber`, `posX`, `posY`를 포함한다. 좌석이 없으면 빈 배열이며 배치가 없거나 다른 공연장에 속하면 404다. 인증 실패는 401, 권한 부족은 403이다.
 ```json
 {
   "sections": [
@@ -131,7 +135,7 @@
 }
 ```
 
-공연 공통 배치의 **판매 가능한 모든 구역을 정확히 한 번씩** 입력한다. 구역 표시명은 배치에 저장된 값과 정확히 일치해야 한다. 같은 구역의 모든 좌석은 같은 등급과 가격이며, 장애인석 등 개별 좌석 예외 가격은 지원하지 않는다. 등급은 공백만 제외 최대 20자, 가격은 원 단위 1원 이상의 정수다. 성공하면 저장된 공통 구역 가격 목록을 반환한다.
+공연 공통 배치의 **판매 가능한 모든 구역을 정확히 한 번씩** 입력한다. `sectionLabel`은 배치에 저장된 값과 정확히 일치해야 한다. 구역 표시명은 저장하지 않으며, 화면에서 구역을 자연 순서로 정렬해 숫자로 표시한다. 같은 구역의 모든 좌석은 같은 등급과 가격이며, 장애인석 등 개별 좌석 예외 가격은 지원하지 않는다. 등급은 공백만 제외 최대 20자, 가격은 원 단위 1원 이상의 정수다. 성공하면 저장된 공통 구역 가격 목록을 반환한다.
 
 이 API는 아직 회차 좌석을 생성하지 않는다. 좌석은 회차 생성 요청과 함께 만들어지며, 공연 단위 공통 가격을 바꿀 수 있는 시점은 비공개·회차 없음으로 한정된다.
 
@@ -156,7 +160,11 @@
       "description": "공연 소개",
       "periodStartDate": "2027-03-01",
       "periodEndDate": "2027-03-03",
-      "durationMinutes": 120
+      "durationMinutes": 120,
+      "saleStatus": "UPCOMING",
+      "bookingOpensAt": "2027-02-20T00:00:00Z",
+      "bookingClosesAt": "2027-03-03T09:00:00Z",
+      "imageUrl": "https://cdn.example.com/posters/1.jpg"
     }
   ],
   "page": 0,
@@ -171,6 +179,9 @@
 - 공연이 없거나 페이지 범위를 벗어나면 content는 빈 배열이다. 전체 개수, 페이지 수는 실제 전체 공연 수를 기준으로 반환한다.
 - 음수 page, 범위 밖 size, 정수로 변환할 수 없는 파라미터는 `400 INVALID_REQUEST`다.
 - 검색, 상태 필터는 이번 범위에 포함하지 않는다. 상세 조회와 동일하게 저장된 공연을 반환하며 공개 상태별 필터는 정책 확정 후 적용한다.
+- `status`는 저장된 공연 상태라 예매가 열려도 바뀌지 않는다. 예매 가능 여부는 `saleStatus`로 판단한다. 취소되지 않은 회차 중 예매 기간 안의 회차가 있으면 `ON_SALE`, 아직 열리지 않은 회차만 남았으면 `UPCOMING`, 그 밖은 `ENDED`다. 조회 시점 서버 시각 기준이다.
+- `bookingOpensAt`은 아직 예매가 마감되지 않은 회차 중 가장 이른 예매 오픈 시각이고 없으면 null이다. `bookingClosesAt`은 가장 늦은 예매 마감 시각이다. 화면은 이 두 값으로 조회 뒤 오픈과 마감을 반영한다. 상세 조회도 같은 필드를 준다.
+- `imageUrl`은 대표 이미지 URL이고 없으면 null이다. 상세 조회도 같은 필드를 준다.
 - ConcertPage는 서비스 조회 결과이므로 concert/application/dto에 둔다. content는 기존 ConcertDetail을 재사용하며 Spring Data Page나 엔티티를 HTTP 응답에 직접 노출하지 않는다.
 - 검증 테스트: `ConcertPerformanceMappingTest`
 
@@ -192,7 +203,8 @@
   "description": "공연 소개",
   "periodStartDate": "2027-03-01",
   "periodEndDate": "2027-03-03",
-  "durationMinutes": 120
+  "durationMinutes": 120,
+  "imageUrl": null
 }
 ```
 
@@ -251,7 +263,7 @@
 ]
 ```
 
-`seatId`는 회차별 판매 좌석 ID이며 `venueSeatId`는 물리 좌석 ID다.
+`seatId`는 회차별 판매 좌석 ID이며 `venueSeatId`는 물리 좌석 ID다. `sectionLabel`은 좌석 배치에서 좌석을 묶는 식별값이다. 예매창은 이 값을 기준으로 구역을 묶고, 자연 순서에 따라 숫자 구역명을 표시한다.
 
 상태는 `AVAILABLE`, `HELD`, `SOLD` 중 하나다. 만료 처리나 선점은 수행하지 않는다. 같은 회차 응답은 서버마다 최대 0.5초(설정값) 공유하므로 좌석 상태와 회차 공개 여부는 최대 0.5초 이전 상태일 수 있다 ([ADR-0008](../../decisions/0008-ticketing-seat-response-cache.md)). 실제 선점 가능 여부는 선점 요청에서 서버가 좌석을 잠그고 다시 판단한다. `/seats/status`도 같은 방식으로 최대 0.5초 이전 상태다 ([ADR-0009](../../decisions/0009-ticketing-seat-status-response-cache.md)).
 회차에 판매 좌석이 없으면 빈 배열을 반환한다. 없는 회차는 `404 NOT_FOUND`,
@@ -492,9 +504,9 @@ Java 엔티티, Repository는 Performance/PerformanceRepository, DB 테이블은
 
 확정 예약의 환불은 공통 `POST /api/payments/{paymentId}/refunds`를 사용하며, 로그인한 본인의 결제만 요청할 수 있다. 결제 ID는 본인 주문 상세의 최근 결제 정보에서 확인할 수 있다. 요청 헤더 `Idempotency-Key`, 환불 사유와 응답 형식은 [공통 환불 API](payment.md#손님-전액-환불)를 따른다.
 
-예약 전체를 수수료 없이 전액 환불한다. 공연 시작 1시간 전 정각부터 신규 요청을 거절하며 사용한 티켓은 환불할 수 없다. 요청 수락 후 결과 확정 전에는 티켓과 좌석을 보존한다. 취소 완료 시에만 티켓을 취소하고 좌석과 구매 확정 수량을 반환한다. 최종 거절 뒤 마감 전 새 키로 재요청할 수 있다.
+요청 금액은 클라이언트에서 받지 않으며, 현재 공통 결제는 부분 환불을 지원하지 않으므로 공연장 시간대 기준 공연 시작일 7일 전 날짜(그날 23:59까지) 안에서만 예약 전체를 수수료 없이 전액 환불한다. 이보다 늦은 80%·70% 환불 구간은 부분 환불이 지원되기 전까지 거절한다. 최종 고객 취소 기한은 공연 시작 전날 오후 5시이며, 그 뒤에는 환불할 수 없다. 사용한 티켓은 환불할 수 없다. 요청 수락 후 결과 확정 전에는 티켓과 좌석을 보존한다. 취소 완료 시에만 티켓을 취소하고 좌석과 구매 확정 수량을 반환한다. 최종 거절 뒤 지원 가능한 환불 구간 안에서는 새 키로 재요청할 수 있다.
 
-공통 결제 조회 `GET /api/payments/{paymentId}`의 최근 환불 요약으로 진행·불명확·완료·거절 상태를 확인한다. 불명확한 결과는 공통 재확인 작업이 처리하며 좌석을 반환하지 않는다. 상세 상태와 잠금 순서는 [티켓팅 Handler 문서](../../domains/ticketing/payment-handler.md#정상-환불-요청-내부-준비-2026-11-22)를 따른다.
+공통 결제 조회 `GET /api/payments/{paymentId}`의 최근 환불 요약으로 진행·불명확·완료·거절 상태를 확인한다. 불명확한 결과는 공통 재확인 작업이 처리하며 좌석을 반환하지 않는다. 구현 상태와 정책 차이는 [주최자 구현 문서 2절](../../domains/ticketing/organizer-implementation.md#2-2026-11-26-정책-개정과의-차이)을 따른다.
 
 ## 본인 발급 티켓 목록과 상세
 
@@ -593,3 +605,5 @@ Java 엔티티, Repository는 Performance/PerformanceRepository, DB 테이블은
 - `DELETE /api/organizer/performances/{performanceId}`: 선점·예약 이력이 없으면 판매 좌석을 정리하고 회차를 soft delete한다. 이력이 있다면 회차 취소 후 진행 중 예약과 미완료 환불이 없을 때 이력을 보존해 삭제한다. 성공은 204, 조건 미충족은 409 `CONCERT_DELETE_CONFLICT`다.
 - `DELETE /api/organizer/concerts/{concertId}`: 비공개 공연에 진행 중 또는 환불 미완료 예약이 없으면 공연과 회차를 soft delete한다. 초안의 회차도 함께 삭제한다. 이력 없는 판매 좌석과 공통 가격은 지우고 이력 및 드롭·경매 참조는 보존한다. 공개 중이거나 처리 중 예약이 있으면 409다. 공개 이력이 있는 공연에 선점·예약 이력이 있었다면 공연 전체 취소 후 미완료 예약·환불이 없어야 삭제한다. 이미 삭제한 회차의 이력도 검사하며 모든 이력은 보존한다.
 - ADMIN도 같은 조건을 따르며 다른 주최자의 접근은 404다. 삭제와 선점은 회차 행 잠금으로 직렬화한다. 삭제된 공연·회차는 고객·주최자 조회에서 404이며 본인 티켓 이력의 공연 정보는 유지한다. 좌석 캐시는 최대 0.5초 유지될 수 있다.
+
+공연 생성 및 `PUT /api/organizer/concerts/{concertId}/booking-opens-at`의 새로운 오픈 시각은 30분 단위여야 한다(초·소수초 0). 주최자·공연장과 관계없이 삭제되지 않고 취소되지 않은 다른 공연이 이미 같은 시각을 사용하면 400 `INVALID_REQUEST`로 거절한다. 초안은 포함하고 취소·삭제된 공연의 시각은 재사용할 수 있다. 기존 중복 데이터는 유지하며 저장된 시각과 같은 값의 변경 재요청은 그대로 200이다. 생성 시 오픈 시각 null 허용은 유지한다. 동시 생성·변경 요청도 동일 DB 잠금으로 직렬화한다.

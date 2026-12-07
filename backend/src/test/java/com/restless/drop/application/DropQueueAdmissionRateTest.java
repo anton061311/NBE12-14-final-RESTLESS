@@ -42,7 +42,7 @@ class DropQueueAdmissionRateTest {
         when(variant.getDropId()).thenReturn(2L);
         when(variants.findById(1L)).thenReturn(Optional.of(variant));
         when(variants.countByDropId(2L)).thenReturn(1L);
-        var drop = Drop.draft(1L, 1L, "item", "description", "url", now.minusSeconds(60), now.plusSeconds(600), now);
+        var drop = Drop.draft(1L, "item", "description", "url", now.minusSeconds(60), now.plusSeconds(600), now);
         drop.publish();
         when(drops.findById(2L)).thenReturn(Optional.of(drop));
         when(inventories.available(1L)).thenReturn(1000);

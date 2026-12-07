@@ -237,7 +237,7 @@ function setup() {
   const activeUsers = [];
   if (setupMode === 'self') {
     for (let id = 1; id <= totalUsers; id++) {
-      const login = http.post(`${base}/api/auth/login`, JSON.stringify({ email: `fanq${id}@fanq.com`, password: __ENV.SEED_PASSWORD || '0000' }), {
+      const login = http.post(`${base}/api/auth/login`, JSON.stringify({ email: `user${String(id).padStart(3, "0")}@fanq.com`, password: __ENV.SEED_PASSWORD || '0000' }), {
         headers: { 'Content-Type': 'application/json' }, tags: { name: 'setup' }, redirects: 0,
       });
       let token; try { token = login.json('accessToken'); } catch (_) { /* invalid response */ }
@@ -301,6 +301,8 @@ function setup() {
   // csv 계정은 모든 VU가 같이 쓰는 SharedArray에 있다. setup 반환값은 VU마다 복사되므로 목록을 싣지 않는다(#574).
   // 도착률 초당 450명이면 2만 명 넘는 토큰이 VU 2천여 개에 복사돼 부하 발생기 메모리가 바닥났다.
   if (mode === 'checkout') return { checkoutSeats, ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt: null, seatBodyLength };
+  // queue는 빈 좌석 ids만 사용한다. 전체 seatIds까지 VU마다 복사하지 않는다.
+  if (mode === 'queue') return { ids, seatCount: seats.length, ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt, seatBodyLength };
   return { ids, seatCount: seats.length, seatIds: seats.map(s => s.seatId), ...(setupMode === 'self' ? { users: activeUsers } : {}), startAt, seatBodyLength };
 }
 function run(data) {

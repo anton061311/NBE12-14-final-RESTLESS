@@ -8,6 +8,8 @@ import com.restless.member.infrastructure.MemberRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
+import org.springframework.data.domain.PageRequest;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -75,6 +77,13 @@ public class MemberService {
                 .filter(Member::isActive)
                 .map(Member::getId)
                 .collect(Collectors.toSet());
+    }
+
+    /** 운영 알림 수신자. 다른 모듈에는 회원 엔티티 대신 활성 관리자 ID만 제공한다. */
+    @Transactional(readOnly = true)
+    public List<Long> activeAdminIdsAfter(Long afterId, int size) {
+        return memberRepository.findActiveAdminIdsAfter(afterId,
+                PageRequest.of(0, size));
     }
 
     /** 탈퇴로 기록된 회원이면 true. 없는 회원은 false다. 인증이 탈퇴 회원의 쓰기 요청을 막을 때 쓴다. */

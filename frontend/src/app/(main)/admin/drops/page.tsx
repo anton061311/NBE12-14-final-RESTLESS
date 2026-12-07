@@ -12,11 +12,12 @@ import { dateTime } from "@/lib/format";
 import { useLoad } from "@/lib/hooks";
 import type { DropManaged, DropManagedPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
-import { firstFieldError, iso, local, toLocal } from "../form-utils";
+import { firstFieldError, iso, local, nextSlot, toLocal } from "../form-utils";
+import { SlotPicker } from "../slot-picker";
 
 export default function AdminDropsPage() {
   return (
-    <AdminGate lead={<>드롭을 초안으로 만들고 공개해요. 판매 중이어도 삭제할 수 있고, 결제된 주문은 환불 배치가 처리해요. 주최자는 본인 공연의 드롭만, 관리자는 모든 드롭을 다뤄요.</>}>
+    <AdminGate lead={<>드롭을 등록하면 바로 공개돼요. 판매 중이어도 삭제할 수 있고, 결제된 주문은 환불 배치가 처리해요. 주최자는 본인이 만든 드롭만, 관리자는 모든 드롭을 다뤄요.</>}>
       <Manage />
     </AdminGate>
   );
@@ -24,7 +25,7 @@ export default function AdminDropsPage() {
 
 type Admin = { dropId: number; status: string };
 
-/** 주최자 오픈 시각은 KST 08~22시 정각만 받는다(백엔드 #438). 다음 정각을 그 범위로 맞춘다 */
+/** 주최자 오픈 시각은 KST 08~22시, 00분이나 30분만 받는다(백엔드 #438, #706). 다음 정각을 그 범위로 맞춘다 */
 const nextOrganizerHour = () => {
   const d = new Date(Date.now() + 60 * 60_000);
   d.setMinutes(0, 0, 0);
@@ -84,7 +85,7 @@ function Manage() {
   return (
     <>
       <DropForm onCreated={reload} />
-      <section className="fq-section" style={{ marginTop: 22 }}>
+      <section className="fq-section fq-admin-list" style={{ marginTop: 22 }}>
         <span className="fq-eyebrow">내 드롭</span>
         {list.error ? (
           <LoadError error={list.error} backHref="/admin" />
@@ -107,7 +108,7 @@ function Manage() {
                     </div>
                     <h3>{d.title}</h3>
                     <small>
-                      #{d.dropId}, 공연 #{d.concertId}, 판매 {dateTime(d.opensAt)} ~ {dateTime(d.closesAt)}
+                      #{d.dropId}, 판매 {dateTime(d.opensAt)} ~ {dateTime(d.closesAt)}
                     </small>
                   </div>
                   <div className="fq-order-r fq-row">
@@ -141,15 +142,16 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
   const { profile } = useAuth();
   const isAdmin = profile?.role === "ADMIN";
   const btn = useRef<HTMLButtonElement>(null);
-  const [f, setF] = useState(() => ({
-    concertId: 1,
+  const blankForm = () => ({
     title: "",
     description: "",
     imageUrl: "https://",
-    opensAt: isAdmin ? local(60 * 60_000) : nextOrganizerHour(),
+    opensAt: isAdmin ? nextSlot(60 * 60_000) : nextOrganizerHour(),
     closesAt: local(3 * 86400_000),
-  }));
-  const [variants, setVariants] = useState([{ skuCode: "M", optionName: "M 사이즈", priceAmount: 69000, totalQuantity: 300 }]);
+  });
+  const blankVariants = () => [{ skuCode: "M", optionName: "M 사이즈", priceAmount: 69000, totalQuantity: 300 }];
+  const [f, setF] = useState(blankForm);
+  const [variants, setVariants] = useState(blankVariants);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -159,12 +161,21 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
     setSaving(true);
     try {
       // 관리자 등록은 오픈 시각 제한이 없는 관리자 API를 쓴다
-      const r = await api<Admin>(isAdmin ? "/api/admin/drops" : "/api/organizer/drops", {
+      const base = isAdmin ? "/api/admin/drops" : "/api/organizer/drops";
+      const r = await api<Admin>(base, {
         method: "POST",
         body: { ...f, opensAt: iso(f.opensAt), closesAt: iso(f.closesAt), variants },
       });
-      burstFrom(btn.current);
-      toast(`드롭 #${r.dropId} 초안을 만들었어요. 아래 목록에서 공개해 주세요`, "ok");
+      try {
+        await api<Admin>(`${base}/${r.dropId}/publish`, { method: "POST" });
+        burstFrom(btn.current);
+        toast(`드롭 #${r.dropId}을 등록하고 공개했어요`, "ok");
+      } catch (err) {
+        toast(`드롭 #${r.dropId}을 등록했지만 공개하지 못했어요. 아래 목록에서 공개를 눌러 주세요. ${(err as ApiError).message}`, "err");
+      }
+      // 같은 내용을 한 번 더 눌러 중복 드롭이 공개되지 않도록 등록되면 폼을 비운다
+      setF(blankForm());
+      setVariants(blankVariants());
       onCreated();
     } catch (err) {
       const ex = err as ApiError;
@@ -178,16 +189,10 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
 
   return (
     <form className="fq-card is-pad fq-form fq-admin" onSubmit={submit}>
-      <span className="fq-eyebrow">드롭 초안 만들기</span>
-      <div className="fq-form-2">
-        <div className="fq-field">
-          <label htmlFor="d-title">상품명</label>
-          <input id="d-title" className="fq-input" required maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="NOVA 투어 후드 집업" />
-        </div>
-        <div className="fq-field">
-          <label htmlFor="d-concert">연결 공연 ID</label>
-          <input id="d-concert" className="fq-input" type="number" min={1} required value={f.concertId} onChange={(e) => setF({ ...f, concertId: Number(e.target.value) })} />
-        </div>
+      <span className="fq-eyebrow">드롭 등록</span>
+      <div className="fq-field">
+        <label htmlFor="d-title">상품명</label>
+        <input id="d-title" className="fq-input" required maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="NOVA 투어 후드 집업" />
       </div>
       <div className="fq-field">
         <label htmlFor="d-desc">설명</label>
@@ -200,8 +205,8 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
       <div className="fq-form-2">
         <div className="fq-field">
           <label htmlFor="d-open">판매 시작</label>
-          {isAdmin ? null : <p className="fq-hint">주최자는 08시부터 22시까지 정각만 고를 수 있어요</p>}
-          <input id="d-open" className="fq-input" type="datetime-local" required value={f.opensAt} onChange={(e) => setF({ ...f, opensAt: e.target.value })} />
+          {isAdmin ? null : <p className="fq-hint">주최자는 08시부터 22시까지 고를 수 있어요</p>}
+          <SlotPicker id="d-open" label="판매 시작" required value={f.opensAt} onChange={(v) => setF({ ...f, opensAt: v })} {...(isAdmin ? {} : { from: "08:00", to: "22:00" })} />
         </div>
         <div className="fq-field">
           <label htmlFor="d-close">판매 종료</label>
@@ -233,7 +238,7 @@ function DropForm({ onCreated }: { onCreated: () => void }) {
         </p>
       ) : null}
       <button ref={btn} className="fq-btn is-grad" disabled={saving}>
-        {saving ? "만드는 중…" : "초안 만들기"}
+        {saving ? "등록 중…" : "드롭 등록"}
       </button>
     </form>
   );

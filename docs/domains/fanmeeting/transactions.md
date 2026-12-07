@@ -4,8 +4,8 @@ HTTP 응답·오류 코드는 [API 계약](../../contracts/api/fanmeeting.md)에
 
 ## 1. 잠금 규칙 (반드시 지킨다)
 
-1. **격리 수준은 `REPEATABLE READ`**(MySQL 기본)다. 단, 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 연 `READ_COMMITTED` 트랜잭션에서 실행된다. 그래서 Handler는 판정에 쓰는 행을 **먼저 잠근 뒤 읽는다**(잠그지 않은 조회는 바뀌지 않는 `event_id`만).
-2. **팬미팅 행 중에서는 항상 Event를 먼저 잠근다.** 그다음 Application → DrawRun → Order → Selection 순서. 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 결제 행을 먼저 잠근 상태라 `결제 행 → Event → Order → Selection`이 된다. **팬미팅 Worker와 API는 결제 행을 잠그지 않는다**(잠그면 Handler와 거꾸로 잠가 교착할 수 있다).
+1. **격리 수준은 `REPEATABLE READ`**(MySQL 기본)다. 단, 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 연 `READ_COMMITTED` 트랜잭션에서 실행된다. 그래서 Handler는 판정에 쓰는 행을 **먼저 잠근 뒤 읽는다**(잠그지 않은 조회는 바뀌지 않는 `event_id`만). 행사 생성·수정(12절)도 `READ_COMMITTED`다. 오픈 시각 잠금 행을 기다린 뒤 앞 트랜잭션이 커밋한 행사를 봐야 하기 때문이다.
+2. **팬미팅 행 중에서는 항상 Event를 먼저 잠근다.** 그다음 Application → DrawRun → Order → Selection 순서. 오픈 시각 잠금 행(`fan_meeting_open_slot_lock`)은 행사 생성·수정만 잡고, 수정에서는 Event 다음에 잡는다(12절). 결제 모듈이 부르는 Handler(6·7절)는 결제 모듈이 결제 행을 먼저 잠근 상태라 `결제 행 → Event → Order → Selection`이 된다. **팬미팅 Worker와 API는 결제 행을 잠그지 않는다**(잠그면 Handler와 거꾸로 잠가 교착할 수 있다).
 3. **Event를 읽고 붙잡기만 하면 `FOR SHARE`:** 응모, 응모 취소, 결제 준비·결과 반영(Handler), 만료, 결제 포기.
 4. **Event를 고치거나 "세고 만드는" 일이면 `FOR UPDATE`:** 마감, 추첨 Claim·최종화, 승격(모집 완료 판정 포함).
 5. **`FOR SHARE`로 잡은 트랜잭션은 Event 행을 고치지 않는다.** 공유 잠금에서 배타 잠금으로 올리면 서로 교착한다.
@@ -75,13 +75,19 @@ COMMIT
        APPLIED            → 409 ALREADY_APPLIED
        없음 또는 WITHDRAWN → 위 기존 경로 흐름
   → 최대 3회 (빠른 경로의 이 실패도 1회로 센다). 모두 실패하면 503 APPLICATION_BUSY
+DB 전환 중 쓰기 불가: 1290 읽기 전용 / SQLState 08 연결 끊김·연결 실패 (#717)
+  → 서버 안에서 다시 시도하지 않고 바로 503 APPLICATION_BUSY + Retry-After: 1
 ```
+
+- **DB 전환 중 쓰기 불가는 서버가 기다리지 않는다 (#717).** 복제본 전환(ADR-0012) 동안 약 3초 쓰기가 막힌다. 서버가 기다리면 그동안 요청 스레드와 DB 연결을 잡으므로 바로 503을 주고 클라이언트가 다시 보낸다. 2026-12-01 전환 시험(앱 1대, 부하 0.2배)에서 응모 73건이 500으로 실패했고, 커밋된 데이터의 손실과 중복은 0건이었다.
+- 다시 보내도 안전하다. `(event_id, user_id)` 고유 키가 중복을 막는다. 커밋은 됐는데 응답 전에 연결이 끊긴 경우도 다시 보내면 409 `ALREADY_APPLIED`다. 연결을 얻다가 실패한 경우(트랜잭션 시작 전)도 원인을 끝까지 따라가 같은 처리를 한다.
+- 다른 탭에서 취소한 뒤 늦게 도착한 재시도는 다시 응모가 된다. 요청 키가 필요해 이번 범위에서 뺐다.
 
 - 같은 회원의 첫 응모가 동시에 여러 건이면 하나만 INSERT에 성공하고 나머지는 고유 키 위반으로 기존 경로로 가서 409 `ALREADY_APPLIED`다. 같은 키 INSERT가 셋 이상 겹치고 먼저 들어간 트랜잭션이 롤백되면 InnoDB가 교착(1213)을 낼 수 있는데, 위 재시도로 처리한다.
 
 - **쿼리 시간 초과도 재시도한다.** 트랜잭션 timeout(5초, 1절 12번)이 MySQL `innodb_lock_wait_timeout`(기본 50초)보다 짧아서, 잠금을 오래 기다리면 1205보다 쿼리 시간 초과(`MySQLTimeoutException`)가 먼저 난다. DB 설정은 팀 공용이라 바꾸지 않는다. 최악이면 5초씩 3회, 약 15초 뒤 503이다. 잠금을 받은 직후 다음 쿼리 전에 5초가 이미 지난 경우(Spring `TransactionTimedOutException`)도 같은 이유로 재시도한다.
 - 재시도는 이전 시도의 결과를 따로 재조회하지 않고 기존 경로로 응모 시도를 처음부터 다시 한다. 기존 경로가 Event 잠금·시각 확인 뒤 내 응모를 다시 읽으므로 위 흐름(APPLIED면 409)과 같다.
-- 재시도와 최종 실패는 로그 `FANMEETING_APPLY_RETRY`, `FANMEETING_APPLY_BUSY`에 이유(오류 번호 또는 `QUERY_TIMEOUT`)를 남긴다. 측정(C46)에서 건수를 센다.
+- 재시도와 최종 실패는 로그 `FANMEETING_APPLY_RETRY`, `FANMEETING_APPLY_BUSY`에 이유(오류 번호, `QUERY_TIMEOUT`, DB 전환 중이면 `DB_READ_ONLY`·`DB_CONNECTION`)를 남긴다. 메트릭 `fanmeeting.apply.busy{reason}`도 올린다 (#717). 측정(C46)에서 건수를 센다.
 
 - **마감 판정은 커밋 기준.** 커밋돼야 성공 응답. 서버 도착 시각으로 소급하지 않는다. 정확히는 "공유 잠금 안에서 확인한 `now < entry_closes_at`이고, 마감 Worker의 CLOSED 전환보다 먼저 커밋된 응모"다. 시각 확인 뒤 잠금 대기로 커밋이 마감 시각을 조금 넘겨도, 공유 잠금 때문에 마감 Worker가 그 커밋을 기다리므로 성공이고 추첨 후보다.
 - 재시도 사이에 마감 시각이 지나면 재시도는 `APPLICATION_WINDOW_CLOSED`다(커밋 기준 마감과 같다).
@@ -140,7 +146,7 @@ WINNER마다 Order 저장 (amount = fee_amount, issued_at = now, user_id = Selec
 DrawRun COMPLETED, candidate_count(탈퇴 제외 후), completed_at
 Event PAYMENT_IN_PROGRESS (후보 0명이면 RECRUITMENT_COMPLETED)
 COMMIT
-→ 커밋 뒤 WINNER Order마다 알림 요청 기록 (11절)
+→ 커밋 뒤 WINNER Order 목록을 알림 요청 (11절)
 ```
 
 - **최종화는 멱등이다.** 같은 DrawRun에 최종화가 두 번 와도(재시도, 늦게 살아난 Worker) 먼저 `COMPLETED`를 확인하고 아무것도 저장하지 않는다. 그다음 `lease_token`을 확인한다. 순서가 바뀌면 이미 완료된 추첨에 같은 token을 가진 재시도가 Selection을 또 넣으려다 UNIQUE 위반으로 실패한다.
@@ -310,7 +316,7 @@ vacancy = winner_limit - occupied
   3. now >= promotion_closes_at 이고 PAYMENT_PENDING 0명
   → 남은 WAITING은 NOT_NEEDED, Event RECRUITMENT_COMPLETED
 COMMIT
-→ 커밋 뒤 승격 Order마다 알림 요청 기록 (11절)
+→ 커밋 뒤 승격 Order 목록을 알림 요청 (11절)
 ```
 
 - 승격은 매번 다시 세서 빈자리만큼만 하므로 여러 번·동시에 돌아도 안전하다.
@@ -323,22 +329,28 @@ COMMIT
 - 승격 preview의 시각은 잠금 전 최적화용이다. `isPromotionAllowed`가 거짓이면 회원 조회 없이 빈 Preview를 반환한다. 실제 승격·완료 판정은 항상 Event 잠금 뒤 새 Clock 시각으로 다시 한다.
 - 잠금 뒤 집계한 WAITING이 0명이면 빈 예비 범위의 FOR UPDATE 조회를 생략하고 모집 완료만 처리한다.
 
-## 11. 알림 요청 기록
+## 11. 알림 요청
 
-실제 발송 없음. `NotificationRequestPort`에 기록(실제 구현은 구조화 로그, 테스트는 기록을 모으는 가짜).
+알림함에 저장한다 (#683). 종류와 문구는 [알림 정책](../notification/README.md) 2절.
 
-| 언제 | 내용 |
+| 언제 | 방법 |
 |---|---|
-| 추첨 최종화 커밋 뒤 | `WINNER`, orderId, 결제 기한 |
-| 승격 커밋 뒤 | `PROMOTION`, orderId, 결제 기한 |
+| 추첨 최종화 커밋 뒤 | Worker가 당첨 목록 전체를 `NotificationRequestPort`에 한 번에 넘긴다 |
+| 승격 커밋 뒤 | Worker가 승격 목록 전체를 한 번에 넘긴다 |
+| 기한 만료, 확인 중이던 결제의 확정·실패, 자동 환불 완료 | 상태를 바꾼 트랜잭션에서 `FanMeetingOrderResultEvent`를 발행하고 커밋 뒤 리스너가 받는다 |
 
-트랜잭션이 롤백되면 기록하지 않는다(커밋 뒤에만 기록). [ADR-0001](../../decisions/0001-event-handling.md)의 "후속 작업은 커밋 뒤에만" 원칙과 같다.
+- 상태가 실제로 바뀔 때만 발행한다. 결제 결과를 두 번 받아도 알림은 한 번이다.
+- 트랜잭션이 롤백되면 알림이 없다. [ADR-0001](../../decisions/0001-event-handling.md)의 "후속 작업은 커밋 뒤에만" 원칙과 같다.
+- 저장은 알림 전용 스레드가 한다. 요청·Worker 스레드는 알림 때문에 DB를 쓰지 않는다. 잠금 순서와 트랜잭션은 바뀌지 않는다.
+- 당첨·승격은 목록 하나를 작업 하나로 저장하므로 당첨자가 많아도 대기열(1,000)을 채우지 않는다.
 
-## 12. 오픈 전 행사 수정·취소
+## 12. 행사 생성과 오픈 전 수정·취소
+
+생성(`READ_COMMITTED`): 도메인 검증 → 30분 단위 확인 → 오픈 시각 잠금 행 FOR UPDATE → 같은 시각의 SCHEDULED·OPEN 행사가 있으면 409 `FAN_MEETING_OPEN_TIME_TAKEN` → INSERT → COMMIT. 잠금 행이 생성끼리, 생성과 수정을 한 줄로 세워 같은 시각 행사가 둘 생기지 않는다.
 
 회원 application 서비스로 ADMIN 여부를 잠금 전에 확인한다. 행사 존재는 일반 조회로 먼저 확인해 없는 행을 FOR UPDATE로 찾지 않는다.
 Event FOR UPDATE → 잠금 뒤 Clock → 주최자 또는 ADMIN 권한과 상태·기존 오픈 시각 재확인 → 수정 또는 취소 → COMMIT.
-수정은 생성과 같은 검증 메서드로 계산한 새 시각·조건을 저장한다. 취소는 CANCELLED이면 멱등 종료하며 그 외에는 SCHEDULED이고 now < entry_opens_at이어야 한다.
+수정(`READ_COMMITTED`)은 생성과 같은 검증 메서드로 계산한 새 시각·조건을 저장한다. 오픈 시각이 바뀌면 Event 다음에 오픈 시각 잠금 행을 잡고 생성과 같이 확인한다. Worker와 응모는 잠금 행을 잡지 않아 이 순서와 교착하지 않는다. 취소는 CANCELLED이면 멱등 종료하며 그 외에는 SCHEDULED이고 now < entry_opens_at이어야 한다.
 Open Worker도 같은 Event 배타 잠금을 사용한다. 변경이 먼저 커밋하면 Worker는 새 시각·취소 상태를 보고 열지 않는다. 오픈이 먼저 커밋하면 수정·취소는 잠금 뒤 OPEN을 보고 거절한다.
 수정과 취소도 직렬화된다. 취소가 먼저면 수정은 409다. 수정이 먼저이고 새 오픈 전이면 후속 취소도 가능하므로 두 응답이 200이고 최종 상태 CANCELLED일 수 있다.
 목록은 읽기 전용 트랜잭션이며 잠금을 잡지 않는다.

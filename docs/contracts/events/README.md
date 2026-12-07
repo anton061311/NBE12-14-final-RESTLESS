@@ -24,6 +24,23 @@
 | `BidOutbidEvent(auctionId, outbidBidId, userId, currentAmount, occurredAt)` | 입찰 트랜잭션, 이전 최고 입찰자가 있을 때 | 경매 알림 리스너 |
 | `AuctionSettledEvent(auctionId, sellerUserId, winnerUserId, amount, occurredAt)` | 종료 트랜잭션. 유찰이면 낙찰자와 금액이 null | 경매 알림 리스너 |
 | `CreditRefundResultEvent(userId, chargeId, attempt, amount, completed, occurredAt)` | 환불 완료·거절 확정 트랜잭션 | 크레딧 알림 리스너 |
+| `FanMeetingOrderResultEvent(result, eventId, orderId, userId, paymentId, occurredAt)` (#683) | 팬미팅 주문 만료·확인 중 결제의 확정·실패·환불 완료 트랜잭션. `result`는 `EXPIRED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `REFUNDED` | 팬미팅 알림 리스너 |
+
+티켓팅 (#684):
+
+| 이벤트 | 발행 | 받는 쪽 |
+|---|---|---|
+| `TicketPerformanceCancelledEvent(performanceId, cancelledAt, recipients)` | 주최 측 취소 트랜잭션. 회차마다 하나. `recipients`는 이번에 처음 취소된 예약의 예약 ID, 회원, 환불 확인 필요 여부. 비어 있으면 발행하지 않는다 | 티켓팅 알림 리스너 |
+| `TicketReservationResultEvent(result, reservationId, performanceId, orderId, userId, paymentId, retryable, occurredAt)` | 결제·환불 결과 반영 트랜잭션. `result`는 `CANCELLED`, `REFUNDED`, `REFUND_REJECTED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED` | 티켓팅 알림 리스너 |
+
+드롭 (#685):
+
+| 이벤트 | 발행 | 받는 쪽 |
+|---|---|---|
+| `DropCancelledEvent(dropId, cancelledAt)` | 드롭 삭제 트랜잭션 | 드롭 알림 리스너. 커밋 뒤 구매자를 나눠 읽는다 |
+| `DropReservationResultEvent(result, reservationId, dropId, orderId, userId, paymentId, retryable, occurredAt)` | 결제·환불 결과 반영 트랜잭션. `result`는 `REFUNDED`, `REFUND_REJECTED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED` | 드롭 알림 리스너 |
+
+팬미팅 당첨·승격은 이벤트 대신 커밋 뒤 부르는 `NotificationRequestPort`를 쓴다 ([팬미팅 transactions.md](../../domains/fanmeeting/transactions.md) 11절).
 
 알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).
 
@@ -33,7 +50,11 @@
 
 | 문서 | 상태 |
 |---|---|
-| [drop.md](drop.md) | 후보. 코드에 드롭 이벤트는 아직 없다 |
+| [drop.md](drop.md) | 주문 이벤트 후보. 코드에는 알림용 이벤트(#685)만 있다 |
 | [fanmeeting.md](fanmeeting.md) | 초안. 발행 이벤트(2절)는 P2이고 아직 코드에 없다 |
 
 다른 모듈이 받는 이벤트를 새로 만들면 이 표와 해당 도메인 문서에 추가한다.
+
+## 결제 운영 확인 등록
+
+`PaymentOperationReviewRegisteredEvent(paymentId, payableType, payableId, status, occurredAt)`는 공통 결제의 운영 확인 최초 등록과 같은 트랜잭션에서 발행한다. 수신자는 `PaymentOperationReviewNotificationListener`이고 AFTER_COMMIT에서 기존 알림 전용 실행기에 작업 하나를 넘긴다. 롤백 시 알림은 없다. 운영 확인 상태 변경은 리스너에 맡기지 않는다. 수신자는 활성 관리자이며 실제 저장은 수신자별 `PAYMENT_REVIEW:<paymentId>` 사건 키로 멱등 처리한다. 별도 재시도·해결 이벤트는 추가하지 않는다.

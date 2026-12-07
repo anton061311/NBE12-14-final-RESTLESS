@@ -2,6 +2,7 @@ package com.restless.fanmeeting.domain;
 
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
+import com.restless.common.validation.ImageUrlValidator;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -79,6 +80,9 @@ public class FanMeetingEvent {
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     private Instant closedAt;
 
+    /** 대표 이미지 URL. NULL이면 화면이 기본 포스터를 보여 준다. */
+    private String imageUrl;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_UTC)
     private Instant createdAt;
 
@@ -98,6 +102,7 @@ public class FanMeetingEvent {
         this.meetingAt = settings.meetingAt();
         this.promotionClosesAt = promotionClosesAt;
         this.opensAtPublic = settings.opensAtPublic();
+        this.imageUrl = settings.imageUrl();
         this.organizerId = organizerId;
         this.createdAt = now;
         this.updatedAt = now;
@@ -124,6 +129,9 @@ public class FanMeetingEvent {
         }
         if (settings.feeAmount() < 0) {
             throw invalid("참가비는 0원 이상이어야 합니다.");
+        }
+        if (!ImageUrlValidator.isAllowed(settings.imageUrl())) {
+            throw invalid("이미지 URL은 500자 이하의 https:// 주소이거나 /로 시작하는 경로여야 합니다.");
         }
         if (settings.firstNoticeScheduledAt().isAfter(settings.entryOpensAt())) {
             throw invalid("공지 시각은 응모 오픈 시각과 같거나 앞이어야 합니다.");
@@ -173,6 +181,7 @@ public class FanMeetingEvent {
         meetingAt = settings.meetingAt();
         promotionClosesAt = schedule.promotionClosesAt();
         opensAtPublic = settings.opensAtPublic();
+        imageUrl = settings.imageUrl();
         updatedAt = now;
     }
 

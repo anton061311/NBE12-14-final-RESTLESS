@@ -126,7 +126,7 @@ if (!['seed', 'login'].includes(AUTH_MODE)) throw new Error('AUTH_MODE must be s
 const SEED_OUT = (__ENV.SEED_OUT || '../seed/out').replace(/\/$/, '');
 
 /**
- * users.csv에서 fanq{first}~fanq{first+count-1} 회원의 Access Token을 순서대로 읽는다. init 단계에서만 부를 수 있다.
+ * users.csv에서 user{first}~user{first+count-1} 회원의 Access Token을 순서대로 읽는다. init 단계에서만 부를 수 있다.
  * 파일은 SharedArray로 한 번만 읽어 VU 1만 개가 나눠 쓴다. 빠진 회원이 있으면 시작하지 않는다.
  */
 export function loadSeedTokens(first, count) {
@@ -139,13 +139,13 @@ export function loadSeedTokens(first, count) {
     for (let i = 1; i < lines.length; i++) {
       if (!lines[i]) continue;
       const cols = lines[i].split(',');
-      const match = /^fanq(\d+)@fanq\.com$/.exec(cols[emailAt]);
+      const match = /^user(\d+)@fanq\.com$/.exec(cols[emailAt]);
       if (!match) continue;
       const offset = Number(match[1]) - first;
       if (offset >= 0 && offset < count) byOffset[offset] = cols[tokenAt];
     }
     const missing = byOffset.findIndex((token) => !token);
-    if (missing >= 0) throw new Error(`users.csv has no token for fanq${first + missing}@fanq.com; check SEED_OUT and the seed scale`);
+    if (missing >= 0) throw new Error(`users.csv has no token for user${String(first + missing).padStart(3, "0")}@fanq.com; check SEED_OUT and the seed scale`);
     return byOffset;
   });
   return tokens;

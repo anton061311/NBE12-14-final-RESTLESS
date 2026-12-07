@@ -2,6 +2,7 @@ package com.restless.concert.application;
 
 import com.restless.common.error.BusinessException;
 import com.restless.common.error.ErrorCode;
+import com.restless.common.validation.ImageUrlValidator;
 import com.restless.concert.application.dto.OrganizerConcertInfo;
 import com.restless.concert.domain.Concert;
 import com.restless.concert.domain.ConcertSectionPrice;
@@ -38,6 +39,7 @@ import org.springframework.transaction.annotation.Isolation;
 @RequiredArgsConstructor
 public class OrganizerConcertService {
     private final ConcertRepository concerts;
+    private final ConcertBookingOpenGuard bookingOpenGuard;
     private final VenueRepository venues;
     private final MemberService members;
     private final Clock clock;
@@ -220,10 +222,10 @@ public class OrganizerConcertService {
         return toInfo(concert, venue);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrganizerConcertInfo create(Long actorId, Long venueId, Long layoutId, String title, String description,
                                       LocalDate periodStartDate, LocalDate periodEndDate, Integer durationMinutes,
-                                      Instant bookingOpensAt) {
+                                      Instant bookingOpensAt, String imageUrl) {
         requireOrganizer(actorId);
         if (venueId == null || venueId <= 0 || layoutId == null || layoutId <= 0 || title == null || title.isBlank() || title.length() > 200) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
@@ -231,14 +233,17 @@ public class OrganizerConcertService {
         if ((description != null && description.length() > 5000)
                 || (periodStartDate == null) != (periodEndDate == null)
                 || (periodStartDate != null && periodStartDate.isAfter(periodEndDate))
-                || (durationMinutes != null && durationMinutes <= 0)) {
+                || (durationMinutes != null && durationMinutes <= 0) || !ImageUrlValidator.isAllowed(imageUrl)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "공연 상세 정보가 올바르지 않습니다.");
         }
         Venue venue = venues.findById(venueId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연장을 찾을 수 없습니다."));
         layouts.findById(layoutId).filter(layout -> layout.getVenueId().equals(venueId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연장의 배치를 찾을 수 없습니다."));
+        bookingOpenGuard.lock();
+        bookingOpenGuard.validate(bookingOpensAt, null);
         Concert concert = concerts.save(Concert.createDraft(venueId, actorId, title, "SCHEDULED", clock.instant(),
                 description, periodStartDate, periodEndDate, durationMinutes, layoutId, bookingOpensAt));
+        concert.changeImageUrl(ImageUrlValidator.normalize(imageUrl));
         return toInfo(concert, venue);
     }
 
@@ -256,11 +261,12 @@ public class OrganizerConcertService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrganizerConcertInfo update(Long actorId, Long concertId, String title, String description,
-                                       LocalDate start, LocalDate end, Integer duration) {
+                                       LocalDate start, LocalDate end, Integer duration, String imageUrl) {
         MemberRole role = requireOrganizer(actorId);
         if (concertId == null || concertId <= 0 || title == null || title.isBlank() || title.length() > 200
                 || (description != null && description.length() > 5000) || (start == null) != (end == null)
-                || (start != null && start.isAfter(end)) || (duration != null && duration <= 0)) {
+                || (start != null && start.isAfter(end)) || (duration != null && duration <= 0)
+                || !ImageUrlValidator.isAllowed(imageUrl)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
         Concert concert = concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
@@ -289,6 +295,8 @@ public class OrganizerConcertService {
             }
         }
         concert.changeDetails(title, description, start, end, duration);
+        // 수정 요청은 화면의 전체 값을 보낸다. 이미지를 빼거나 비우면 이미지를 지운다.
+        concert.changeImageUrl(ImageUrlValidator.normalize(imageUrl));
         return toInfo(concert, venue);
     }
 
@@ -301,10 +309,12 @@ public class OrganizerConcertService {
     public OrganizerConcertInfo changeBookingOpensAt(Long actorId, Long concertId, Instant opensAt) {
         MemberRole role = requireOrganizer(actorId);
         if (concertId == null || concertId <= 0 || opensAt == null) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        bookingOpenGuard.lock();
         Concert concert = concerts.findLockedById(concertId).filter(c -> role == MemberRole.ADMIN || c.getSellerId().equals(actorId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Venue venue = venues.findById(concert.getVenueId()).orElseThrow(() -> new IllegalStateException("공연장이 없습니다."));
         if (opensAt.equals(concert.getBookingOpensAt())) return toInfo(concert, venue);
+        bookingOpenGuard.validate(opensAt, concertId);
         var items = performances.findAllLockedByConcertId(concertId);
         var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         if (concert.isEverPublished() && (concert.getBookingOpensAt() == null
@@ -363,6 +373,6 @@ public class OrganizerConcertService {
                 concert.getTitle(), concert.getStatus(), concert.getCreatedAt(), venue.getName(), venue.getAddress(),
                 concert.getDescription(), concert.getPeriodStartDate(), concert.getPeriodEndDate(), concert.getDurationMinutes(),
                 concert.isPublished(), concert.getPublishedAt(), !sectionPrices.findAllByConcertIdOrderBySectionLabelAsc(concert.getId()).isEmpty(),
-                concert.getBookingOpensAt());
+                concert.getBookingOpensAt(), concert.getImageUrl());
     }
 }

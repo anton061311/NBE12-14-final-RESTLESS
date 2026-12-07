@@ -45,9 +45,9 @@
 |---|---|---|---|
 | EXP-01 | 재고 동시성 제어 | SELECT→UPDATE, 비관적 락, 조건부 UPDATE | 초과 예약, 성공 TPS, p95/p99, Lock Wait |
 | EXP-02 | 유입 제어 효과 | 입장 제어 끔, MySQL 입장 제어 | 예약 TPS, 오류율, p95/p99, 대기시간, DB 사용량 |
-| EXP-03 | 입장 제어 저장소 | MySQL, Redis | 같은 API, 정책, 허가율, 유입 패턴, 재고, 서버 사양에서 비교 |
+| EXP-03 | 입장 제어 저장소 | MySQL, Redis | 같은 API, 정책, 허가율, 유입 패턴, 재고, 서버 사양에서 비교. 드롭은 2026-11-28 비교를 마쳤고 합격 기준에 못 미쳐 MySQL을 유지한다 ([ADR-0006](../decisions/0006-drop-waiting-room-redis.md)) |
 | EXP-04 | SQL, 트랜잭션 개선 | DB 왕복 수, 조건부 UPDATE, 트랜잭션 범위, 인덱스, Hot Row | 지연, 처리량 |
 | EXP-05 | DBMS (EXPERIMENTAL) | MySQL, PostgreSQL | 같은 스키마, 인덱스, 트랜잭션 조건 |
-| EXP-06 | 수평 확장 (EXPERIMENTAL) | 단일, 다중 서버 | 공유 DB 병목 분석 포함 |
+| EXP-06 | 수평 확장 (채택, [ADR-0012](../decisions/0012-event-time-scaling.md)) | 단일, 다중 서버 | 공유 DB 병목 분석 포함 |
 | EXP-07 | 이벤트 유실 ([ADR-0001](../decisions/0001-event-handling.md)) | Spring Event, (조건 충족 시) Outbox | 강제 종료 시 누락 건수, 구매 확정 p95 |
 | EXP-AU | 경매 1초 몰림 ([상세](../domains/auction/load-test.md)) | 8,000 → 10,000건의 마감 직전 입찰, 상세·목록 조회, 평시 입찰, SSE 유지 | 응답·오류 코드, 지연, 입찰 수락 대조, 낙찰 정확성, 종료 전 거절, SSE 전달 지연, 경매 불변식 위반 0 |

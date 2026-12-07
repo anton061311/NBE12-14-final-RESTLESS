@@ -23,7 +23,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -207,7 +206,8 @@ class WithdrawnMemberWriteBlockTest {
     }
 
     private Long openFanMeeting() throws Exception {
-        Instant opensAt = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+        // 응모 오픈 시각은 30분 단위다(#808). 1시간 뒤 이후의 첫 30분 칸.
+        Instant opensAt = Instant.ofEpochSecond((Instant.now().plus(Duration.ofHours(1)).getEpochSecond() / 1800 + 1) * 1800);
         String response = send("POST", "/api/organizer/fan-meetings", """
                 {"title":"팬미팅","entryOpensAt":"%s","firstNoticeScheduledAt":"%s","winnerLimit":1,"reserveLimit":0,
                  "feeAmount":0,"meetingAt":"%s","opensAtPublic":true}

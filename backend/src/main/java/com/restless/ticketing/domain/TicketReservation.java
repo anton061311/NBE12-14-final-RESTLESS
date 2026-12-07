@@ -9,6 +9,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -188,15 +190,20 @@ public class TicketReservation {
         paymentResultPending = false;
     }
 
-    /** 환불 요청 마감 정각부터는 신규 요청을 받지 않는다. */
-    public boolean canRequestRefund(Long paymentId, Instant now, Instant performanceStartsAt) {
+    /** 부분 환불 지원 전에는 공연장 현지 날짜 기준 7일 전 23:59까지인 전액 환불 구간만 받는다. */
+    public boolean canRequestRefund(Long paymentId, Instant now, Instant performanceStartsAt, ZoneId venueZone) {
+        Objects.requireNonNull(now, "now");
+        Objects.requireNonNull(performanceStartsAt, "performanceStartsAt");
+        Objects.requireNonNull(venueZone, "venueZone");
+        LocalDate refundDate = now.atZone(venueZone).toLocalDate();
+        LocalDate performanceDate = performanceStartsAt.atZone(venueZone).toLocalDate();
         return (status == TicketReservationStatus.CONFIRMED || status == TicketReservationStatus.REFUND_RECONCILING) && !paymentResultPending
                 && currentPaymentId != null && currentPaymentId.equals(paymentId)
-                && now.isBefore(performanceStartsAt.minusSeconds(3600));
+                && !refundDate.isAfter(performanceDate.minusDays(7));
     }
 
-    public void requestRefund(Long paymentId, Instant now, Instant performanceStartsAt) {
-        if (!canRequestRefund(paymentId, now, performanceStartsAt)) {
+    public void requestRefund(Long paymentId, Instant now, Instant performanceStartsAt, ZoneId venueZone) {
+        if (!canRequestRefund(paymentId, now, performanceStartsAt, venueZone)) {
             throw new IllegalStateException("확정된 결제의 환불 요청 기한이 아니거나 환불할 수 없는 예약입니다.");
         }
         status = TicketReservationStatus.REFUND_PENDING;

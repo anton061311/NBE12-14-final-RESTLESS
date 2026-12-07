@@ -1,4 +1,4 @@
-import type { OrderKind, OrderStatus } from "./types";
+import type { MyBid, OrderKind, OrderStatus, OrderSummary } from "./types";
 
 /** 주문 상태 → 배지 문구, 색(fq-chip 톤) */
 export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: string; code: string }> = {
@@ -18,6 +18,25 @@ export const ORDER_KIND: Record<OrderKind, { label: string; icon: string }> = {
   TICKET: { label: "공연 티켓", icon: "" },
   DROP: { label: "한정판 드롭", icon: "" },
 };
+
+/** 내 입찰 상태 → 배지 문구, 색. 마감된 경매에서 밀린 입찰은 낙찰 실패 */
+export function bidBadge(bid: Pick<MyBid, "status" | "auctionStatus">): { label: string; tone: string } {
+  if (bid.status === "WON") return { label: "낙찰", tone: "is-mint" };
+  if (bid.status === "HIGHEST") return { label: "최고 입찰", tone: "is-live" };
+  return { label: bid.auctionStatus === "CLOSED" ? "낙찰 실패" : "추월됨", tone: "is-mute" };
+}
+
+/** 주문과 경매 입찰을 한 목록에 담은 줄. at은 주문 생성 시각, 입찰은 마지막 입찰 시각 */
+export type Activity = { kind: "order"; at: string; order: OrderSummary } | { kind: "bid"; at: string; bid: MyBid };
+
+/** 주문과 참여 내역은 도메인과 상관없이 시각 하나로 최신순 정렬한다 */
+export function activityFeed(orders: OrderSummary[], bids: MyBid[]): Activity[] {
+  const rows: Activity[] = [
+    ...orders.map((order) => ({ kind: "order" as const, at: order.createdAt, order })),
+    ...bids.map((bid) => ({ kind: "bid" as const, at: bid.acceptedAt, bid })),
+  ];
+  return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
 
 export function orderTitle(order: { lines: { itemName: string; optionName: string; quantity: number }[] }) {
   return order.lines.map((line) => `${line.itemName}${line.optionName ? `, ${line.optionName}` : ""}${line.quantity > 1 ? ` × ${line.quantity}` : ""}`).join(", ") || "주문";

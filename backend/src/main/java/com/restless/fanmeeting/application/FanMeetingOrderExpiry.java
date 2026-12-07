@@ -13,6 +13,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class FanMeetingOrderExpiry {
     private final FanMeetingOrderRepository orders;
     private final FanMeetingSelectionRepository selections;
     private final Clock clock;
+    private final ApplicationEventPublisher eventsPublisher;
 
     /** 마지막으로 조회한 주문의 정렬 키. 처리가 실패해도 다음 묶음은 이 위치 뒤에서 읽는다. */
     public record Cursor(Long orderId, Instant position) {
@@ -69,6 +71,8 @@ public class FanMeetingOrderExpiry {
         }
         order.expire(now);
         selection.expire(now);
+        eventsPublisher.publishEvent(new FanMeetingOrderResultEvent(FanMeetingOrderResultEvent.Result.EXPIRED,
+                order.getEventId(), order.getId(), order.getUserId(), order.getPaymentId(), now));
         return true;
     }
 

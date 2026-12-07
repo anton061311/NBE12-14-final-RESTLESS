@@ -32,6 +32,8 @@ public class PaymentReconciler {
     private final Clock clock;
     private final MeterRegistry meters;
     private final PaymentReconciliationProperties properties;
+    private volatile long openOperationReviews;
+    private Instant nextOperationReviewCountAt = Instant.MIN;
     private volatile UnknownStats unknown = new UnknownStats(0, null);
 
     public PaymentReconciler(
@@ -47,6 +49,7 @@ public class PaymentReconciler {
         this.clock = clock;
         this.meters = meters;
         this.properties = properties;
+        Gauge.builder("payment.operation_review.open.count", this, r -> r.openOperationReviews).register(meters);
         Gauge.builder("payment.unknown.count", this, r -> r.unknown.count()).register(meters);
         Gauge.builder(
                         "payment.unknown.oldest.age.seconds",
@@ -101,6 +104,7 @@ public class PaymentReconciler {
             }
             for (var p : cancelling) cancellation(p);
             for (var p : cancelUnknown) cancellation(p);
+            refreshOperationReviewCount();
             try {
                 var summary = payments.summarizeUnknown();
                 unknown = new UnknownStats(summary.getCount(), summary.getOldest());
@@ -109,6 +113,18 @@ public class PaymentReconciler {
             }
         } finally {
             timer.stop(meters.timer("payment.reconcile.run"));
+        }
+    }
+
+    /** One indexed aggregate per minute per instance; failed observations retain the last value. */
+    private synchronized void refreshOperationReviewCount() {
+        Instant now = clock.instant();
+        if (now.isBefore(nextOperationReviewCountAt)) return;
+        nextOperationReviewCountAt = now.plusSeconds(60);
+        try {
+            openOperationReviews = payments.countByOperationReviewOpenAtIsNotNull();
+        } catch (RuntimeException error) {
+            failure("operation_review_count", null, error);
         }
     }
 

@@ -17,7 +17,7 @@ public record FanMeetingSummaryResponse(Long eventId, String status, int winnerL
                                         Map<FanMeetingSelectionStatus, Long> selectionCounts,
                                         Map<FanMeetingOrderStatus, Long> orderCounts,
                                         Integer maxPromotedReserveRank, List<Review> reviews,
-                                        List<RefundPending> refundPending) {
+                                        List<RefundPending> refundPending, String imageUrl) {
 
     public record Review(Long orderId, Instant reviewStartedAt, long elapsedMinutes) {
     }
@@ -33,6 +33,6 @@ public record FanMeetingSummaryResponse(Long eventId, String status, int winnerL
                 summary.maxPromotedReserveRank(),
                 summary.reviews().stream()
                         .map(r -> new Review(r.orderId(), r.reviewStartedAt(), r.elapsedMinutes())).toList(),
-                summary.refundPendingOrderIds().stream().map(RefundPending::new).toList());
+                summary.refundPendingOrderIds().stream().map(RefundPending::new).toList(), event.getImageUrl());
     }
 }

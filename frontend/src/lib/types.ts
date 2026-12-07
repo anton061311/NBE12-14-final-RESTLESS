@@ -49,7 +49,7 @@ export type NotificationItem = {
   type: string;
   title: string;
   body: string;
-  targetType: "AUCTION" | "CREDIT_CHARGE";
+  targetType: "AUCTION" | "CREDIT_CHARGE" | "FAN_MEETING" | "TICKET" | "ORDER" | "PAYMENT_OPERATION_REVIEW" | (string & {});
   targetId: number;
   read: boolean;
   occurredAt: string;
@@ -67,8 +67,19 @@ export type ConcertDetail = {
   concertId: number;
   venueId: number;
   title: string;
+  /** 저장된 공연 상태. 예매가 열려도 SCHEDULED로 남으니 판매 표시는 saleStatus를 쓴다 */
   status: string;
   createdAt: string;
+  /** 공연 기간 마지막 날 (YYYY-MM-DD). 정하지 않은 공연은 null */
+  periodEndDate?: string | null;
+  /** 회차 예매 기간으로 서버가 계산한 판매 상태 */
+  saleStatus: "UPCOMING" | "ON_SALE" | "ENDED";
+  /** 아직 마감되지 않은 회차 중 가장 이른 예매 오픈. 모두 마감이면 null */
+  bookingOpensAt: string | null;
+  /** 가장 늦은 예매 마감 */
+  bookingClosesAt: string | null;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 export type ConcertPage = {
   content: ConcertDetail[];
@@ -173,9 +184,12 @@ export type OrganizerConcert = {
   pricingConfigured: boolean;
   /** 공연 단위 예매 오픈. 모든 회차가 이 값을 쓴다 */
   bookingOpensAt: string | null;
+  /** 대표 이미지 주소. 없으면 null */
+  imageUrl?: string | null;
 };
 export type OrganizerConcertPage = { content: OrganizerConcert[]; page: number; size: number; totalElements: number; totalPages: number };
 export type OrganizerLayout = { layoutId: number; name: string; status: string; sections: { sectionLabel: string; sellableSeats: number }[] };
+export type OrganizerVenue = { venueId: number; name: string; address: string; layouts: { layoutId: number; name: string; status: string; sellableSeats: number }[] };
 export type SectionPrice = { sectionLabel: string; grade: string; price: number };
 export type PerformanceSetup = {
   performance: PerformanceInfo;
@@ -200,8 +214,7 @@ export type DropPage = { items: DropItem[] };
 export type DropAdminStatus = "DRAFT" | "SCHEDULED" | "OPEN" | "CLOSED" | "CANCELLED";
 export type DropManaged = {
   dropId: number;
-  concertId: number;
-  /** 시드 데이터 등 주최자 없이 만든 드롭은 null */
+  /** 관리자가 만든 드롭과 시드 데이터 등 주최자 없이 만든 드롭은 null */
   organizerId: number | null;
   title: string;
   status: DropAdminStatus;
@@ -240,6 +253,8 @@ export type AuctionSummary = {
   startingPriceAmount: number;
   startsAt: string;
   endsAt: string;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 export type AuctionPage = {
   items: AuctionSummary[];
@@ -265,6 +280,8 @@ export type AuctionDetail = {
   extensionDurationSeconds: number;
   revision: number;
   serverTime: string;
+  /** 대표 이미지 주소. 없으면 칩을 그린다 */
+  imageUrl?: string | null;
 };
 export type AuctionSnapshot = {
   auctionId: number;
@@ -322,6 +339,8 @@ export type FanMeetingDetail = {
   winnerLimit: number;
   reserveLimit: number;
   feeAmount: number;
+  /** 대표 이미지 주소. 없으면 그래픽 포스터를 그린다 */
+  imageUrl?: string | null;
 };
 /** GET /api/fan-meetings 목록 항목. 상세와 달리 예비 인원이 없다 */
 export type FanMeetingSummary = Omit<FanMeetingDetail, "reserveLimit">;
@@ -360,3 +379,20 @@ export type PreparedPayment = { paymentId: number; pgOrderId: string; amount: nu
 export type ConfirmedPayment = { paymentId: number; status: string };
 export type PaymentDetail = { paymentId: number; payableType: string; payableId: number; pgOrderId: string; status: string; amount: number; approvalStartedAt: string | null; approvedAt: string | null; failureCode: string | null; refund: { refundId: number; kind: string; status: string; requestedAt: string; completedAt: string | null } | null };
 export type RefundResult = { refundId: number; status: "REQUESTED" | "COMPLETED" | "UNKNOWN" | "FAILED" };
+
+// 관리자 승인 결과 처리 지연 목록. 민감한 PG 정보는 포함하지 않는다.
+export type PaymentOperationReview = {
+  paymentId: number;
+  payableType: "DROP" | "TICKET" | "FAN_MEETING" | "CREDIT_CHARGE";
+  payableId: number;
+  status: "PROCESSING" | "UNKNOWN";
+  approvalStartedAt: string | null;
+  unknownSinceAt: string | null;
+  registeredAt: string;
+};
+export type PaymentOperationReviewPage = {
+  items: PaymentOperationReview[];
+  page: number;
+  size: number;
+  totalElements: number;
+};

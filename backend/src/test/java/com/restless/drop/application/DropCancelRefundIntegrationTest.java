@@ -1,5 +1,6 @@
 package com.restless.drop.application;
 
+import com.restless.drop.DropOpenSlots;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -66,19 +67,21 @@ class DropCancelRefundIntegrationTest {
     void seed() throws Exception {
         organizer = member("ORGANIZER");
         buyer = member("USER");
-        Long concert = concert(organizer);
         Instant now = Instant.now();
+        Instant slot = DropOpenSlots.next();
         String json = """
-                {"concertId":%d,"title":"삭제 드롭","description":"설명","imageUrl":"https://example.com/a.png",
+                {"title":"삭제 드롭","description":"설명","imageUrl":"https://example.com/a.png",
                  "opensAt":"%s","closesAt":"%s",
                  "variants":[{"skuCode":"M","optionName":"M","priceAmount":39000,"totalQuantity":5}]}"""
-                // The organizer open time must be on the hour between 08 and 22 KST (#438). Yesterday 08:00 is already on sale.
-                .formatted(concert, LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
-                        now.plus(Duration.ofHours(2)));
+                // Registration takes only a free half-hour opening time (#438, #807), so register at a free slot,
+                // then move the sale to yesterday 08:00 KST so it is already on sale.
+                .formatted(slot, slot.plus(Duration.ofHours(1)));
         String created = mvc.perform(as(post("/api/organizer/drops"), organizer, "ORGANIZER")
                         .contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         dropId = JsonPath.<Number>read(created, "$.dropId").longValue();
+        DropOpenSlots.movePeriod(jdbc, dropId, LocalDate.now(KST).minusDays(1).atTime(8, 0).atZone(KST).toInstant(),
+                now.plus(Duration.ofHours(2)));
         mvc.perform(as(post("/api/organizer/drops/" + dropId + "/publish"), organizer, "ORGANIZER"))
                 .andExpect(status().isOk());
         variantId = jdbc.queryForObject("SELECT id FROM drop_variants WHERE drop_id = ?", Long.class, dropId);
@@ -101,9 +104,16 @@ class DropCancelRefundIntegrationTest {
         assertThat(orderStatus(reservation)).isEqualTo("REFUNDED");
         assertThat(reservationStatus(reservation)).isEqualTo("RESTORED");
         assertThat(refundCount(payment)).isEqualTo(1);
+        awaitNotification(buyer, "DROP_REFUNDED", 1);
+        var restoredNotification = jdbc.queryForMap("SELECT target_type, target_id, event_key, body FROM notifications "
+                + "WHERE user_id = ? AND type = 'DROP_REFUNDED'", buyer);
+        assertThat(restoredNotification.get("target_type")).isEqualTo("ORDER");
+        assertThat(restoredNotification.get("event_key")).isEqualTo("DROP_REFUNDED:" + reservation);
+        assertThat(restoredNotification.get("body").toString()).contains("삭제 드롭").contains("판매 취소");
 
         job.run(FAR_FUTURE);
         assertThat(refundCount(payment)).as("환불된 점유는 다시 고르지 않는다").isEqualTo(1);
+        assertThat(notificationCount(buyer, "DROP_REFUNDED")).isEqualTo(1);
     }
 
     @Test
@@ -230,6 +240,15 @@ class DropCancelRefundIntegrationTest {
         assertThat(reservationStatus(reservation)).isEqualTo("CONFIRMED");
         assertThat(paymentStatus(payment)).isEqualTo("APPROVED");
         assertThat(stock()).isEqualTo("5/4/0/1");
+        awaitNotification(buyer, "DROP_REFUND_REJECTED", 1);
+        var rejectedNotification = jdbc.queryForMap("SELECT target_type, target_id, event_key, body FROM notifications "
+                + "WHERE user_id = ? AND type = 'DROP_REFUND_REJECTED'", buyer);
+        assertThat(rejectedNotification.get("target_type")).isEqualTo("ORDER");
+        assertThat(((Number) rejectedNotification.get("target_id")).longValue()).isEqualTo(orderId(reservation));
+        assertThat(rejectedNotification.get("event_key").toString()).startsWith("DROP_REFUND_REJECTED:" + reservation + ":");
+        assertThat(rejectedNotification.get("body").toString()).contains("삭제 드롭");
+        job.run(FAR_FUTURE);
+        assertThat(notificationCount(buyer, "DROP_REFUND_REJECTED")).isEqualTo(1);
     }
 
     @Test
@@ -340,6 +359,19 @@ class DropCancelRefundIntegrationTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM payment_refunds WHERE payment_id = ?", Integer.class, payment);
     }
 
+    private void awaitNotification(Long user, String type, int expected) {
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(notificationCount(user, type)).isEqualTo(expected));
+    }
+
+    private long notificationCount(Long user, String type) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = ?", Long.class, user, type);
+    }
+
+    private Long orderId(Long reservation) {
+        return jdbc.queryForObject("SELECT order_id FROM drop_reservations WHERE id = ?", Long.class, reservation);
+    }
+
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, Long actor, String role) {
         return request.with(jwt().jwt(token -> token.subject(actor.toString()))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role)));
@@ -352,16 +384,5 @@ class DropCancelRefundIntegrationTest {
                 INSERT INTO users (email, password_hash, nickname, role, status, created_at, updated_at)
                 VALUES (?, 'hash', 'cancel-refund', ?, 'ACTIVE', ?, ?)""", email, role, now, now);
         return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-    }
-
-    private Long concert(Long seller) {
-        String unique = UUID.randomUUID().toString();
-        Timestamp now = Timestamp.from(Instant.now());
-        jdbc.update("INSERT INTO venues (name, address, timezone, status, created_at) VALUES (?, '서울', 'Asia/Seoul', 'ACTIVE', ?)",
-                unique, now);
-        Long venue = jdbc.queryForObject("SELECT id FROM venues WHERE name = ?", Long.class, unique);
-        jdbc.update("INSERT INTO concerts (venue_id, seller_id, title, status, created_at) VALUES (?, ?, ?, 'SCHEDULED', ?)",
-                venue, seller, unique, now);
-        return jdbc.queryForObject("SELECT id FROM concerts WHERE title = ?", Long.class, unique);
     }
 }

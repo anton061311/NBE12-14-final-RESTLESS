@@ -9,10 +9,12 @@ import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { burstFrom } from "@/lib/confetti";
 import { dateTime, won } from "@/lib/format";
-import { useLoad } from "@/lib/hooks";
+import { useLoad, useNow } from "@/lib/hooks";
+import { nextBoundary, useRefreshAt } from "@/lib/schedule";
 import type { AuctionDetail, AuctionPage } from "@/lib/types";
 import AdminGate from "../admin-gate";
-import { firstFieldError, iso, isoToLocal, local } from "../form-utils";
+import { firstFieldError, imageUrlBody, imageUrlError, iso, isoToLocal, local, nextSlot } from "../form-utils";
+import { SlotPicker } from "../slot-picker";
 
 export default function AdminAuctionsPage() {
   return (
@@ -31,6 +33,8 @@ type AuForm = {
   startsAt: string;
   endsAt: string;
   extensionDurationSeconds: number;
+  /** 대표 이미지 주소. 비우면 이미지 없이 저장한다 */
+  imageUrl: string;
 };
 
 // 백엔드 Auction.MIN/MAX/DEFAULT_EXTENSION_SECONDS
@@ -43,9 +47,10 @@ const sample = (): AuForm => ({
   itemDescription: "서울 공연 리허설 날 멤버 전원이 사인한 포스터예요.",
   startingPriceAmount: 50000,
   minimumIncrementAmount: 1000,
-  startsAt: local(60 * 60_000),
+  startsAt: nextSlot(60 * 60_000),
   endsAt: local(2 * 60 * 60_000),
   extensionDurationSeconds: 60,
+  imageUrl: "",
 });
 
 const fromDetail = (d: AuctionDetail): AuForm => ({
@@ -57,11 +62,14 @@ const fromDetail = (d: AuctionDetail): AuForm => ({
   startsAt: isoToLocal(d.startsAt),
   endsAt: isoToLocal(d.endsAt),
   extensionDurationSeconds: d.extensionDurationSeconds,
+  imageUrl: d.imageUrl ?? "",
 });
 
 /** 백엔드와 같은 규칙: 시작은 지금 이후, 시작 < 종료, 금액 1원 이상, 연장 30~300초 */
 function check(f: AuForm): string | null {
   if (!f.title.trim() || !f.itemName.trim() || !f.itemDescription.trim()) return "제목, 상품명, 설명을 모두 입력해 주세요.";
+  const img = imageUrlError(f.imageUrl);
+  if (img) return img;
   if (f.startingPriceAmount < 1 || f.minimumIncrementAmount < 1) return "시작가와 최소 입찰 단위는 1원 이상이어야 해요.";
   if (!Number.isInteger(f.extensionDurationSeconds) || f.extensionDurationSeconds < EXT_MIN || f.extensionDurationSeconds > EXT_MAX)
     return `마감 연장 시간은 ${EXT_MIN}초에서 ${EXT_MAX}초 사이여야 해요.`;
@@ -76,7 +84,11 @@ function check(f: AuForm): string | null {
 function Manage() {
   const toast = useToast();
   const { profile } = useAuth();
-  const list = useLoad(() => api<AuctionPage>("/api/auctions?status=SCHEDULED&size=100").then((r) => r.items));
+  const loadList = () => api<AuctionPage>("/api/auctions?status=SCHEDULED&size=100").then((r) => r.items);
+  const list = useLoad(loadList);
+  // 시작 시각이 지나 서버가 상태를 바꾸면 고칠 수 없으니 목록을 다시 읽어 뺀다
+  const now = useNow(5_000);
+  useRefreshAt(nextBoundary((list.data ?? []).map((x) => x.startsAt), now), () => loadList().then(list.setData));
   const [editing, setEditing] = useState<AuctionDetail | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -205,7 +217,7 @@ function AuctionForm({
     setError(msg);
     if (msg) return;
     // 수정(PATCH)도 모든 항목을 다시 보낸다
-    const body = { ...f, title: f.title.trim(), itemName: f.itemName.trim(), startsAt: iso(f.startsAt), endsAt: iso(f.endsAt) };
+    const body = { ...f, title: f.title.trim(), itemName: f.itemName.trim(), startsAt: iso(f.startsAt), endsAt: iso(f.endsAt), imageUrl: imageUrlBody(f.imageUrl) };
     setSaving(true);
     try {
       if (editing) {
@@ -250,6 +262,11 @@ function AuctionForm({
         </div>
       </div>
       <div className="fq-field">
+        <label htmlFor="a-img">상품 이미지 주소 (선택)</label>
+        <p className="fq-hint">https:// 주소나 /posters/a.jpg 같은 사이트 경로. 비우면 그래픽 포스터가 나와요</p>
+        <input id="a-img" className="fq-input" maxLength={500} value={f.imageUrl} onChange={(e) => set("imageUrl", e.target.value)} placeholder="https://" />
+      </div>
+      <div className="fq-field">
         <label htmlFor="a-desc">상품 설명</label>
         <textarea id="a-desc" className="fq-input" maxLength={5000} value={f.itemDescription} onChange={(e) => set("itemDescription", e.target.value)} />
       </div>
@@ -271,7 +288,7 @@ function AuctionForm({
       <div className="fq-form-2">
         <div className="fq-field">
           <label htmlFor="a-starts">시작 시각</label>
-          <input id="a-starts" className="fq-input" type="datetime-local" value={f.startsAt} onChange={(e) => set("startsAt", e.target.value)} />
+          <SlotPicker id="a-starts" label="시작" value={f.startsAt} onChange={(v) => set("startsAt", v)} />
         </div>
         <div className="fq-field">
           <label htmlFor="a-ends">종료 시각</label>

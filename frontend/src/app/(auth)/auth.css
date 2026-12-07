@@ -41,10 +41,6 @@
   color: #f4f0e8;
   animation: fq-pop-in 0.7s var(--ux-spring);
 }
-:root:not([data-theme="dark"]) .fq-auth-card {
-  background: rgba(19, 20, 28, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 40px 80px -30px rgba(0, 0, 0, 0.6);
-}
 .fq-auth-card h1 {
   margin: 0;
   font-size: 28px;

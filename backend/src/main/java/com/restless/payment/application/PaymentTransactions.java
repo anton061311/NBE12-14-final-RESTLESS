@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -36,6 +37,7 @@ public class PaymentTransactions {
     private final Clock clock;
     private final MeterRegistry meters;
     private final TransactionTemplate tx;
+    private final ApplicationEventPublisher events;
 
     public PaymentTransactions(
             PaymentRepository payments,
@@ -43,7 +45,9 @@ public class PaymentTransactions {
             PaymentResultHandlerRegistry registry,
             Clock clock,
             MeterRegistry meters,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.payments = payments;
         this.refunds = refunds;
         this.registry = registry;
@@ -552,9 +556,31 @@ public class PaymentTransactions {
                         }
                         case PgQueryResult.InProgress progress -> current(payment);
                     };
+                    registerOperationReview(payment, now);
                     logDropApprovalTransition(payment, expected);
                     return applied;
                 });
+    }
+
+    private void registerOperationReview(Payment payment, Instant now) {
+        if (!payment.registerOperationReview(now)) return;
+        Long paymentId = payment.getId();
+        PaymentStatus status = payment.getStatus();
+        boolean missingStartedAt = status == PaymentStatus.PROCESSING
+                && payment.getApprovalStartedAt() == null;
+        events.publishEvent(new PaymentOperationReviewRegisteredEvent(paymentId,
+                payment.getPayableType(), payment.getPayableId(), status, now));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                log.error("event=payment.operation_review.registered paymentId={} status={} missingApprovalStartedAt={}",
+                        paymentId, status, missingStartedAt);
+                meters.counter("payment.operation_review.registered", "status", status.name()).increment();
+                if (missingStartedAt) {
+                    meters.counter("payment.operation_review.anomaly", "reason", "missing_approval_started_at").increment();
+                }
+            }
+        });
     }
 
     boolean expireReady(Long paymentId) {
@@ -601,8 +627,11 @@ public class PaymentTransactions {
         tx.executeWithoutResult(
                 ignored -> {
                     Payment payment = payments.findByIdForUpdate(paymentId).orElseThrow();
-                    if (payment.getStatus() == expected && approvalPending(payment))
-                        payment.recordReconciliationCheck(clock.instant());
+                    if (payment.getStatus() == expected && approvalPending(payment)) {
+                        Instant now = clock.instant();
+                        payment.recordReconciliationCheck(now);
+                        registerOperationReview(payment, now);
+                    }
                 });
     }
 

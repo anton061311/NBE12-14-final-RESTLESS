@@ -39,6 +39,13 @@ export default function AdminPage() {
             </p>
           </Link>
         ))}
+        {profile.role === "ADMIN" ? (
+          <Link href="/admin/payment-reviews" className="fq-card is-pad">
+            <LineArt kind="card" size={56} />
+            <h3 style={{ marginTop: 12 }}>결제 운영 확인</h3>
+            <p className="fq-muted" style={{ marginTop: 6 }}>승인 결과가 지연된 결제를 오래된 순으로 확인해요.</p>
+          </Link>
+        ) : null}
       </nav>
     </>
   );

@@ -74,6 +74,8 @@ AU-6~8은 `auction-sse.mjs`의 `MODE`로 실행합니다.
 
 ## 5. 진행 순서
 
+측정 서버는 경매 시간 겹침 검사를 끄고 띄웁니다 (`AUCTION_SCHEDULE_GUARD_ENABLED=false`, perf 프로필 기본값). 스크립트가 한 번에 시작 시각이 같은 경매를 여러 개 등록하기 때문입니다 ([policy.md 4.1절](policy.md#41-경매-시간-겹침-금지-2026-12-07)).
+
 시드는 측정 기간 시작에 한 번 준비합니다. 스크립트가 각 판에 새 경매를 등록하므로 판 사이에 perf DB를 복원할 필요는 없습니다. 하루의 측정이 끝나면 불변식을 확인하고 결과를 정리합니다.
 
 1. AU-2 상세 조회
@@ -98,7 +100,7 @@ tar -xzf perf/seed/out/seed-out.tar.gz -C perf/seed/out && rm perf/seed/out/seed
 ```
 
 - 토큰은 시드 시각부터 72시간 유효합니다 (`perf/seed/scale.yml`의 `token_ttl_hours`). 스크립트는 실행이 끝나기 전에 만료되면 경매를 만들기 전에 멈춥니다. 그때는 서버에서 `perf-ec2.sh refresh <scale>`을 실행하고 다시 받습니다. `refresh`는 드롭 판매 기간도 다시 맞추므로 다른 도메인 측정과 겹치지 않을 때 합니다.
-- `users.csv`에 필요한 회원(입찰자 `fanq1`~판 크기, 관전자 `ACCOUNTS`+측정 계정 2개)이 없으면 시작하지 않습니다.
+- `users.csv`에 필요한 회원(입찰자 `user001`~판 크기, 관전자 `ACCOUNTS`+측정 계정 2개)이 없으면 시작하지 않습니다.
 - 토큰 파일은 git에 올리지 않습니다 (`perf/seed/out/`은 무시 목록에 있다).
 
 ### ALB 뒤 여러 서버에서 측정

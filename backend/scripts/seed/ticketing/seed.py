@@ -1,6 +1,7 @@
 """공유 layout.json의 좌석을 로컬 compose MySQL에 추가한다."""
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 
@@ -18,13 +19,14 @@ def seed_sql():
             raise ValueError('구역과 좌표를 확인하세요.')
     # HEX 리터럴로 전달해 JSON 문자열의 SQL 인용·역슬래시 해석을 피한다.
     encoded = json.dumps(layout, ensure_ascii=False).encode().hex()
-    return f'SET @sample_layout_json = CONVERT(0x{encoded} USING utf8mb4);\n' + (directory / 'seed.sql').read_text()
+    return (f'SET @sample_layout_json = CONVERT(0x{encoded} USING utf8mb4);\n'
+            + (directory / 'seed.sql').read_text())
 
 
 if __name__ == '__main__':
     repo = Path(__file__).resolve().parents[4]
     subprocess.run([
         'docker', 'compose', '-f', str(repo / 'backend/compose.yaml'), '--profile', 'dev',
-        'exec', '-T', 'mysql', 'sh', '-c',
-        'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --default-character-set=utf8mb4 --batch -u"$MYSQL_USER" "$MYSQL_DATABASE"',
+        'exec', '-T', '-e', f"SEED_DB={os.environ.get('SEED_DB', '')}", 'mysql', 'sh', '-c',
+        'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --default-character-set=utf8mb4 --batch -u"$MYSQL_USER" "${SEED_DB:-$MYSQL_DATABASE}"',
     ], input=seed_sql(), text=True, check=True)

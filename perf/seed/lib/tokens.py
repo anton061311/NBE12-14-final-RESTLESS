@@ -51,7 +51,7 @@ def main():
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(header)
         for member_id in range(1, args.users + 1):
-            writer.writerow(row(member_id, f"fanq{member_id}@fanq.com", "USER"))
+            writer.writerow(row(member_id, f"user{member_id:03d}@fanq.com", "USER"))
     with open(os.path.join(args.out, "staff.csv"), "w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(header)

@@ -29,13 +29,13 @@ public class SellerAuctionController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CreatedAuction create(@LoginMember Long userId, @Valid @RequestBody AuctionTermsRequest request) {
-        return new CreatedAuction(sellerAuctionService.create(userId, request.toTerms()));
+        return new CreatedAuction(sellerAuctionService.create(userId, request.toTerms(), request.imageUrl()));
     }
 
     @PatchMapping("/{auctionId}")
     public AuctionDetail update(@LoginMember Long userId, @PathVariable Long auctionId,
                                 @Valid @RequestBody AuctionTermsRequest request) {
-        sellerAuctionService.update(userId, auctionId, request.toTerms());
+        sellerAuctionService.update(userId, auctionId, request.toTerms(), request.imageUrl());
         return auctionQueryService.detail(auctionId);
     }
 

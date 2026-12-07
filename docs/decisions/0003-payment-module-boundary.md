@@ -54,7 +54,7 @@ public interface PaymentResultHandler {
 1. 결제 행을 `SELECT ... FOR UPDATE`로 잠그고 상태가 `PROCESSING`/`UNKNOWN`일 때만 `APPROVED`로 바꾼다. 이미 처리된 결과면 아무것도 하지 않는다 (구현은 잠금 후 엔티티 전이. 조건부 UPDATE와 결과가 같다).
 2. 같은 트랜잭션에서 `handler.onApproved(...)`를 호출한다.
 3. 커밋한다.
-4. 커밋 후 `PaymentApprovedEvent`를 발행한다. 알림 같은 후속 작업에만 쓴다 (ADR-0001). **미구현 (2026-11-13)**: 아직 구독하는 후속 기능이 없어 이벤트 클래스와 발행 코드가 없다. 알림 기능을 붙일 때 추가한다.
+4. 커밋 후 `PaymentApprovedEvent`를 발행한다. 알림 같은 후속 작업에만 쓴다 (ADR-0001). **만들지 않음 (2026-12-02 확인)**: 알림은 2026-12-01에 붙었지만 결제 모듈 이벤트가 아니라, 결제 모듈이 부른 도메인 Handler가 같은 트랜잭션에서 발행하는 도메인 이벤트(드롭은 `DropReservationResultEvent`, #685)로 연결했다. `PaymentApprovedEvent` 클래스와 발행 코드는 없다 ([이벤트 계약](../contracts/events/README.md)).
 
 미완료 결제 재확인 작업이 UNKNOWN, PROCESSING 건을 PG에 다시 조회해 확정할 때도 같은 Handler를 호출한다.
 

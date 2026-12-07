@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 /** 주최자, 관리자만 여는 운영 하위 화면의 공통 틀. 로그인 전이면 로그인으로 보낸다 */
-export default function AdminGate({ lead, children }: { lead: React.ReactNode; children: React.ReactNode }) {
+export default function AdminGate({ lead, children, adminOnly = false }: { lead: React.ReactNode; children: React.ReactNode; adminOnly?: boolean }) {
   const { profile, ready } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -17,7 +17,7 @@ export default function AdminGate({ lead, children }: { lead: React.ReactNode; c
     if (ready && !profile) router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }, [ready, profile, router, pathname]);
   if (!ready || !profile) return <div className="fq-skel" style={{ height: 300 }} />;
-  if (profile.role === "USER") return <LoadError error={new ApiError(403, { code: "FORBIDDEN", message: "권한이 없어요." })} />;
+  if (profile.role === "USER" || (adminOnly && profile.role !== "ADMIN")) return <LoadError error={new ApiError(403, { code: "FORBIDDEN", message: "권한이 없어요." })} />;
   return (
     <>
       <Link href="/admin" className="fq-back">

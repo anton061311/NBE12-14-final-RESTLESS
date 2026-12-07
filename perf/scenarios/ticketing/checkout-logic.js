@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import exec from 'k6/execution';
+import { reserveWithRetry } from './reservation-retry.js';
 
 function json(res) { try { return res.json(); } catch (_) { return null; } }
 
@@ -44,8 +45,8 @@ export function runCheckout(data, context) {
   // 선점 직전에 기록한다. 화면 진입을 켜도 실제 선점 출발 시각을 본다.
   startOffset.add(Date.now() - origin, { phase: 'hold' });
   holdAttempts.add(1);
-  const hold = http.post(`${base}/api/ticket-reservations`, JSON.stringify({ performanceId, seatIds: [seatId] }),
-    { headers: headers(user, `perf-${runId}-${user.id}`), tags: { name: 'POST reservation' } });
+  const key = `perf-${runId}-${user.id}`;
+  const hold = reserveWithRetry({ base, userId: user.id, performanceId, seatIds: [seatId], key, requestHeaders: headers(user, key) });
   holdCompleted.add(1);
   const reservationId = hold.status === 201 ? (json(hold) || {}).reservationId : null;
   holdLatency.add(hold.timings.duration, { outcome: reservationId ? 'created' : 'error' });

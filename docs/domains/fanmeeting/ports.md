@@ -39,8 +39,8 @@ interface NotificationRequestPort { void request(NotificationRequest request); }
 - 공통 결제 API와 `FakePgClient`로 끝까지 실행한다(`FanMeetingPaymentApiTest`). 승인·실패·모름·지연은 `willApprove`, `willReject`, `willTimeout`, `willDelay`로 만든다.
 - 결제 모듈이 걸러 주어 API로는 만들 수 없는 경우(기한 경계, 같은 승인 두 번, 다른 시도의 승인, 만료 뒤 승인)는 트랜잭션을 열고 Handler를 직접 부른다.
 
-## 4. Member Adapter와 알림 기록
+## 4. Member Adapter와 알림
 
 - `MemberPort`는 회원 모듈의 `MemberService.joinedAt`, `MemberService.activeMemberIds`로 구현한다(`MemberServiceMemberAdapter`). 회원 Repository를 직접 쓰지 않는다.
 - 테스트는 가짜 대신 실제 회원 행을 쓴다(탈퇴는 `users.status = WITHDRAWN`, 가입 시각은 `users.created_at`). 조회 예외(C50)만 `@MockitoSpyBean`으로 만든다.
-- `NotificationRequestPort`는 구조화 로그 `FANMEETING_NOTIFICATION type=… eventId=… orderId=… paymentDeadline=…`로 구현한다. 회원 정보는 넣지 않는다.
+- `NotificationRequestPort`는 알림 모듈의 `NotificationDispatcher`, `NotificationWriter`로 구현한다 (#683). 구조화 로그 `FANMEETING_NOTIFICATION type=… eventId=… orderId=… paymentDeadline=…`도 주문마다 남긴다. 로그에 회원 정보는 넣지 않는다.
