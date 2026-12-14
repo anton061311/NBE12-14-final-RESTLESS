@@ -24,9 +24,9 @@ DB 사양을 바꿀 때 앱 중단을 **78초에서 쓰기 멈춤 약 1초**(복
 
 ## 🏗️ 시스템 아키텍처
 
-![드롭, 주문, 결제 모듈이 MySQL과 토스페이먼츠에 연결된 아키텍처. 주황 테두리가 본인 담당](docs/img/architecture-3d.png)
+![CloudFront가 프런트는 S3로, /api/* 요청은 ALB 뒤 Auto Scaling Group의 Spring Boot 컨테이너로 보내고, 앱은 EC2의 MySQL과 토스페이먼츠에 연결되는 AWS 아키텍처](docs/img/architecture.png)
 
-한 배포 단위 안에서 도메인마다 패키지와 데이터를 나눈 모듈러 모놀리스입니다. 주황 테두리가 제가 맡은 drop, order, payment 모듈과 k6 부하 테스트입니다. 결제 모듈은 DB 트랜잭션을 닫은 뒤 PG를 호출합니다.
+CloudFront가 프런트는 S3에서, `/api/*` 요청은 ALB를 거쳐 Auto Scaling Group의 Spring Boot 컨테이너로 보냅니다. 앱 이미지는 GitHub Actions가 GHCR에 올리고, 행사 전 앱 대수는 EventBridge Scheduler와 용량 계산 Lambda가 정합니다. 앱은 한 배포 단위 안에서 도메인마다 패키지와 데이터를 나눈 모듈러 모놀리스이고, 저는 그중 drop, order, payment 모듈과 k6 부하 테스트를 맡았습니다. 결제 모듈은 DB 트랜잭션을 닫은 뒤 PG를 호출합니다.
 
 ## 🔧 트러블슈팅
 
