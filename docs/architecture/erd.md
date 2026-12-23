@@ -21,7 +21,7 @@
 | 주문·결제 | 공통 | `orders`, `order_items`, `order_shipping_snapshots`, `payments`, `payment_refunds` |
 | 공연, 공연장 | 송혜민 | `venues`, `venue_sections`, `venue_seats`, `venue_layouts`, `layout_seats`, `concerts`, `performances` |
 | 티켓팅 | 송혜민 | `performance_seats`, `seat_holds`, `ticket_reservations`, `tickets`, `ticket_purchase_limits` |
-| 한정판 드롭 | 이태호 | `drops`, `drop_variants`, `drop_inventories`, `drop_inventory_buckets`, `drop_reservations`, `drop_purchase_slots`, `drop_queue_entries`, `drop_queue_gates` |
+| 한정판 드롭 | 이태호 | `drops`, `drop_variants`, `drop_inventories`, `drop_inventory_buckets`, `drop_reservations`, `drop_purchase_slots`, `drop_queue_entries`, `drop_queue_gates`, `drop_agent_delegations` |
 | 팬미팅 추첨 | 홍승연 | `fan_meeting_events`, `fan_meeting_draw_runs`, `fan_meeting_applications`, `fan_meeting_selections`, `fan_meeting_orders` |
 | 경매 | 천종원 | `auctions`, `auction_bids`, `auction_results`, `auction_images` |
 | 크레딧 | 천종원 (`com.restless.credit` 패키지로 분리, 지금은 경매만 사용) | `credit_wallets`, `credit_holds`, `credit_transactions`, `credit_charges`, `credit_withdrawals` |

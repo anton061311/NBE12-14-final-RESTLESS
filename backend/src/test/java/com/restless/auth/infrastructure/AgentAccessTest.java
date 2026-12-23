@@ -30,13 +30,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-/** 에이전트 토큰은 드롭 대기열과 재고 점유만 쓴다. 결제, 환불, 점유 취소는 회원이 직접 한다. */
+/** 에이전트 토큰은 드롭 대기열과 재고 점유만 쓴다. 결제, 환불, 점유 취소, 위임은 회원이 직접 한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class AgentAccessTest {
 
     private static final long MEMBER_ID = 1L;
+    private static final long NO_DELEGATION = 999_999L;
 
     @Autowired MockMvc mockMvc;
     @Autowired JwtTokenProvider tokenProvider;
@@ -49,8 +50,10 @@ class AgentAccessTest {
             "POST, /api/payments/confirm",
             "POST, /api/payments/15/refunds",
             "POST, /api/drops/1/reservations/1/cancel",
+            "POST, /api/drops/1/reservations",
+            "POST, /api/me/drop-delegations",
     })
-    void 에이전트는_결제_환불_점유_취소를_할_수_없다(String method, String path) throws Exception {
+    void 에이전트는_결제_환불_점유_취소와_위임_생성을_할_수_없다(String method, String path) throws Exception {
         mockMvc.perform(as(agentToken(), request(HttpMethod.valueOf(method), path)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
@@ -68,9 +71,12 @@ class AgentAccessTest {
                     String path = pattern.replaceAll("\\{[^}]+}", "1");
                     if (statusOf(request(method.asHttpMethod(), path)) != 401) continue; // 공개 API
                     checked++;
-                    if (statusOf(as(agentToken(), request(method.asHttpMethod(), path))) != 403) {
-                        open.add(method + " " + pattern);
-                    }
+                    var response = mockMvc.perform(as(agentToken(), request(method.asHttpMethod(), path)))
+                            .andReturn().getResponse();
+                    // 접근 규칙을 지난 뒤 위임이 없어 거절된 403은 코드가 다르다.
+                    boolean blocked = response.getStatus() == 403
+                            && response.getContentAsString().contains("\"code\":\"FORBIDDEN\"");
+                    if (!blocked) open.add(method + " " + pattern);
                 }
             }
         }
@@ -79,19 +85,24 @@ class AgentAccessTest {
         assertThat(open).containsExactlyInAnyOrder(
                 "POST /api/drops/{dropId}/queue/entries",
                 "GET /api/drops/{dropId}/queue/me",
-                "POST /api/drops/{dropId}/reservations",
+                "POST /api/drops/{dropId}/reservations/agent",
                 "GET /api/drops/{dropId}/reservations/{reservationId}");
     }
 
     @Test
-    void 에이전트의_점유_요청은_접근_규칙을_지나_드롭을_찾는다() throws Exception {
-        mockMvc.perform(as(agentToken(), post("/api/drops/999999/reservations"))
-                        .header("Idempotency-Key", "agent-access-test")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"variantId":1,"recipient":"회원","phone":"010-0000-0000","address":"서울"}"""))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    void 위임_기록이_없는_토큰은_접근_규칙을_지나도_점유하지_못한다() throws Exception {
+        mockMvc.perform(as(agentToken(), post("/api/drops/1/reservations/agent")).header("Idempotency-Key", "k"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("AGENT_DELEGATION_INACTIVE"));
+    }
+
+    @Test
+    void 회원은_에이전트용_점유_API를_쓸_수_없다() throws Exception {
+        String member = tokenProvider.issue(MEMBER_ID, "USER").value();
+
+        mockMvc.perform(as(member, post("/api/drops/1/reservations/agent")).header("Idempotency-Key", "k"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test
@@ -106,14 +117,15 @@ class AgentAccessTest {
 
     @Test
     void 만료된_에이전트_토큰이면_403이_아니라_401() throws Exception {
-        Clock past = Clock.fixed(Instant.now().minus(Duration.ofMinutes(30)), ZoneOffset.UTC);
-        String expired = new JwtTokenProvider(jwtProperties, past).issueForAgent(MEMBER_ID).value();
+        Instant past = Instant.now().minus(Duration.ofMinutes(30));
+        String expired = new JwtTokenProvider(jwtProperties, Clock.fixed(past, ZoneOffset.UTC))
+                .issueForAgent(MEMBER_ID, NO_DELEGATION, past.plusSeconds(60));
 
         mockMvc.perform(as(expired, get("/api/drops/1/queue/me"))).andExpect(status().isUnauthorized());
     }
 
     private String agentToken() {
-        return tokenProvider.issueForAgent(MEMBER_ID).value();
+        return tokenProvider.issueForAgent(MEMBER_ID, NO_DELEGATION, Instant.now().plusSeconds(600));
     }
 
     private int statusOf(MockHttpServletRequestBuilder request) throws Exception {

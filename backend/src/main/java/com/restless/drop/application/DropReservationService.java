@@ -7,6 +7,10 @@ import com.restless.drop.application.dto.DropReservationResponse.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
+import java.util.Objects;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,8 +22,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class DropReservationService {
     private final DropReservationTransactions transactions;
     private final MeterRegistry meters;
+    private static final Logger log = LoggerFactory.getLogger(DropReservationService.class);
 
     public Result create(Long dropId, Long userId, String key, CreateDropReservationRequest request) {
+        return create(dropId, userId, key, () -> transactions.create(dropId, userId, key, request));
+    }
+
+    /** 성공한 점유는 위임의 횟수를 하나 쓴다. 같은 키의 재요청은 쓰지 않는다. */
+    public Result createByAgent(Long dropId, Long userId, String key, Long delegationId,
+            CreateDropReservationRequest request) {
+        Objects.requireNonNull(delegationId);
+        var result = create(dropId, userId, key,
+                () -> transactions.create(dropId, userId, key, request, delegationId));
+        log.info("Agent drop hold delegationId={} reservationId={} replayed={}", delegationId,
+                result.body().reservationId(), result.replayed());
+        return result;
+    }
+
+    private Result create(Long dropId, Long userId, String key, Supplier<Result> hold) {
         var sample = Timer.start(meters);
         // Bounded outcome tag so success and sold-out latency can be read apart (never an id).
         var outcome = "error";
@@ -29,7 +49,7 @@ public class DropReservationService {
             }
             Result result;
             try {
-                result = transactions.create(dropId, userId, key, request);
+                result = hold.get();
             } catch (DataIntegrityViolationException conflict) {
                 // The failed transaction has rolled back before looking up a concurrent UNIQUE winner.
                 var existing = transactions.findExisting(dropId, userId, key);

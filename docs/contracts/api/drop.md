@@ -17,6 +17,7 @@
 | D2 재고 점유 + 주문 생성 | 재고 점유 생성·조회 |
 | D3 결제 연결 | 재고 점유 취소, 결제는 공통 결제 API(`payableType = DROP`, `payableId = reservationId`) |
 | D4 입장 제어 | SKU별 입장 신청, 내 입장 상태 |
+| D5 에이전트 위임 | 위임 생성, 목록, 회수, 에이전트의 재고 점유 |
 | 탈퇴 제한 (#41) | 회원 탈퇴(`POST /api/me/withdraw`)를 막는 드롭 조건 |
 
 호출 순서: 상품 상세(SKU, 배송지 확인) → **결제하기 = 선택한 SKU의 입장 신청** (`POST .../queue/entries`) → 대기 상태 반복 조회 (`GET .../queue/me`) → 입장 허가 (서버 작업) → 재고 점유 + 주문 생성 (`POST .../reservations`, 화면이 자동 요청) → 결제 준비 (`POST /api/payments`, 화면이 이어서 요청) → 상세 화면의 토스 결제창에서 결제수단 선택과 인증 → 승인 요청 (`POST /api/payments/confirm`, 승인 시작 커밋 뒤 PG 승인) → 결과 조회
@@ -267,6 +268,41 @@ SKU의 `available = 0`이면 그 SKU는 **현재 구매 불가**다 (`reserved`�
 - 입장 허가는 해당 SKU의 재고 점유에만 쓴다. 종료된 입장 허가로는 점유할 수 없다 (403 `DROP_ADMISSION_REQUIRED`).
 - 대기 종료는 이미 성공한 점유를 취소하지 않는다. 결제, 기한, 재결제, 복구는 D3와 policy.md 8절을 그대로 따른다.
 - PG 결과가 불명확한 점유는 `reserved`로 남는다. 이를 실패로 보고 재고를 반환하거나 입장시키지 않는다.
+
+## D5. 에이전트 위임
+
+회원이 옵션 하나를 에이전트에게 맡긴다. 에이전트는 대기열과 재고 점유까지만 하고, 결제와 환불은 회원이 기존 화면에서 직접 한다.
+
+### `POST /api/me/drop-delegations` (회원)
+
+```json
+{ "dropId": 3, "variantId": 10, "agentName": "피클", "maxPriceAmount": 159000,
+  "recipient": "홍길동", "phone": "010-1234-5678", "address": "서울시 강남구 1" }
+```
+
+- 201 `{ "delegation": { "delegationId", "dropId", "variantId", "agentName", "maxPriceAmount", "maxHolds", "usedHolds", "expiresAt", "active" }, "accessToken" }`. `accessToken`은 이 응답에서만 준다.
+- 점유는 최대 3번. 만료는 드롭의 `closesAt`과 24시간 뒤 중 이른 시각이다. 오픈 전 드롭도 맡길 수 있다.
+- 404 `NOT_FOUND`: 게시되지 않은 드롭, 그 드롭의 옵션이 아님. 409 `DROP_NOT_ON_SALE`: 판매가 끝난 드롭.
+
+### `GET /api/me/drop-delegations`, `DELETE /api/me/drop-delegations/{delegationId}` (회원)
+
+- 목록은 최근 50개다. 배송지는 주지 않는다.
+- 삭제는 위임을 거둔다. 204이고, 이미 거둔 위임도 204다. 이미 잡은 점유는 그대로 둔다. 남의 위임은 404.
+
+### `POST /api/drops/{dropId}/reservations/agent` (에이전트) + 헤더 `Idempotency-Key` (1~100자)
+
+- 본문이 없다. 옵션과 배송지는 위임에 적힌 값을 쓴다. 응답과 나머지 오류는 D2와 같다.
+- 점유와 같은 트랜잭션에서 조건부 UPDATE로 횟수를 하나 쓴다. 점유가 실패하면 횟수도 되돌아가고, 같은 키의 재요청은 쓰지 않는다.
+
+### 에이전트에게만 나오는 오류
+
+대기열 진입, 내 입장 상태, 점유 생성과 조회에서 나온다.
+
+| 상태 | code | 에이전트가 할 일 |
+|---|---|---|
+| 403 | `AGENT_DELEGATION_INACTIVE` | 멈추고 회원에게 다시 위임받는다 |
+| 403 | `AGENT_DELEGATION_OUT_OF_SCOPE` | 맡긴 드롭, 옵션, 가격인지 확인한다. 재시도하지 않는다 |
+| 409 | `AGENT_DELEGATION_LIMIT_REACHED` | 멈추고 회원에게 알린다 |
 
 ## 회원 탈퇴 제한 (#41)
 

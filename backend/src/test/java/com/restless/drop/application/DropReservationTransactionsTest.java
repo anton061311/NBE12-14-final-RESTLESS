@@ -56,7 +56,7 @@ class DropReservationTransactionsTest {
         when(orders.find(7L)).thenReturn(Optional.of(new OrderView(7L, 2L, OrderType.DROP, OrderStatus.PENDING_PAYMENT, 0)));
         when(reservations.saveAndFlush(any(DropReservation.class))).thenAnswer(call -> call.getArgument(0));
         var service = new DropReservationTransactions(drops, variants, slots, inventories, reservations,
-                orders, clock, new DropReservationSettings(Duration.ofMinutes(5), false), mock(DropQueueEntryRepository.class), new SimpleMeterRegistry());
+                orders, clock, new DropReservationSettings(Duration.ofMinutes(5), false), mock(DropQueueEntryRepository.class), mock(DropAgentDelegationRepository.class), new SimpleMeterRegistry());
 
         assertThatThrownBy(() -> service.create(1L, 2L, "key",
                 new CreateDropReservationRequest(3L, "회원", "010", "서울")))
@@ -105,7 +105,7 @@ class DropReservationTransactionsTest {
         admission.admit(opens, Duration.ofMinutes(5));
         when(queue.lockLatest(1L, 2L)).thenReturn(Optional.of(admission));
         var service = new DropReservationTransactions(drops, variants, slots, inventories, reservations,
-                orders, clock, new DropReservationSettings(Duration.ofMinutes(5), true), queue, new SimpleMeterRegistry());
+                orders, clock, new DropReservationSettings(Duration.ofMinutes(5), true), queue, mock(DropAgentDelegationRepository.class), new SimpleMeterRegistry());
 
         assertThatThrownBy(() -> service.create(1L, 2L, "key",
                 new CreateDropReservationRequest(3L, "회원", "010", "서울")))

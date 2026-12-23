@@ -58,9 +58,8 @@ public class SecurityConfig implements WebMvcConfigurer {
     };
 
     /** 에이전트가 회원 대신 부를 수 있는 드롭 API. 점유 취소는 한정 재고를 잃으므로 넣지 않는다. */
-    private static final String[] AGENT_POST_PATHS = {
-            "/api/drops/*/queue/entries", "/api/drops/*/reservations",
-    };
+    private static final String AGENT_RESERVATION_PATH = "/api/drops/*/reservations/agent";
+    private static final String AGENT_QUEUE_ENTRY_PATH = "/api/drops/*/queue/entries";
     private static final String[] AGENT_GET_PATHS = {
             "/api/drops/*/queue/me", "/api/drops/*/reservations/*",
     };
@@ -91,7 +90,8 @@ public class SecurityConfig implements WebMvcConfigurer {
                         .requestMatchers(HttpMethod.PATCH, "/api/auctions/*").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/auctions/*").hasAnyRole("ORGANIZER", "ADMIN")
                         // 에이전트에게 여는 API. 새 API는 여기 적기 전까지 에이전트에게 닫혀 있다.
-                        .requestMatchers(HttpMethod.POST, AGENT_POST_PATHS).authenticated()
+                        .requestMatchers(HttpMethod.POST, AGENT_RESERVATION_PATH).hasRole(JwtTokenProvider.AGENT_ROLE)
+                        .requestMatchers(HttpMethod.POST, AGENT_QUEUE_ENTRY_PATH).authenticated()
                         .requestMatchers(HttpMethod.GET, AGENT_GET_PATHS).authenticated()
                         // authenticated()만 두면 에이전트 토큰도 결제와 환불까지 통과한다.
                         .anyRequest().access(AuthorizationManagers.allOf(
@@ -122,6 +122,7 @@ public class SecurityConfig implements WebMvcConfigurer {
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
         resolvers.add(new LoginMemberArgumentResolver());
+        resolvers.add(new AgentDelegationArgumentResolver());
     }
 
     /**
