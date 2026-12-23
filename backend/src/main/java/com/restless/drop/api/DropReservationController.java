@@ -1,6 +1,8 @@
 package com.restless.drop.api;
 
+import com.restless.auth.AgentDelegationId;
 import com.restless.auth.LoginMember;
+import com.restless.drop.application.DropAgentDelegationService;
 import com.restless.drop.application.DropReservationService;
 import com.restless.drop.application.DropReservationLifecycleService;
 import com.restless.drop.application.dto.CreateDropReservationRequest;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 public class DropReservationController {
     private final DropReservationService service;
     private final DropReservationLifecycleService lifecycle;
+    private final DropAgentDelegationService delegations;
 
     @PostMapping
     public ResponseEntity<Created> create(@PathVariable Long dropId, @LoginMember Long userId,
@@ -26,8 +29,19 @@ public class DropReservationController {
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(result.body());
     }
 
+    /** 에이전트의 점유. 옵션과 배송지는 위임에 적힌 값을 쓰므로 본문이 없다. */
+    @PostMapping("/agent")
+    public ResponseEntity<Created> createByAgent(@PathVariable Long dropId, @LoginMember Long userId,
+            @AgentDelegationId Long delegationId, @RequestHeader("Idempotency-Key") String key) {
+        var result = service.createByAgent(dropId, userId, key, delegationId,
+                delegations.reservationRequest(delegationId, userId, dropId));
+        return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(result.body());
+    }
+
     @GetMapping("/{reservationId}")
-    public Detail get(@PathVariable Long dropId, @PathVariable Long reservationId, @LoginMember Long userId) {
+    public Detail get(@PathVariable Long dropId, @PathVariable Long reservationId, @LoginMember Long userId,
+            @AgentDelegationId Long delegationId) {
+        delegations.requireDrop(delegationId, userId, dropId);
         return service.get(dropId, userId, reservationId);
     }
 

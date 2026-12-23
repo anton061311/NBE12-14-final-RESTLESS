@@ -81,6 +81,10 @@ public enum ErrorCode {
     DROP_SOLD_OUT(HttpStatus.CONFLICT, "현재 구매 불가"),
     DROP_ACTIVE_PURCHASE_EXISTS(HttpStatus.CONFLICT, "진행 중인 드롭 구매가 있습니다."),
     DROP_ADMISSION_REQUIRED(HttpStatus.FORBIDDEN, "드롭 구매권이 필요합니다."),
+    // 에이전트가 코드만 보고 다음 행동을 정하도록 이유별로 나눈다.
+    AGENT_DELEGATION_INACTIVE(HttpStatus.FORBIDDEN, "위임이 끝났거나 회수되었습니다. 회원에게 다시 위임받아야 합니다."),
+    AGENT_DELEGATION_OUT_OF_SCOPE(HttpStatus.FORBIDDEN, "위임받은 드롭, 옵션, 가격을 벗어난 요청입니다."),
+    AGENT_DELEGATION_LIMIT_REACHED(HttpStatus.CONFLICT, "위임받은 점유 횟수를 모두 썼습니다."),
 
     // 팬미팅
     FAN_MEETING_NOT_FOUND(HttpStatus.NOT_FOUND, "팬미팅을 찾을 수 없습니다."),

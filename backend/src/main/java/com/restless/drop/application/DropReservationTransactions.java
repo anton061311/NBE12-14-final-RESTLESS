@@ -40,9 +40,16 @@ public class DropReservationTransactions {
     private final Clock clock;
     private final DropReservationSettings settings;
     private final DropQueueEntryRepository queueEntries;
+    private final DropAgentDelegationRepository delegations;
     private final MeterRegistry meters;
 
     public Result create(Long dropId, Long userId, String key, CreateDropReservationRequest request) {
+        return create(dropId, userId, key, request, null);
+    }
+
+    /** {@code delegationId}는 에이전트의 점유일 때만 있다. */
+    public Result create(Long dropId, Long userId, String key, CreateDropReservationRequest request,
+            Long delegationId) {
         var previous = findExisting(dropId, userId, key);
         if (previous.isPresent()) return new Result(previous.get(), true);
 
@@ -72,6 +79,8 @@ public class DropReservationTransactions {
         if (admission != null && !admission.validAdmission(now)) {
             throw new BusinessException(ErrorCode.DROP_ADMISSION_REQUIRED);
         }
+        // Rolls back with the hold, so a sold-out or late attempt does not use up the delegation.
+        if (delegationId != null) consumeDelegation(delegationId, userId, variant, now);
         var orderId = orders.create(new CreateOrderCommand(userId, OrderType.DROP,
                 List.of(new CreateOrderCommand.OrderLine("DROP_VARIANT", variant.getId(), drop.getTitle(),
                         variant.getOptionName(), variant.getPriceAmount(), 1)),
@@ -136,6 +145,14 @@ public class DropReservationTransactions {
             // Found-rows count is 2 here; 1 is possible with useAffectedRows. Either way at least 1 means held.
             if (inventories.holdInBucket(reservationId, variantId, target) >= 1) return recordHold(started, "waited");
         }
+    }
+
+    private void consumeDelegation(Long delegationId, Long userId, DropVariant variant, Instant now) {
+        if (delegations.consumeHold(delegationId, userId, variant.getDropId(), variant.getId(),
+                variant.getPriceAmount(), now) == 1) return;
+        throw new BusinessException(delegations.findByIdAndUserId(delegationId, userId)
+                .flatMap(d -> d.holdRejection(variant.getDropId(), variant.getId(), variant.getPriceAmount(), now))
+                .orElse(ErrorCode.AGENT_DELEGATION_INACTIVE));
     }
 
     /** {@code hold.update} spans step 6 start to the successful hold, including any step 9 wait. */
