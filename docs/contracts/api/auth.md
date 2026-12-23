@@ -78,7 +78,7 @@ class FanMeetingWithdrawalGuard implements WithdrawalGuard {
 }
 ```
 
-- 탈퇴가 끝나면 `MemberWithdrawnEvent(userId)`가 같은 트랜잭션에서 발행된다. 인증은 이 이벤트로 Refresh Token을 폐기하고, 크레딧은 남은 크레딧을 소멸한다 (#625).
+- 탈퇴가 끝나면 `MemberWithdrawnEvent(userId)`가 같은 트랜잭션에서 발행된다. 인증은 이 이벤트로 Refresh Token을 폐기하고, 크레딧은 남은 크레딧을 소멸하고 (#625), 드롭은 에이전트 위임을 배송지와 함께 지운다.
 
 ## 인증 규칙
 

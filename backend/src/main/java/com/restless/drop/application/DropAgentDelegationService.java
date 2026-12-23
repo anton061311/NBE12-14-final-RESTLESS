@@ -9,6 +9,7 @@ import com.restless.drop.domain.DropAgentDelegation;
 import com.restless.drop.infrastructure.DropAgentDelegationRepository;
 import com.restless.drop.infrastructure.DropRepository;
 import com.restless.drop.infrastructure.DropVariantRepository;
+import com.restless.member.application.MemberService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,6 +29,7 @@ public class DropAgentDelegationService {
     private final DropRepository drops;
     private final DropVariantRepository variants;
     private final AgentTokenService tokens;
+    private final MemberService members;
     private final Clock clock;
 
     /** 토큰은 이 응답에서만 볼 수 있다. */
@@ -38,6 +40,7 @@ public class DropAgentDelegationService {
 
     @Transactional
     public Granted grant(Long userId, CreateDropDelegationRequest request) {
+        members.requireActiveUntilCommit(userId);
         var now = clock.instant();
         var drop = drops.findById(request.dropId()).filter(d -> d.getStatus().isPublished())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
