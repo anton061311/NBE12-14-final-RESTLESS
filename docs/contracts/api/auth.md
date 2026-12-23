@@ -89,6 +89,7 @@ class FanMeetingWithdrawalGuard implements WithdrawalGuard {
   - POST: `/api/auth/signup`, `/login`, `/refresh`, `/logout`
   - GET: `/api/concerts`, `/api/concerts/**`(공연 상세, 회차 목록), `/api/drops`, `/api/drops/{dropId}`, `/api/auctions`, `/api/auctions/{auctionId}`, `/api/auctions/{auctionId}/result`, `/api/fan-meetings/{eventId}`, `/actuator/health`
   - 회차 좌석(`/api/performances/{performanceId}/seats`)과 경매 실시간 스트림(`/api/auctions/{auctionId}/stream`)은 공개 경로가 아니다. 로그인이 필요하다.
+- **에이전트**: `role = AGENT`, `sub`는 맡긴 회원, 10분. 로그인이 필요한 API 중 드롭 대기열 진입과 조회, 재고 점유 생성과 조회만 부를 수 있다. 결제, 환불, 점유 취소를 포함한 나머지는 403 `FORBIDDEN`. 맡긴 드롭과 가격을 검사하기 전이라 토큰을 발급하는 API는 아직 없다 (`AgentAccessTest`).
 - **관리자**: `/api/admin/**`는 `role = ADMIN`만. 아니면 403 `FORBIDDEN`. 관리자 기능은 이 경로 아래로 만든다(컨트롤러에서 권한을 다시 검사하지 않는다). 가입하면 USER이고, ADMIN은 DB에서 지정한다.
 - **경매 등록·수정·삭제**: `POST /api/auctions`, `PATCH`·`DELETE /api/auctions/{auctionId}`는 `role = ORGANIZER` 또는 `ADMIN`만. 본인 경매인지는 경매 서비스가 확인한다 ([경매 API](auction.md)).
 - **주최자**: `/api/organizer/**`는 `role = ORGANIZER` 또는 `ADMIN`만. 아니면 403 `FORBIDDEN`. 주최자 기능은 이 경로 아래로 만든다. 보안 설정은 역할만 보므로, 본인 것인지(예: 자기 행사)는 각 도메인 서비스가 확인한다. ORGANIZER도 DB에서 지정한다.

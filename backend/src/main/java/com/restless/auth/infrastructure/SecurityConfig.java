@@ -6,6 +6,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -26,6 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <ul>
  *   <li>기본: 모든 요청은 로그인 필요.</li>
+ *   <li>에이전트: 드롭 대기열과 재고 점유만. 결제와 환불은 회원이 직접 한다.</li>
  *   <li>공개: 가입, 로그인, health, 아래 {@link #PUBLIC_GET_PATHS}의 조회.</li>
  *   <li>{@code /api/admin/**}: ADMIN만.</li>
  *   <li>탈퇴한 회원의 쓰기 요청: 거절 ({@link WithdrawnMemberSecurityConfig}).</li>
@@ -53,6 +57,14 @@ public class SecurityConfig implements WebMvcConfigurer {
             "/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
     };
 
+    /** 에이전트가 회원 대신 부를 수 있는 드롭 API. 점유 취소는 한정 재고를 잃으므로 넣지 않는다. */
+    private static final String[] AGENT_POST_PATHS = {
+            "/api/drops/*/queue/entries", "/api/drops/*/reservations",
+    };
+    private static final String[] AGENT_GET_PATHS = {
+            "/api/drops/*/queue/me", "/api/drops/*/reservations/*",
+    };
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JsonMapper jsonMapper, Clock clock)
             throws Exception {
@@ -78,7 +90,14 @@ public class SecurityConfig implements WebMvcConfigurer {
                         .requestMatchers(HttpMethod.POST, "/api/auctions").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/auctions/*").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/auctions/*").hasAnyRole("ORGANIZER", "ADMIN")
-                        .anyRequest().authenticated())
+                        // 에이전트에게 여는 API. 새 API는 여기 적기 전까지 에이전트에게 닫혀 있다.
+                        .requestMatchers(HttpMethod.POST, AGENT_POST_PATHS).authenticated()
+                        .requestMatchers(HttpMethod.GET, AGENT_GET_PATHS).authenticated()
+                        // authenticated()만 두면 에이전트 토큰도 결제와 환불까지 통과한다.
+                        .anyRequest().access(AuthorizationManagers.allOf(
+                                AuthenticatedAuthorizationManager.authenticated(),
+                                AuthorizationManagers.not(
+                                        AuthorityAuthorizationManager.hasRole(JwtTokenProvider.AGENT_ROLE)))))
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
