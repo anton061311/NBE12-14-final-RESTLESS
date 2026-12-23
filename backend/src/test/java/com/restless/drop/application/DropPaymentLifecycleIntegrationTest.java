@@ -648,13 +648,20 @@ class DropPaymentLifecycleIntegrationTest {
         }
         return jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<List<String>>) connection -> {
             try (var statement = connection.createStatement()) {
-                statement.execute("SET @notification_enabled_at = UTC_TIMESTAMP(6) - INTERVAL 30 DAY");
-                try (var rows = statement.executeQuery(sql)) {
-                    var found = new java.util.ArrayList<String>();
-                    while (rows.next()) {
-                        if (rows.getString(1).startsWith("DROP_")) found.add(rows.getString(1) + ":" + rows.getString(2));
+                // 데이터가 고정 시각(now)이므로 쿼리의 UTC_TIMESTAMP도 now로 맞춘다. 안 그러면 30일, 90일 뒤부터 실패한다.
+                statement.execute("SET TIMESTAMP = " + now.getEpochSecond());
+                try {
+                    statement.execute("SET @notification_enabled_at = UTC_TIMESTAMP(6) - INTERVAL 30 DAY");
+                    try (var rows = statement.executeQuery(sql)) {
+                        var found = new java.util.ArrayList<String>();
+                        while (rows.next()) {
+                            if (rows.getString(1).startsWith("DROP_")) found.add(rows.getString(1) + ":" + rows.getString(2));
+                        }
+                        return found;
                     }
-                    return found;
+                } finally {
+                    // 커넥션은 풀로 돌아가므로 시각을 되돌린다.
+                    statement.execute("SET TIMESTAMP = DEFAULT");
                 }
             }
         });
