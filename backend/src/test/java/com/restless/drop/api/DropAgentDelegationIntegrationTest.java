@@ -1,6 +1,7 @@
 package com.restless.drop.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +11,9 @@ import com.restless.TestcontainersConfiguration;
 import com.restless.auth.infrastructure.JwtTokenProvider;
 import com.restless.drop.DropOpenSlots;
 import com.restless.drop.infrastructure.DropAgentDelegationRepository;
+import com.restless.member.application.MemberService;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,6 +24,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,9 +34,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.mysql.MySQLContainer;
 
 /** 에이전트는 회원이 맡긴 옵션, 가격, 횟수 안에서만 점유하고, 회원이 거두면 바로 멈춘다. */
 @SpringBootTest(properties = {"pg.provider=fake", "spring.docker.compose.enabled=false",
@@ -42,12 +49,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 class DropAgentDelegationIntegrationTest {
 
     private static final long PRICE = 159_000;
+    private static final String PASSWORD = "agent-withdraw-1234";
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired JwtTokenProvider tokens;
     @Autowired DropAgentDelegationRepository delegations;
     @Autowired TransactionTemplate tx;
+    @Autowired MemberService members;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired MySQLContainer mysql;
 
     private Long user;
     private Long dropId;
@@ -210,14 +221,118 @@ class DropAgentDelegationIntegrationTest {
         assertThat(usedHolds(grant)).isEqualTo(3);
     }
 
+    @Test
+    @DisplayName("탈퇴하면 그 회원의 위임과 배송지가 지워지고 토큰도 막힌다")
+    void withdrawalDeletesDelegations() throws Exception {
+        Grant active = grant(size230, PRICE);
+        Grant revoked = grant(size240, PRICE);
+        assertThat(send(as(memberToken(user), delete("/api/me/drop-delegations/" + revoked.id()))).status()).isEqualTo(204);
+        Long leaving = user;
+        user = member("USER");
+        grant(size230, PRICE);
+
+        assertThat(withdraw(leaving).status()).isEqualTo(204);
+
+        assertThat(delegationCount(leaving)).isZero();
+        assertThat(delegationCount(user)).isEqualTo(1);
+        assertThat(hold(active, "key-1").status()).isEqualTo(404);
+        assertThat(send(as(active.token(), get("/api/drops/" + dropId + "/queue/me"))).code())
+                .isEqualTo("AGENT_DELEGATION_INACTIVE");
+    }
+
+    @Test
+    @DisplayName("진행 중인 점유 때문에 탈퇴가 막히면 위임도 그대로다")
+    void blockedWithdrawalKeepsDelegations() throws Exception {
+        Grant grant = grant(size230, PRICE);
+        assertThat(hold(grant, "key-1").status()).isEqualTo(201);
+
+        assertThat(withdraw(user).code()).isEqualTo("MEMBER_HAS_ACTIVE_PARTICIPATION");
+
+        assertThat(delegationCount(user)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("탈퇴가 커밋되기 전에 들어온 위임 요청은 기다렸다가 거절되고 배송지를 남기지 않는다")
+    void grantDuringWithdrawalLeavesNoAddress() throws Exception {
+        setPassword(user);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            Future<Response> late = tx.execute(s -> {
+                members.withdraw(user, PASSWORD);
+                Future<Response> request = pool.submit(() -> requestGrant(size230, PRICE));
+                awaitLockWait();
+                return request;
+            });
+
+            assertThat(late.get(10, TimeUnit.SECONDS).status()).isEqualTo(404);
+        }
+        assertThat(delegationCount(user)).isZero();
+    }
+
+    @Test
+    @DisplayName("탈퇴와 에이전트 점유가 겹쳐도 교착되지 않고, 위임이 지워진 점유는 거절된다")
+    void holdDuringWithdrawalDoesNotDeadlock() throws Exception {
+        Grant grant = grant(size230, PRICE);
+        // 구매 자리가 이미 있으면 점유는 회원 행을 잠그지 않고 위임까지 온다.
+        releaseByMember(hold(grant, "key-1").id("$.reservationId"));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            Future<Response> late = tx.execute(s -> {
+                jdbc.update("UPDATE users SET updated_at = updated_at + INTERVAL 1 SECOND WHERE id = ?", user);
+                Future<Response> request = pool.submit(() -> hold(grant, "key-2"));
+                awaitLockWait();
+                jdbc.update("DELETE FROM drop_agent_delegations WHERE user_id = ?", user);
+                return request;
+            });
+
+            assertThat(late.get(10, TimeUnit.SECONDS).code()).isEqualTo("AGENT_DELEGATION_INACTIVE");
+        }
+        assertThat(reservationCount()).isEqualTo(1);
+    }
+
+    private Response withdraw(Long memberId) throws Exception {
+        setPassword(memberId);
+        return send(as(memberToken(memberId), post("/api/me/withdraw")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"password\":\"" + PASSWORD + "\",\"paidOrderNoticeAgreed\":true}"));
+    }
+
+    private void setPassword(Long memberId) {
+        jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?", passwordEncoder.encode(PASSWORD), memberId);
+    }
+
+    private int delegationCount(Long memberId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM drop_agent_delegations WHERE user_id = ?", Integer.class, memberId);
+    }
+
+    /** 다른 요청이 회원 행의 잠금을 기다릴 때까지 기다린다. 앱 계정은 이 정보를 볼 수 없어 root로 읽기만 한다. */
+    private void awaitLockWait() {
+        try (var root = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
+             var statement = root.createStatement()) {
+            await().atMost(Duration.ofSeconds(10)).until(() -> {
+                try (var rows = statement.executeQuery("""
+                        SELECT COUNT(*) FROM performance_schema.data_lock_waits w
+                        JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                        WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'users'
+                        """)) {
+                    rows.next();
+                    return rows.getInt(1) > 0;
+                }
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private Grant grant(Long variantId, long maxPrice) throws Exception {
-        Response r = send(as(memberToken(user), post("/api/me/drop-delegations")).contentType(MediaType.APPLICATION_JSON)
+        Response r = requestGrant(variantId, maxPrice);
+        assertThat(r.status()).as(r.body()).isEqualTo(201);
+        return new Grant(r.id("$.delegation.delegationId"), JsonPath.read(r.body(), "$.accessToken"));
+    }
+
+    private Response requestGrant(Long variantId, long maxPrice) throws Exception {
+        return send(as(memberToken(user), post("/api/me/drop-delegations")).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"dropId":%d,"variantId":%d,"agentName":"피클","maxPriceAmount":%d,
                          "recipient":"홍길동","phone":"010-1234-5678","address":"서울시 강남구 1"}"""
                         .formatted(dropId, variantId, maxPrice)));
-        assertThat(r.status()).as(r.body()).isEqualTo(201);
-        return new Grant(r.id("$.delegation.delegationId"), JsonPath.read(r.body(), "$.accessToken"));
     }
 
     private Response hold(Grant grant, String key) throws Exception {

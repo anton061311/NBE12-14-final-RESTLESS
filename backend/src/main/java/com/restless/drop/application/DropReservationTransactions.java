@@ -79,14 +79,15 @@ public class DropReservationTransactions {
         if (admission != null && !admission.validAdmission(now)) {
             throw new BusinessException(ErrorCode.DROP_ADMISSION_REQUIRED);
         }
-        // Rolls back with the hold, so a sold-out or late attempt does not use up the delegation.
-        if (delegationId != null) consumeDelegation(delegationId, userId, variant, now);
         var orderId = orders.create(new CreateOrderCommand(userId, OrderType.DROP,
                 List.of(new CreateOrderCommand.OrderLine("DROP_VARIANT", variant.getId(), drop.getTitle(),
                         variant.getOptionName(), variant.getPriceAmount(), 1)),
                 new CreateOrderCommand.ShippingAddress(request.recipient(), request.phone(), request.address())));
         var reservation = reservations.saveAndFlush(DropReservation.reserved(dropId, variant.getId(), userId,
                 orderId, key, now.plus(settings.ttl()), now));
+        // Rolls back with the hold, so a sold-out or late attempt does not use up the delegation.
+        // After the inserts above, whose foreign keys lock the member row: withdrawal locks member, then delegation.
+        if (delegationId != null) consumeDelegation(delegationId, userId, variant, now);
         if (admission != null) admission.consume(now);
         slot.occupy(reservation.getId(), now);
         // Built here because it reads the order amount, which would be one more round trip inside the lock.

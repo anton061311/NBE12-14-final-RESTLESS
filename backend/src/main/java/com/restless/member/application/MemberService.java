@@ -20,6 +20,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 회원 기능. 가입·조회는 인증이 쓰고, 프로필 수정과 탈퇴는 회원 API가 쓴다. */
@@ -103,8 +104,20 @@ public class MemberService {
     /** 활성 회원. 없으면 404 MEMBER_NOT_FOUND. 탈퇴한 회원도 같은 코드지만 문구로 탈퇴 사실을 알린다. */
     @Transactional(readOnly = true)
     public Member getActive(Long memberId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+        return requireActive(memberRepository.findById(memberId));
+    }
+
+    /**
+     * 활성 회원인지 확인하고 부른 쪽 트랜잭션이 끝날 때까지 탈퇴를 막는다. 진행 중인 탈퇴가 있으면 끝나기를 기다린다.
+     * 탈퇴할 때 지울 개인정보를 저장하기 전에 부른다. 오류는 {@link #getActive}와 같다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireActiveUntilCommit(Long memberId) {
+        requireActive(memberRepository.findByIdForShare(memberId));
+    }
+
+    private static Member requireActive(Optional<Member> found) {
+        Member member = found.orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         if (!member.isActive()) {
             throw new BusinessException(ErrorCode.MEMBER_NOT_FOUND, WITHDRAWN_MESSAGE);
         }

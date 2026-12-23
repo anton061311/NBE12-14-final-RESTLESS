@@ -44,6 +44,8 @@
 
 알림 리스너는 커밋 뒤에 전용 스레드로 넘긴다 ([ADR-0013](../../decisions/0013-notification.md)).
 
+`MemberWithdrawnEvent`는 드롭도 받는다. 탈퇴 트랜잭션 안에서 에이전트 위임을 배송지와 함께 지운다 ([drop.md](../api/drop.md) D5).
+
 `MemberWithdrawnEvent`는 크레딧도 받는다 (구현, #625). 탈퇴 트랜잭션 안에서 남은 크레딧을 소멸한다 ([transactions.md](../../domains/auction/transactions.md) TX-AU-9).
 
 ## 문서

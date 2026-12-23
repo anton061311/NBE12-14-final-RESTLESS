@@ -26,4 +26,9 @@ public interface DropAgentDelegationRepository extends JpaRepository<DropAgentDe
     @Query("update DropAgentDelegation d set d.revokedAt = :now"
             + " where d.id = :id and d.userId = :userId and d.revokedAt is null")
     int revoke(Long id, Long userId, Instant now);
+
+    /** 회원 행의 탈퇴 상태를 먼저 DB에 보낸 뒤 지운다. 회원, 위임 순서로 잠가야 점유와 교착되지 않는다. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from DropAgentDelegation d where d.userId = :userId")
+    int deleteByMember(Long userId);
 }
