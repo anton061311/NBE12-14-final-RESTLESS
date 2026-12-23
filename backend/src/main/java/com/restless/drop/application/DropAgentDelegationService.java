@@ -73,13 +73,20 @@ public class DropAgentDelegationService {
         if (delegationId != null) activeFor(delegationId, userId, dropId);
     }
 
-    /** 회원 본인의 요청이면 {@code delegationId}가 null이고 확인할 것이 없다. */
+    /**
+     * 점유할 수 없는 위임이면 대기열에도 넣지 않는다. 들어가면 쓰지 못할 입장 허가를 받아 다른 회원의 자리를 막는다.
+     * 기다리는 동안 바뀔 수 있으므로 점유할 때 다시 확인한다. 회원 본인의 요청이면 {@code delegationId}가 null이다.
+     */
     @Transactional(readOnly = true)
-    public void requireVariant(Long delegationId, Long userId, Long dropId, Long variantId) {
+    public void requireHoldable(Long delegationId, Long userId, Long dropId, Long variantId) {
         if (delegationId == null) return;
-        if (!activeFor(delegationId, userId, dropId).getVariantId().equals(variantId)) {
+        var delegation = activeFor(delegationId, userId, dropId);
+        if (!delegation.getVariantId().equals(variantId)) {
             throw new BusinessException(ErrorCode.AGENT_DELEGATION_OUT_OF_SCOPE);
         }
+        var variant = variants.findById(variantId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        delegation.holdRejection(dropId, variantId, variant.getPriceAmount(), clock.instant())
+                .ifPresent(code -> { throw new BusinessException(code); });
     }
 
     /** 옵션과 배송지는 에이전트가 아니라 회원이 맡길 때 적은 값에서 온다. */

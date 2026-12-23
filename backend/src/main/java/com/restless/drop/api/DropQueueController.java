@@ -26,7 +26,7 @@ public class DropQueueController {
             @Valid @RequestBody EnterDropQueueRequest request) {
         // #660: memory only. A SKU closed by demand is rejected before the entry transaction opens a connection.
         if (demand.rejectsVariant(dropId, request.variantId())) throw new BusinessException(ErrorCode.DROP_SOLD_OUT);
-        delegations.requireVariant(delegationId, userId, dropId, request.variantId());
+        delegations.requireHoldable(delegationId, userId, dropId, request.variantId());
         var result = service.enter(dropId, userId, request.variantId());
         return ResponseEntity.status(result.existing() ? 200 : 201).body(result.body());
     }

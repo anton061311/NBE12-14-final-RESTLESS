@@ -152,6 +152,22 @@ class DropAgentDelegationIntegrationTest {
     }
 
     @Test
+    @DisplayName("횟수를 다 썼거나 가격이 맡긴 값을 넘으면 대기열에 들어가 입장 허가를 쓰지 못한다")
+    void rejectsQueueWhenHoldCannotSucceed() throws Exception {
+        Grant usedUp = grant(size230, PRICE);
+        jdbc.update("UPDATE drop_agent_delegations SET used_holds = max_holds WHERE id = ?", usedUp.id());
+
+        Response limit = enterQueue(usedUp, size230);
+        Response price = enterQueue(grant(size230, PRICE - 1), size230);
+
+        assertThat(limit.status()).as(limit.body()).isEqualTo(409);
+        assertThat(limit.code()).isEqualTo("AGENT_DELEGATION_LIMIT_REACHED");
+        assertThat(price.code()).isEqualTo("AGENT_DELEGATION_OUT_OF_SCOPE");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM drop_queue_entries WHERE drop_id = ?", Integer.class, dropId))
+                .isZero();
+    }
+
+    @Test
     @DisplayName("회원이 거두면 만료 전 토큰도 바로 막힌다")
     void revokedDelegationStopsAtOnce() throws Exception {
         Grant grant = grant(size230, PRICE);
